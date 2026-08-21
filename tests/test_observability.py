@@ -57,8 +57,8 @@ class TestMetrics:
         record_pipeline_duration("test-agent", 1.5)
 
     def test_record_tool_call_no_error(self):
-        record_tool_call("calculator", True, 0.05)
-        record_tool_call("web_search", False, 2.0)
+        record_tool_call("deal_analysis", True, 0.05)
+        record_tool_call("market_data", False, 2.0)
 
     def test_record_tokens_no_error(self):
         record_tokens("claude-sonnet-4-6", 1000, 500)

@@ -68,23 +68,6 @@ try:
         registry=_REGISTRY,
     )
 
-    # Phase 5 — memory consolidation telemetry. Incremented each time the
-    # nightly job merges an entity cluster into a single consolidated
-    # profile. Failures are tracked separately so ops can alert on a
-    # spike without the raw count triggering.
-    MEMORY_CONSOLIDATIONS_TOTAL = Counter(
-        "cyrenza_memory_consolidations_total",
-        "Memory-consolidation successes per tenant",
-        ["tenant_id"],
-        registry=_REGISTRY,
-    )
-    MEMORY_CONSOLIDATION_FAILURES_TOTAL = Counter(
-        "cyrenza_memory_consolidation_failures_total",
-        "Memory-consolidation failures per tenant",
-        ["tenant_id"],
-        registry=_REGISTRY,
-    )
-
     # -----------------------------------------------------------------
     # Master-plan named metrics — Item 3 finishing work.
     # Thin aliases over existing signals so ops dashboards can key on the
@@ -252,51 +235,10 @@ try:
         registry=_REGISTRY,
     )
 
-    # --- Workflow engine (orchestration) ---
-    # Phase wall-clock timeouts (B3)
-    WORKFLOW_PHASE_TIMEOUTS_TOTAL = Counter(
-        "cyrenza_workflow_phase_timeouts_total",
-        "Phase executions that hit the wall-clock timeout",
-        ["phase_type"],
-        registry=_REGISTRY,
-    )
-
-    # DAG validation failures (B2)
-    WORKFLOW_VALIDATION_FAILURES_TOTAL = Counter(
-        "cyrenza_workflow_validation_failures_total",
-        "Plans rejected by validate_dag() before execution",
-        ["reason"],  # dag_invalid | cycle | dangling_dep
-        registry=_REGISTRY,
-    )
-
-    # Sub-workflow recursion depth blocks (I1)
-    WORKFLOW_RECURSION_BLOCKS_TOTAL = Counter(
-        "cyrenza_workflow_recursion_blocks_total",
-        "Sub-workflow invocations blocked by depth limit",
-        ["reason"],  # max_depth
-        registry=_REGISTRY,
-    )
-
-    # Global loop expansion blocks (I2)
-    WORKFLOW_LOOP_EXPANSION_BLOCKS_TOTAL = Counter(
-        "cyrenza_workflow_loop_expansion_blocks_total",
-        "Plans rejected for exceeding the global expanded-phases cap",
-        ["reason"],  # max_phases
-        registry=_REGISTRY,
-    )
-
-    # Verifier cache hits/misses (I4)
-    WORKFLOW_VERIFIER_CACHE_TOTAL = Counter(
-        "cyrenza_workflow_verifier_cache_total",
-        "Verifier cache hits and misses",
-        ["result"],  # hit | miss
-        registry=_REGISTRY,
-    )
-
     # --- Tranche 6 — tool observability + routing + artifact integrity ---
     TOOL_INVOCATIONS_TOTAL = Counter(
         "cyrenza_tool_invocations_total",
-        "Total tool invocations (create_artifact / vault_* / batch_process / vault_analyze_folder)",
+        "Total internal tool invocations behind Assistant domain actions",
         ["tool_name", "tenant_id", "outcome"],
         registry=_REGISTRY,
     )
@@ -314,54 +256,6 @@ try:
         ["reason"],
         registry=_REGISTRY,
     )
-    BATCH_ROUTING_REDIRECTED_TOTAL = Counter(
-        "cyrenza_batch_routing_redirected_total",
-        "Times the Phase C routing guardrails redirected a call "
-        "(fan-out overflow, loop ceiling, soft nudge, meta-tool dispatch)",
-        ["from_tool", "to_tool", "agent_id"],
-        registry=_REGISTRY,
-    )
-    BATCH_PHASE_DURATION_SECONDS = Histogram(
-        "cyrenza_batch_phase_duration_seconds",
-        "Per-phase latency of batch_process tool execution",
-        ["phase", "agent_industry"],
-        buckets=[0.1, 0.5, 1, 2, 5, 10, 30, 60, 120, 300],
-        registry=_REGISTRY,
-    )
-    BATCH_PHASE_OUTCOME_TOTAL = Counter(
-        "cyrenza_batch_phase_outcome_total",
-        "Batch phase execution outcome (success | error) per phase",
-        ["phase", "status"],
-        registry=_REGISTRY,
-    )
-    BATCH_EXTRACT_SUCCESS_RATIO = Histogram(
-        "cyrenza_batch_extract_success_ratio",
-        "Fraction of target documents successfully extracted per batch run",
-        ["agent_industry"],
-        buckets=[0.0, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99, 1.0],
-        registry=_REGISTRY,
-    )
-    BATCH_ADMISSION_REJECTED_TOTAL = Counter(
-        "cyrenza_batch_admission_rejected_total",
-        "Batch admission rejections by reason "
-        "(quota | spend | concurrency | invalid | timeout)",
-        ["reason"],
-        registry=_REGISTRY,
-    )
-
-    # R7 — per-request cost preflight refusals. Distinct from the
-    # post-hoc 402 gate so alerting can track "caught by preflight"
-    # vs "caught after the fact". ``site`` ∈ {batch, delegate};
-    # ``tenant_id`` is passed through TENANT_LABEL_CAP so cardinality
-    # stays bounded.
-    PREFLIGHT_BLOCKED_TOTAL = Counter(
-        "cyrenza_preflight_blocked_total",
-        "Projected-spend preflight refusals. ``site`` identifies "
-        "the call-site (``batch`` or ``delegate``).",
-        ["tenant_id", "site"],
-        registry=_REGISTRY,
-    )
-
     # R4 — escalate_tier ceiling hit counter. escalate_tier() returns
     # the same tier when already at the top of the ladder, which
     # makes the "unconditional escalation" contract (CLAUDE.md
@@ -401,64 +295,6 @@ try:
         ["artifact_type", "tier"],
         registry=_REGISTRY,
     )
-    BATCH_TIMEOUT_TOTAL = Counter(
-        "cyrenza_batch_timeout_total",
-        "Batches that hit the overall batch_total_timeout_seconds ceiling",
-        ["agent_industry"],
-        registry=_REGISTRY,
-    )
-    TOOL_LOOP_WEIGHTED_COUNT = Histogram(
-        "cyrenza_tool_loop_weighted_count",
-        "Weighted tool-call count per turn (batch_process weighted by "
-        "len(file_ids) / 10; all other tools count as 1)",
-        ["tool"],
-        buckets=[0.5, 1, 2, 3, 5, 8, 12, 20, 50],
-        registry=_REGISTRY,
-    )
-
-    # Tier B1 — corpus-scale analysis (hierarchical.py).
-    CORPUS_CLUSTER_COUNT = Histogram(
-        "cyrenza_corpus_cluster_count",
-        "Number of clusters produced by the corpus clustering step",
-        ["agent_industry"],
-        buckets=[1, 2, 5, 10, 25, 50, 100, 250, 500],
-        registry=_REGISTRY,
-    )
-    CORPUS_RECURSION_DEPTH = Histogram(
-        "cyrenza_corpus_recursion_depth",
-        "Number of map-reduce levels a corpus analysis went through "
-        "(1 = single pass over clusters; 2 = pyramid-synthesis of "
-        "cluster summaries)",
-        ["agent_industry"],
-        buckets=[1, 2, 3, 4, 5],
-        registry=_REGISTRY,
-    )
-    CORPUS_TOTAL_DOCUMENTS = Histogram(
-        "cyrenza_corpus_total_documents",
-        "Size of the file_ids input to a vault_analyze_corpus run",
-        ["agent_industry"],
-        buckets=[10, 100, 500, 1_000, 5_000, 10_000, 25_000, 100_000],
-        registry=_REGISTRY,
-    )
-
-    # Tier D1 — depth polish.
-    BATCH_PRIOR_PATTERNS_INJECTED_TOTAL = Counter(
-        "cyrenza_batch_prior_patterns_injected_total",
-        "Batch runs where the planner retrieved prior-batch "
-        "patterns from firm-knowledge RAG and injected them into "
-        "the extraction prompt",
-        ["agent_industry"],
-        registry=_REGISTRY,
-    )
-    BATCH_LOW_CONFIDENCE_RETRY_TOTAL = Counter(
-        "cyrenza_batch_low_confidence_retry_total",
-        "Document extractions re-queued for a tier-escalated retry "
-        "because mean confidence fell below the low-confidence "
-        "threshold",
-        ["agent_industry"],
-        registry=_REGISTRY,
-    )
-
     # Tier C1 — document-entity graph.
     DOCUMENT_ENTITIES_EXTRACTED_TOTAL = Counter(
         "cyrenza_document_entities_extracted_total",
@@ -474,32 +310,6 @@ try:
         registry=_REGISTRY,
     )
 
-    # Tier E1 — per-cluster narrative pass.
-    CORPUS_CLUSTER_NARRATIVE_TOTAL = Counter(
-        "cyrenza_corpus_cluster_narrative_total",
-        "Per-cluster narrative LLM calls by outcome "
-        "(success | empty | error)",
-        ["agent_industry", "outcome"],
-        registry=_REGISTRY,
-    )
-
-    # Tier E2 — pyramid synthesis + corpus-level DOCX deliverable.
-    CORPUS_ARTIFACT_RENDERED_TOTAL = Counter(
-        "cyrenza_corpus_artifact_rendered_total",
-        "Corpus-level DOCX deliverables successfully rendered + "
-        "persisted",
-        ["agent_industry"],
-        registry=_REGISTRY,
-    )
-
-    # Tier E3 — cluster drill-down tool invocations.
-    CORPUS_CLUSTER_DRILL_DOWN_TOTAL = Counter(
-        "cyrenza_corpus_cluster_drill_down_total",
-        "vault_corpus_cluster_details tool invocations — agent "
-        "navigation from corpus aggregate into per-cluster detail",
-        registry=_REGISTRY,
-    )
-
     # Tier F1 — Anthropic prompt-prefix cache usage.
     LLM_PROMPT_CACHE_TOKENS_TOTAL = Counter(
         "cyrenza_llm_prompt_cache_tokens_total",
@@ -510,15 +320,6 @@ try:
         registry=_REGISTRY,
     )
 
-    # Tier F2 — hi-fi OCR retry for low-confidence rows.
-    BATCH_HI_FI_OCR_RETRY_TOTAL = Counter(
-        "cyrenza_batch_hi_fi_ocr_retry_total",
-        "Low-confidence batch rows re-read with hi-fi OCR before "
-        "escalating the LLM tier (DPI 600 + vision-LLM fallback "
-        "forced on)",
-        ["agent_industry"],
-        registry=_REGISTRY,
-    )
     VAULT_SEARCH_MATCH_TYPE_TOTAL = Counter(
         "cyrenza_vault_search_match_type_total",
         "vault_search result match-type distribution",
@@ -526,55 +327,12 @@ try:
         registry=_REGISTRY,
     )
 
-    # Compliance with the "visible > thinking" contract. Distribution
-    # of (visible_tokens / thinking_tokens) per response + a counter
-    # tallying contract violations so we can alert.
-    THINKING_VISIBLE_RATIO = Histogram(
-        "cyrenza_thinking_visible_ratio",
-        "Ratio of visible output tokens to thinking tokens per response",
-        ["agent_id"],
-        buckets=[0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 5.0, 10.0],
-        registry=_REGISTRY,
-    )
-    THINKING_VISIBLE_VIOLATIONS_TOTAL = Counter(
-        "cyrenza_thinking_visible_violations_total",
-        "Responses where visible_tokens <= thinking_tokens (contract violation)",
-        ["agent_id"],
-        registry=_REGISTRY,
-    )
-
-    # ---------------------------------------------------------------
-    # Tranche 7 metrics.
-    # ---------------------------------------------------------------
-    DELEGATION_DEPTH_EXCEEDED_TOTAL = Counter(
-        "cyrenza_delegation_depth_exceeded_total",
-        "Number of delegate_to_agent calls refused because the "
-        "delegation chain exceeded the configured max depth",
-        ["from_agent", "to_agent", "tenant_id"],
-        registry=_REGISTRY,
-    )
-    THINKING_VISIBLE_RETRIES_TOTAL = Counter(
-        "cyrenza_thinking_visible_retries_total",
-        "Number of times the stream layer re-invoked the LLM because "
-        "the first response violated the visible>thinking contract",
-        ["agent_id"],
-        registry=_REGISTRY,
-    )
     ANNOUNCE_WITHOUT_TOOL_RETRIES_TOTAL = Counter(
         "cyrenza_announce_without_tool_retries_total",
         "Number of times the stream layer re-invoked the LLM because "
         "the first response announced a tool call (\"I'll search…\") "
         "but no tool was actually called this round (discipline gate, "
         "2026-05)",
-        ["agent_id"],
-        registry=_REGISTRY,
-    )
-    PRODUCTION_GATE_RETRIES_TOTAL = Counter(
-        "cyrenza_production_gate_retries_total",
-        "Number of times the stream layer re-invoked the LLM because "
-        "the agent declared produces + intent_artifact_expected was "
-        "True but no create_artifact call succeeded this turn "
-        "(production gate, 2026-05-11)",
         ["agent_id"],
         registry=_REGISTRY,
     )
@@ -591,7 +349,7 @@ try:
         "cyrenza_denial_verification_retries_total",
         "Number of times the stream layer re-invoked the LLM because "
         "the visible text made a categorical denial of prior firm work "
-        "without a firm_knowledge_check / firm_knowledge_corpus_search "
+        "without a firm_intelligence search "
         "call this turn (Verification-Before-Denial gate, #28 2026-06-05)",
         ["agent_id"],
         registry=_REGISTRY,
@@ -712,12 +470,12 @@ try:
     )
     # Denial-class counter — added 2026-04 alongside the
     # Verification-Before-Denial guardrail. Ticks when an agent runs
-    # firm_knowledge_check and gets zero hits ("absent_results") or the
+    # Firm Intelligence search gets zero hits ("absent_results") or the
     # tool itself errors ("tool_error"). Forensic counter — used to
     # spot-check whether agent denials match firm-knowledge state.
     AGENT_DENIAL_CLASS_TOTAL = Counter(
         "cyrenza_agent_denial_class_total",
-        "Denial-class outputs from agents — when firm_knowledge_check "
+        "Denial-class outputs from agents — when firm_intelligence "
         "returns no prior firm work for a topic the agent would have "
         "had to deny knowledge of, or when the verification tool itself "
         "errored.",
@@ -1147,8 +905,8 @@ try:
     # R10 — end-to-end cost of a single HTTP request, summed across
     # every LLM call billed under that request_id. Buckets chosen so
     # the cheap admin/auth routes land in [0.001, 0.01], the median
-    # chat turn sits around [0.05, 0.25], and a batch-driven
-    # delegation tail stretches into [1, 10]. Three labels:
+    # chat turn sits around [0.05, 0.25], and long professional-production
+    # actions stretch into [1, 10]. Three labels:
     # * ``tenant_id``: passed through TENANT_LABEL_CAP so an
     #   unbounded tenant population cannot blow up cardinality.
     # * ``agent_id``: the agent invoked (``_none_`` for non-agent
@@ -1677,23 +1435,6 @@ def record_artifact_synthesis_result(
         ARTIFACT_SYNTHESIS_RETRIES_TOTAL.labels(artifact_type=atype).inc()
 
 
-# Phase 5 — memory consolidation helpers.
-def record_memory_consolidation(tenant_id: str) -> None:
-    if _METRICS_AVAILABLE:
-        from cyrenza.observability.cardinality import tenant_label
-        MEMORY_CONSOLIDATIONS_TOTAL.labels(
-            tenant_id=tenant_label(tenant_id or "unknown"),
-        ).inc()
-
-
-def record_memory_consolidation_failure(tenant_id: str) -> None:
-    if _METRICS_AVAILABLE:
-        from cyrenza.observability.cardinality import tenant_label
-        MEMORY_CONSOLIDATION_FAILURES_TOTAL.labels(
-            tenant_id=tenant_label(tenant_id or "unknown"),
-        ).inc()
-
-
 # Phase 4 — event-loop lag observability helpers.
 def observe_event_loop_lag(seconds: float) -> None:
     """Update the event-loop lag gauge."""
@@ -1860,8 +1601,8 @@ def record_tool_invocation(
     *, tool_name: str, tenant_id: str, outcome: str, duration_seconds: float,
 ) -> None:
     """Observe a tool call. Outcome values mirror
-    :mod:`cyrenza.tools.tool_audit` (``ok`` / ``soft_fail`` / ``hard_fail``
-    / ``redirected_to_batch``). Tenant label is kept short — labels with
+    :mod:`cyrenza.tools.tool_audit` (``ok`` / ``soft_fail`` / ``hard_fail``).
+    Tenant label is kept short — labels with
     high cardinality hit Prometheus limits, so emit only the tenant slug."""
     if _METRICS_AVAILABLE:
         TOOL_INVOCATIONS_TOTAL.labels(
@@ -1881,70 +1622,6 @@ def record_artifact_integrity_gate(reason: str) -> None:
     if _METRICS_AVAILABLE:
         ARTIFACT_INTEGRITY_GATE_TRIGGERED_TOTAL.labels(
             reason=reason or "unknown",
-        ).inc()
-
-
-def record_batch_routing_redirected(
-    *, from_tool: str, to_tool: str, agent_id: str | None,
-) -> None:
-    """Fired by the Phase C guardrails: fan-out overflow, soft nudge,
-    hard ceiling, or meta-tool dispatch."""
-    if _METRICS_AVAILABLE:
-        BATCH_ROUTING_REDIRECTED_TOTAL.labels(
-            from_tool=from_tool or "unknown",
-            to_tool=to_tool or "batch_process",
-            agent_id=(agent_id or "unknown")[:100],
-        ).inc()
-
-
-def record_batch_phase_duration(
-    *, phase: str, seconds: float, agent_industry: str | None = None,
-) -> None:
-    """Observe the wall-clock duration of one phase of a batch_process run.
-    Phases: plan | extract | xlsx | cross_intel."""
-    if _METRICS_AVAILABLE:
-        BATCH_PHASE_DURATION_SECONDS.labels(
-            phase=(phase or "unknown")[:100],
-            agent_industry=(agent_industry or "unknown")[:100],
-        ).observe(max(0.0, float(seconds)))
-
-
-def record_batch_phase_outcome(*, phase: str, status: str) -> None:
-    """Tally per-phase success / error outcomes for batch_process."""
-    if _METRICS_AVAILABLE:
-        BATCH_PHASE_OUTCOME_TOTAL.labels(
-            phase=(phase or "unknown")[:100],
-            status=(status or "unknown")[:100],
-        ).inc()
-
-
-def record_batch_extract_success_ratio(
-    *, ratio: float, agent_industry: str | None = None,
-) -> None:
-    """Observe the extract-phase success ratio (successful / total targets)."""
-    if _METRICS_AVAILABLE:
-        BATCH_EXTRACT_SUCCESS_RATIO.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
-        ).observe(max(0.0, min(1.0, float(ratio))))
-
-
-def record_batch_admission_rejected(*, reason: str) -> None:
-    """Tick when the Tier-A1 admission gate refuses a batch_process
-    invocation (quota | spend | concurrency | invalid | timeout)."""
-    if _METRICS_AVAILABLE:
-        BATCH_ADMISSION_REJECTED_TOTAL.labels(
-            reason=(reason or "unknown")[:50],
-        ).inc()
-
-
-def record_preflight_blocked(*, tenant_id: str, site: str) -> None:
-    """R7 — tick on projected-spend preflight refusal. ``site`` ∈
-    {batch, delegate}. ``tenant_id`` is cardinality-capped."""
-    if _METRICS_AVAILABLE:
-        from cyrenza.observability.cardinality import tenant_label
-        PREFLIGHT_BLOCKED_TOTAL.labels(
-            tenant_id=tenant_label(tenant_id),
-            site=(site or "unknown")[:32],
         ).inc()
 
 
@@ -1975,54 +1652,6 @@ def record_synthesis_tier_used(*, artifact_type: str, tier: str) -> None:
         ).inc()
 
 
-def record_batch_timeout(*, agent_industry: str | None = None) -> None:
-    """Tick when a batch hits the overall batch_total_timeout_seconds
-    ceiling and returns a partial result."""
-    if _METRICS_AVAILABLE:
-        BATCH_TIMEOUT_TOTAL.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
-        ).inc()
-
-
-def record_tool_loop_weighted_count(*, tool: str, weighted: float) -> None:
-    """Observe the weighted tool-call count for a turn, used by the
-    loop-detection guardrails."""
-    if _METRICS_AVAILABLE:
-        TOOL_LOOP_WEIGHTED_COUNT.labels(
-            tool=(tool or "unknown")[:100],
-        ).observe(max(0.0, float(weighted)))
-
-
-def record_corpus_cluster_count(
-    *, count: int, agent_industry: str | None = None,
-) -> None:
-    """Observe the number of clusters produced for one corpus run."""
-    if _METRICS_AVAILABLE:
-        CORPUS_CLUSTER_COUNT.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
-        ).observe(max(0, int(count)))
-
-
-def record_corpus_recursion_depth(
-    *, depth: int, agent_industry: str | None = None,
-) -> None:
-    """Observe the map-reduce depth of one corpus run."""
-    if _METRICS_AVAILABLE:
-        CORPUS_RECURSION_DEPTH.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
-        ).observe(max(1, int(depth)))
-
-
-def record_corpus_total_documents(
-    *, count: int, agent_industry: str | None = None,
-) -> None:
-    """Observe the input file_ids count for one corpus run."""
-    if _METRICS_AVAILABLE:
-        CORPUS_TOTAL_DOCUMENTS.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
-        ).observe(max(0, int(count)))
-
-
 def record_document_entities_extracted(
     *, count: int, tenant_id: str | None = None,
 ) -> None:
@@ -2034,62 +1663,12 @@ def record_document_entities_extracted(
         ).inc(max(0, int(count)))
 
 
-def record_batch_prior_patterns_injected(
-    *, agent_industry: str | None = None,
-) -> None:
-    """Tick when the Tier D1 planner retrieves + injects prior-batch
-    patterns into the extraction prompt."""
-    if _METRICS_AVAILABLE:
-        BATCH_PRIOR_PATTERNS_INJECTED_TOTAL.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
-        ).inc()
-
-
-def record_batch_low_confidence_retry(
-    *, agent_industry: str | None = None, count: int = 1,
-) -> None:
-    """Tick when the Tier D1 low-confidence retry path re-queues
-    one or more docs for an escalated-tier pass."""
-    if _METRICS_AVAILABLE:
-        BATCH_LOW_CONFIDENCE_RETRY_TOTAL.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
-        ).inc(max(0, int(count)))
-
-
 def record_vault_entity_search(*, mode: str) -> None:
     """Tick when ``vault_entity_search`` fires (per query mode)."""
     if _METRICS_AVAILABLE:
         VAULT_ENTITY_SEARCH_TOTAL.labels(
             mode=(mode or "unknown")[:50],
         ).inc()
-
-
-def record_corpus_cluster_narrative(
-    *, agent_industry: str, outcome: str,
-) -> None:
-    """Tick when the Tier E1 narrative pass finishes a cluster.
-    Outcomes: ``success`` | ``empty`` | ``error``."""
-    if _METRICS_AVAILABLE:
-        CORPUS_CLUSTER_NARRATIVE_TOTAL.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
-            outcome=(outcome or "unknown")[:50],
-        ).inc()
-
-
-def record_corpus_artifact_rendered(*, agent_industry: str) -> None:
-    """Tick when the Tier E2 corpus-level DOCX successfully renders
-    and persists."""
-    if _METRICS_AVAILABLE:
-        CORPUS_ARTIFACT_RENDERED_TOTAL.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
-        ).inc()
-
-
-def record_corpus_cluster_drill_down() -> None:
-    """Tick when the Tier E3 drill-down tool is invoked against one
-    cluster's BatchRunRow."""
-    if _METRICS_AVAILABLE:
-        CORPUS_CLUSTER_DRILL_DOWN_TOTAL.inc()
 
 
 def record_llm_prompt_cache(
@@ -2111,65 +1690,11 @@ def record_llm_prompt_cache(
         ).inc(max(0, int(cache_creation)))
 
 
-def record_batch_hi_fi_ocr_retry(
-    *, agent_industry: str | None = None,
-) -> None:
-    """Tick when a Tier F2 low-confidence row re-reads its source
-    with hi-fi OCR before retrying the LLM."""
-    if _METRICS_AVAILABLE:
-        BATCH_HI_FI_OCR_RETRY_TOTAL.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
-        ).inc()
-
-
 def record_vault_search_match_type(match_type: str) -> None:
     """Observe a vault_search hit's match_type (filename | semantic | hybrid)."""
     if _METRICS_AVAILABLE:
         VAULT_SEARCH_MATCH_TYPE_TOTAL.labels(
             match_type=match_type or "unknown",
-        ).inc()
-
-
-def record_thinking_visible_ratio(
-    *, agent_id: str, ratio: float, violated: bool,
-) -> None:
-    """Observe the visible/thinking ratio for a completed response.
-    ``violated`` is True when visible_tokens <= thinking_tokens, the
-    "visible > thinking" contract violation case."""
-    if _METRICS_AVAILABLE:
-        THINKING_VISIBLE_RATIO.labels(
-            agent_id=(agent_id or "unknown")[:100],
-        ).observe(max(0.0, float(ratio)))
-        if violated:
-            THINKING_VISIBLE_VIOLATIONS_TOTAL.labels(
-                agent_id=(agent_id or "unknown")[:100],
-            ).inc()
-
-
-# ---------------------------------------------------------------------------
-# Tranche 7 recorders.
-# ---------------------------------------------------------------------------
-
-def record_delegation_depth_exceeded(
-    *, from_agent: str | None, to_agent: str, tenant_id: str,
-) -> None:
-    """Called from ``delegate_to_agent`` when the chain is already at
-    the configured ceiling. Also writes a ``tool_invocation_audit``
-    row (see :mod:`cyrenza.tools.tool_audit`)."""
-    if _METRICS_AVAILABLE:
-        DELEGATION_DEPTH_EXCEEDED_TOTAL.labels(
-            from_agent=(from_agent or "unknown")[:100],
-            to_agent=(to_agent or "unknown")[:100],
-            tenant_id=(tenant_id or "unknown")[:100],
-        ).inc()
-
-
-def record_thinking_visible_retry(*, agent_id: str) -> None:
-    """Stream-layer hard gate fires a retry when the initial visible
-    block violates the contract."""
-    if _METRICS_AVAILABLE:
-        THINKING_VISIBLE_RETRIES_TOTAL.labels(
-            agent_id=(agent_id or "unknown")[:100],
         ).inc()
 
 
@@ -2179,17 +1704,6 @@ def record_announce_without_tool_retry(*, agent_id: str) -> None:
     tool. See ``cyrenza/pipeline/_announce_without_tool.py``."""
     if _METRICS_AVAILABLE:
         ANNOUNCE_WITHOUT_TOOL_RETRIES_TOTAL.labels(
-            agent_id=(agent_id or "unknown")[:100],
-        ).inc()
-
-
-def record_production_gate_retry(*, agent_id: str) -> None:
-    """Production gate fires a retry when the agent declared
-    ``produces`` and the user asked for a deliverable but no
-    ``create_artifact`` call succeeded this turn. See
-    ``cyrenza/pipeline/_production_gate.py``."""
-    if _METRICS_AVAILABLE:
-        PRODUCTION_GATE_RETRIES_TOTAL.labels(
             agent_id=(agent_id or "unknown")[:100],
         ).inc()
 

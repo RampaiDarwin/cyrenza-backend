@@ -1,4 +1,4 @@
-"""firm_knowledge_check ready-to-paste citation marker — 2026-06-13.
+"""Firm Intelligence ready-to-paste citation marker.
 
 The tool used to hand the model artifact_id + qualifier as separate
 fields and tell it to *construct* ``[FIRM:id:topic]`` — i.e. transcribe
@@ -15,7 +15,7 @@ from __future__ import annotations
 import pytest
 
 from cyrenza.tools.artifact_synthesis.provenance import FIRM_RE
-from cyrenza.tools.firm_knowledge_check import _build_firm_marker
+from cyrenza.tools.firm_intelligence import _build_firm_marker
 
 _UUID = "9f263a2a-3849-4c32-aadc-606e67166c73"
 

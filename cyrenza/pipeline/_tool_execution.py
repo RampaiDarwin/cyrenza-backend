@@ -2,8 +2,8 @@
 
 Pre-PR-S1 this lived inline in ``run_pipeline`` between the LLM
 streaming loop and the next round's stream. The block is dense:
-parse-error short-circuit, loop-detection refusal + nudge,
-circuit-breaker, OTel span lifecycle (PR3.D2), per-invocation
+parse-error short-circuit, circuit-breaker, OTel span lifecycle,
+per-invocation
 progress drain, artifact-block emission, and per-tool circuit
 tracking. Pulling it out keeps ``run_pipeline`` readable without
 changing a single SSE frame.
@@ -28,7 +28,6 @@ Read-only outputs returned via the sentinel:
   * ``new_block_index``         — incremented for each artifact block
   * ``new_last_heartbeat``      — bumped on each ping yielded
   * ``new_consecutive_tool_errors`` — saturates the global break gate
-  * ``pending_routing_nudge``   — populated when soft-warn fires
   * ``force_break``             — True when consecutive errors trip the gate
 """
 
@@ -62,7 +61,6 @@ class ToolExecutionOutcome:
     new_block_index: int
     new_last_heartbeat: float
     new_consecutive_tool_errors: int
-    pending_routing_nudge: str | None
     force_break: bool
 
 
@@ -118,22 +116,8 @@ async def execute_round_tool_calls(
 
     See module docstring for the mutating-args contract.
     """
-    # Phase H.8 — pull the agent's narration templates ONCE per round
-    # so each tool_executing_event surfaces the agent's voice on the
-    # progress chip (server-rendered) instead of the model emitting
-    # narration in visible response text.
-    narration_templates: dict[str, str] = {}
-    try:
-        spec = getattr(agent, "spec", None) or {}
-        narration_templates = spec.get("narration_templates") or {}
-    # rationale: narration is best-effort metadata; bad spec must
-    # never break the tool-execution path
-    except Exception:
-        narration_templates = {}
-
-    # Per-round chip-name-resolution cache. The same file_id can
-    # appear in vault_fetch_chunks + vault_fetch_file in the same
-    # round; this cache means one DB hit, not N. See
+    # Per-round chip-name-resolution cache. Repeated evidence actions for the
+    # same file or folder incur one DB lookup. See
     # ``cyrenza.pipeline.tool_display_enrichment``.
     _chip_resolve_cache: dict[str, str | None] = {}
 
@@ -169,12 +153,7 @@ async def execute_round_tool_calls(
 
     # Execute tools and build tool_result message
     tool_results: list[dict[str, Any]] = []
-    pending_routing_nudge: str | None = None
     force_break_tool_loop = False
-    # Tranche 6 Phase C: track whether we've already injected a
-    # routing nudge this turn so we don't spam the agent with
-    # the same notice on every subsequent vault_fetch_file call.
-    _routing_nudge_already_injected = False
     for tc in round_tool_calls:
         # Heartbeat before potentially long tool execution
         now = _time.monotonic()
@@ -184,7 +163,7 @@ async def execute_round_tool_calls(
 
         # Phase 8 — malformed tool_use JSON caught at BlockStop /
         # MessageEnd is tagged with `_parse_error`. Short-circuit here:
-        # skip both the loop-detection guard and the registry invocation;
+            # skip the registry invocation;
         # synth a tool_result with the guidance so the model can retry
         # with valid JSON instead of us silently running the tool on
         # empty args.
@@ -206,7 +185,6 @@ async def execute_round_tool_calls(
                     tool_use_id=tc["id"],
                     tool_name=tc["name"],
                     input_args=tc["input"],
-                    narration_templates=narration_templates,
                 ).to_sse()
             tool_results.append({
                 "type": "tool_result",
@@ -221,9 +199,7 @@ async def execute_round_tool_calls(
                 from cyrenza.pipeline.tool_display import (
                     make_tool_display_label as _mk_label_pe,
                 )
-                tc["display_label"] = _mk_label_pe(
-                    tc["name"], tc.get("input") or {}, narration_templates,
-                )
+                tc["display_label"] = _mk_label_pe(tc["name"], tc.get("input") or {})
             # rationale: display label is advisory; failure must not crash persistence
             except Exception:
                 tc["display_label"] = tc.get("name", "")
@@ -236,150 +212,6 @@ async def execute_round_tool_calls(
                 }).to_sse()
             continue
 
-        # Tranche 6 Phase C: loop-detection guard.
-        # `all_tool_calls` already carries every prior call this turn.
-        # Combine with the in-progress round_tool_calls up to (but not
-        # including) this one so we catch same-round loops too.
-        from cyrenza.pipeline.tool_routing import (
-            detect_loop_pattern,
-        )
-        _calls_so_far = (
-            list(all_tool_calls)
-            + [rtc for rtc in round_tool_calls if rtc["id"] != tc["id"]]
-        )
-        _routing = detect_loop_pattern(
-            tool_calls=_calls_so_far, tool_name_of_next_call=tc["name"],
-        )
-        if _routing.should_refuse:
-            try:
-                from cyrenza.observability.metrics import (
-                    record_batch_routing_redirected,
-                )
-                record_batch_routing_redirected(
-                    from_tool=tc["name"], to_tool="batch_process",
-                    agent_id=getattr(agent, "agent_id", None),
-                )
-            # rationale: agentic loop — optional feature failures must degrade, not crash the stream
-            except Exception:
-                pass
-            # Hard ceiling: return an error in-line and DON'T
-            # invoke the tool. The model sees the error in the
-            # tool_result and pivots next round.
-            result = type("ToolResult", (), {
-                "is_error": True,
-                "error_message": _routing.error_message,
-                "error_code": "routing_loop_ceiling",
-                "data": {},
-                "execution_time_ms": 0.0,
-                "to_content_string": lambda self, error_message=_routing.error_message: (
-                    f"Error (routing_loop_ceiling): {error_message}"
-                ),
-            })()
-            logger.warning(
-                "tool_loop_hard_refuse",
-                tool_name=tc["name"],
-                prior_count=_routing.call_count,
-                agent_id=getattr(agent, "agent_id", None),
-            )
-            # Audit the refusal for observability.
-            try:
-                from cyrenza.tools.tool_audit import (
-                    OUTCOME_REDIRECTED,
-                    record_invocation,
-                )
-                await record_invocation(
-                    ctx=type("_Ctx", (), {
-                        "tenant_id": auth.tenant_id,
-                        "user_id": auth.user_id,
-                        "conversation_id": conv.id if conv else None,
-                        "message_id": message_id,
-                        "agent_id": getattr(agent, "agent_id", None),
-                    })(),
-                    tool_name=tc["name"],
-                    input_summary={
-                        "prior_calls": _routing.call_count,
-                        "refusal_reason": "loop_hard_ceiling",
-                    },
-                    duration_ms=0,
-                    outcome=OUTCOME_REDIRECTED,
-                    error=_routing.error_message,
-                )
-            # rationale: agentic loop — optional feature failures must degrade, not crash the stream
-            except Exception:
-                pass
-            # Emit the result and skip the normal execute path.
-            from cyrenza.pipeline.events import tool_executing_event as _tool_executing_event
-            # Silent-tool gate on the routing-ceiling-refusal path.
-            try:
-                from cyrenza.tools.registry import get_tool_registry as _gtr_rl
-                _rl_visible = _gtr_rl().is_user_visible(tc.get("name") or "")
-            # rationale: tool execution wrapper — failure routed to ToolResult.error at the outer boundary; inner branches log + degrade
-            except Exception:
-                _rl_visible = True
-            if _rl_visible:
-                yield _tool_executing_event(
-                    stream_id=stream_id,
-                    tool_use_id=tc["id"],
-                    tool_name=tc["name"],
-                    input_args=tc["input"],
-                    narration_templates=narration_templates,
-                ).to_sse()
-            result_str = _routing.error_message
-            tool_results.append({
-                "type": "tool_result",
-                "tool_use_id": tc["id"],
-                "content": result_str,
-                "is_error": True,
-            })
-            # Phase H.8 persistence — routing-loop-ceiling refusals also
-            # need the agent-specific display_label so the post-completion
-            # render path doesn't fall back to "Tool" for refused entries.
-            try:
-                from cyrenza.pipeline.tool_display import (
-                    make_tool_display_label as _mk_label_rl,
-                )
-                tc["display_label"] = _mk_label_rl(
-                    tc["name"], tc.get("input") or {}, narration_templates,
-                )
-            # rationale: display label is advisory; failure must not crash persistence
-            except Exception:
-                tc["display_label"] = tc.get("name", "")
-            # Emit content_block_stop to close the tool block.
-            if _rl_visible:
-                yield content_block_stop(stream_id, block_index - 1, metadata={
-                    "tool_name": tc["name"],
-                    "success": False,
-                    "execution_time_ms": 0.0,
-                }).to_sse()
-            continue
-
-        if _routing.should_warn and not _routing_nudge_already_injected:
-            # Soft nudge: we inject the notice into ``messages``
-            # as a system-shaped prefix to the next user message.
-            # The agent sees it next round.
-            _routing_nudge_already_injected = True
-            logger.info(
-                "tool_loop_nudge_injected",
-                tool_name=tc["name"],
-                prior_count=_routing.call_count,
-                agent_id=getattr(agent, "agent_id", None),
-            )
-            try:
-                from cyrenza.observability.metrics import (
-                    record_batch_routing_redirected,
-                )
-                record_batch_routing_redirected(
-                    from_tool=tc["name"], to_tool="batch_process_nudge",
-                    agent_id=getattr(agent, "agent_id", None),
-                )
-            # rationale: agentic loop — optional feature failures must degrade, not crash the stream
-            except Exception:
-                pass
-            # Append as an extra system-style user-turn suffix.
-            # Messages is appended after this loop, so we stash on
-            # a local and splice after.
-            pending_routing_nudge = _routing.nudge_message
-
         # Emit tool_executing immediately before the actual tool call.
         # The earlier content_block_start(tool_use) fired when the LLM
         # first declared the block; that can precede real execution by
@@ -387,9 +219,8 @@ async def execute_round_tool_calls(
         # use this event to show an accurate "running" spinner and to
         # attribute wall-clock time to the correct tool.
         #
-        # 2026-05 — server-side name enrichment: vault tools (fetch_file,
-        # fetch_chunks, fetch_folder, analyze_folder, document_extract)
-        # receive args with file_id / folder_id UUIDs. Without
+        # Server-side name enrichment: Vault evidence actions can receive
+        # file_id / folder_id UUIDs. Without
         # resolution, the chip reads "Reading folder
         # c9feacf7-8e80-4638-8fcd-df2a9bce7c3f" — unreadable. The
         # enrichment step looks up the human-readable name (filename,
@@ -404,7 +235,6 @@ async def execute_round_tool_calls(
             tool_use_id=tc["id"],
             tool_name=tc["name"],
             input_args=tc["input"],
-            narration_templates=narration_templates,
         )
         try:
             _exec_event.data["display_label"] = await _enrich_label(
@@ -426,10 +256,8 @@ async def execute_round_tool_calls(
         # turned out to be either a stale deploy or the OpenAI
         # empty-tool_name fallback path; this telemetry lets the next
         # session diagnose it from logs alone, no FE debugging needed.
-        # Silent-tool gate (2026-05-11) — internal-mechanism tools
-        # (firm_knowledge_check, remember, calculator,
-        # internal tools execute
-        # the same way but DO NOT emit the user-facing chip frames.
+        # Internal control tools execute without performative working-log
+        # frames. Their effect surfaces in the professional result.
         # The effect surfaces in the response quality, not as a chip.
         try:
             from cyrenza.tools.registry import get_tool_registry as _gtr
@@ -445,7 +273,6 @@ async def execute_round_tool_calls(
             tool_name_empty=not tc.get("name"),
             display_label=_exec_event.data.get("display_label", "")[:200],
             display_label_empty=not _exec_event.data.get("display_label"),
-            has_narration_template=tc["name"] in (narration_templates or {}),
             user_visible=_is_visible,
         )
 
@@ -490,9 +317,7 @@ async def execute_round_tool_calls(
                 from cyrenza.pipeline.tool_display import (
                     make_tool_display_label as _mk_label_co,
                 )
-                tc["display_label"] = _mk_label_co(
-                    tc["name"], tc.get("input") or {}, narration_templates,
-                )
+                tc["display_label"] = _mk_label_co(tc["name"], tc.get("input") or {})
             # rationale: display label is advisory; failure must not crash persistence
             except Exception:
                 tc["display_label"] = tc.get("name", "")
@@ -519,12 +344,8 @@ async def execute_round_tool_calls(
         # keeps memory bounded even if the tool goes chatty and
         # the SSE drain falls behind.
         #
-        # 2026-05 redesign: progress events are yielded LIVE
-        # while the tool runs, not buffered until after. Tools
-        # like batch_process and vault_analyze_corpus take 30-90s;
-        # a frontend showing only a frozen spinner during that
-        # window gave users zero confidence anything was
-        # happening. We race the tool task against the progress
+        # Progress events are yielded live rather than buffered. We race the
+        # domain action against the progress
         # queue so a phase marker (e.g. "12 of 47 documents")
         # flushes through to the FE the moment it lands on the
         # queue, not after the tool returns.
@@ -555,6 +376,10 @@ async def execute_round_tool_calls(
             tool_results_this_turn=turn_tool_results,
             progress_queue=_progress_q,
             tool_use_id=tc["id"],
+            tenant_role=getattr(auth, "role", "user") or "user",
+            principal_type=getattr(auth, "principal_type", "human") or "human",
+            auth_scopes=getattr(auth, "scopes", None) or (),
+            enforce_authorization=True,
         ))
 
         from cyrenza.pipeline.events import (
@@ -784,13 +609,6 @@ async def execute_round_tool_calls(
         # "show details" affordance for the rare case the user wants to
         # see the raw result.
         #
-        # Phase H.8 wiring fix: thread narration_templates so the
-        # completed-state bullet renders the SAME agent-specific text
-        # as the running-state bullet (tool_executing_event). Without
-        # this, the FE swap-replaces "Fanning out across f-123 —
-        # portfolio artifacts." with the generic "Reading folder
-        # f-123" the moment the tool returns.
-        #
         # 2026-05 — also enrich vault UUIDs to readable names (same
         # as tool_executing_event); the cache makes this a no-op DB hit
         # since we already resolved on the executing-event path.
@@ -805,7 +623,6 @@ async def execute_round_tool_calls(
             execution_time_ms=result.execution_time_ms,
             output_data=getattr(result, "data", None),
             error_message=getattr(result, "error_message", None),
-            narration_templates=narration_templates,
             preview_text=getattr(result, "preview_text", None),
         )
         try:
@@ -888,9 +705,7 @@ async def execute_round_tool_calls(
             from cyrenza.pipeline.tool_display import (
                 make_tool_display_label as _mk_label,
             )
-            _base = _mk_label(
-                tc["name"], tc["input"], narration_templates,
-            )
+            _base = _mk_label(tc["name"], tc["input"])
             try:
                 tc["display_label"] = await _enrich_label(
                     base_label=_base,
@@ -932,7 +747,12 @@ async def execute_round_tool_calls(
             break
 
         # Emit structured artifact events for frontend rendering
-        if tc["name"] == "create_artifact" and not result.is_error:
+        if (
+            tc["name"] == "professional_production"
+            and (tc.get("input") or {}).get("action") == "produce"
+            and result.data.get("artifact_id")
+            and not result.is_error
+        ):
             # Tranche 6 defensive gate: every field the FE needs
             # to render the artifact must be present and truthy.
             # If the tool claimed success but the data is
@@ -971,20 +791,12 @@ async def execute_round_tool_calls(
                     stream_id,
                     warning_type="artifact_generation_failed",
                     message=(
-                        "The artifact tool reported success but "
+                        "Professional production reported success but "
                         "produced incomplete output ("
                         f"missing: {', '.join(_missing)}). "
                         "No file was generated."
                     ),
                 ).to_sse()
-            # 2026-05-10 — DELETED artifact_block_start/stop emissions.
-            # The full artifact metadata (artifact_id, title, format,
-            # size_bytes, download_url, filename, synthesis, review,
-            # format_suggestion) ships on the create_artifact
-            # ``tool_result`` event already; the artifact_block path
-            # was a redundant second SSE channel. FE consumers in
-            # chatStore.ts deleted in the same commit.
-
         # Heartbeat after tool execution
         now = _time.monotonic()
         if (now - last_heartbeat) >= settings.sse_heartbeat_interval:
@@ -993,23 +805,11 @@ async def execute_round_tool_calls(
 
     messages.append({"role": "user", "content": tool_results})
 
-    # Tranche 6 Phase C: if the loop-detector flagged a nudge
-    # this turn, append it as a system-shaped note so the next
-    # round sees the routing guidance. Appended AFTER
-    # tool_results so the model reads the results first, then
-    # the guidance.
-    if pending_routing_nudge:
-        messages.append({
-            "role": "user",
-            "content": [{"type": "text", "text": pending_routing_nudge}],
-        })
-
     # Final outcome sentinel.
     yield ToolExecutionOutcome(
         new_block_index=block_index,
         new_last_heartbeat=last_heartbeat,
         new_consecutive_tool_errors=consecutive_tool_errors,
-        pending_routing_nudge=pending_routing_nudge,
         force_break=force_break_tool_loop,
     )
 

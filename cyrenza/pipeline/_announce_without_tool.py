@@ -87,7 +87,7 @@ INTENT_PHRASE_RE = re.compile(
 # Conservative gate to avoid false positives on legitimate
 # recap-of-prior-round prose: the detector only fires if the FULL
 # turn (across every round) had zero tool calls. An earlier round
-# that called vault_search and a later text-only round can still
+# that called vault_evidence and a later text-only round can still
 # legitimately say "I found three items" — that round is summarizing
 # what the earlier round produced.
 #
@@ -172,10 +172,7 @@ def build_remediation_messages(
     """Build the ``[assistant, user]`` message pair the agentic loop
     appends before its retry round.
 
-    Mirrors the shape produced by
-    :func:`cyrenza.pipeline._continuation.build_thinking_visible_retry_messages`
-    so the caller can ``messages.extend(...)`` and ``continue`` with
-    no other changes.
+    Produces a valid assistant/user pair so the caller can append it and retry.
     """
     assistant_content: list[dict] = []
     if round_thinking:
@@ -220,7 +217,7 @@ def detect_past_tense_fabrication(
 
     The conservative ``turn_had_any_tool_calls`` gate prevents false
     positives on legitimate recap prose. If an earlier round called
-    ``vault_search`` and a later round summarizes ("I found three
+    ``vault_evidence`` and a later round summarizes ("I found three
     items"), the recap is honest — the work happened. Only when the
     entire turn produced no tool results is the past-tense claim
     necessarily fabricated.

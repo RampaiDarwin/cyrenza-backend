@@ -130,20 +130,6 @@ document_types:
   - Risk + Recommendation
   length_band: 2650-4240 words
   notes: Analysis of a construction-loan draw request. Reviews percent- complete vs budget + schedule, change orders, cost-to-complete adequacy, lien-waiver status, and recommends approval / hold-back / partial-approval. Lender-facing or borrower- internal document — lender controls the draw gate.
-- id: corpus_analysis
-  name: CRE Corpus Analysis
-  status: existing
-  default_audience: executive
-  typical_sections:
-  - Executive Summary
-  - Corpus Overview
-  - Cluster Summaries
-  - Entity and Property Coverage
-  - Key Risks and Anomalies
-  - Recommended Follow-Up
-  - Appendix and Source Notes
-  length_band: 1880-3008 words
-  notes: Portfolio or data-room corpus analysis for commercial real estate documents. Summarizes corpus scope, document clusters, property and entity coverage, outliers, and follow-up diligence questions.
 - id: cre_debt_placement
   name: CRE Debt Placement Analysis
   status: existing

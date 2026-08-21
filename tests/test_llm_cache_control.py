@@ -9,9 +9,6 @@ Covers:
   None; raises on unknown block types.
 * ``supports_prompt_cache`` is True on every claude-* model entry,
   False on OpenAI + Google.
-* Extractor + cluster_narrative + cross_intel + synthesizer wrap
-  the system_prompt as a cacheable block-list when the model
-  supports cache.
 * OpenAI + Google providers collapse a list-form system_prompt
   back to a concatenated string before calling their SDKs.
 * Anthropic provider emits the prompt-cache metric on non-zero
@@ -199,94 +196,6 @@ class TestNonAnthropicNormalisation:
         assert isinstance(system_msgs[0]["content"], str)
         assert "framework" in system_msgs[0]["content"]
         assert "suffix" in system_msgs[0]["content"]
-
-
-# =============================================================================
-# Extractor + narrative + cross_intel + synthesizer wire caching
-# =============================================================================
-
-class TestExtractorUsesCachedPrompt:
-
-    @pytest.mark.asyncio
-    async def test_extractor_wraps_agent_prompt_as_cache_block(self):
-        """When the selected model supports prompt cache AND the
-        agent_prompt is set, the extractor builds a block-list
-        system_prompt via the cache helper before the provider
-        stream call."""
-        from cyrenza.tools.batch.extractor import extract_all_documents
-        from cyrenza.tools.batch.models import (
-            DocumentCategory,
-            DocumentRole,
-            ExtractionPlan,
-        )
-
-        plan = ExtractionPlan(
-            categories=[DocumentCategory(
-                category_id="c", display_name="C", description="",
-                file_ids=["f1"],
-                extraction_schema={"x": "string"},
-                role=DocumentRole.TARGET,
-            )],
-            total_documents=1, summary="1 doc",
-        )
-        row = MagicMock(
-            id="f1", filename="f1.pdf", storage_path="/s/f1",
-            document_type="pdf", size_bytes=10_000, content_hash=None,
-        )
-
-        captured: dict = {}
-
-        async def _fake_stream(*_args, **kwargs):
-            captured.update(kwargs)
-            from cyrenza.llm.providers import BlockDelta
-            yield BlockDelta(
-                delta_type="text_delta",
-                text='{"extracted_fields": {"x":"v"}, "confidence": {"x":0.9}}',
-            )
-
-        fake_provider = MagicMock()
-        fake_provider.stream = _fake_stream
-
-        from cyrenza.llm.registry import ModelInfo
-        fake_model = ModelInfo(
-            model_id="fake-claude", provider="anthropic",
-            display_name="fake", context_window=200_000,
-            max_output_tokens=8192,
-            input_price_per_m=1.0, output_price_per_m=5.0,
-            supports_prompt_cache=True,
-        )
-
-        # Long agent prompt — triggers cacheable block-list.
-        long_agent_prompt = "You are a precise reviewer. " * 400
-
-        with (
-            patch(
-                "cyrenza.vault.reader.read_file_content",
-                new_callable=MagicMock,
-                return_value=_coro_result("document body"),
-            ),
-            patch(
-                "cyrenza.llm.registry.resolve_model",
-                return_value=fake_model,
-            ),
-            patch(
-                "cyrenza.llm.providers.get_provider",
-                return_value=fake_provider,
-            ),
-        ):
-            await extract_all_documents(
-                plan=plan, file_rows={"f1": row},
-                agent_prompt=long_agent_prompt,
-            )
-
-        system_prompt = captured.get("system_prompt")
-        # Cacheable block shape.
-        assert isinstance(system_prompt, list)
-        assert system_prompt[0]["cache_control"] == {"type": "ephemeral"}
-
-
-async def _coro_result(value):
-    return value
 
 
 # =============================================================================

@@ -49,6 +49,17 @@ def _compute_next_retry_at(retry_count: int) -> datetime:
     return datetime.now(UTC) + timedelta(seconds=delay)
 
 
+def _needs_high_fidelity_retry(
+    document_type: str,
+    pages: tuple[dict, ...],
+) -> bool:
+    """Retry only PDFs whose first isolated pass left unreadable pages."""
+
+    return document_type == "pdf" and any(
+        page.get("state") == "ocr_required" for page in pages
+    )
+
+
 async def ingest_vault_file(pending_id: str) -> None:
     """Background task: process a pending ingestion record.
 
@@ -228,6 +239,33 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                     pending.document_type,
                     backend=file_row_entry.storage_backend if file_row_entry else None,
                 )
+                if _needs_high_fidelity_retry(
+                    pending.document_type,
+                    isolated.pages,
+                ):
+                    try:
+                        retry = await extract_text_isolated(
+                            pending.storage_path,
+                            pending.document_type,
+                            backend=(
+                                file_row_entry.storage_backend
+                                if file_row_entry else None
+                            ),
+                            strategy="hi_fi",
+                        )
+                        if len(retry.text.strip()) > len(isolated.text.strip()):
+                            isolated = retry
+                            logger.info(
+                                "ingestion_high_fidelity_retry_recovered",
+                                file_id=pending.file_id,
+                                extraction_method=retry.extraction_method,
+                            )
+                    except ParserBoundaryError as retry_error:
+                        logger.warning(
+                            "ingestion_high_fidelity_retry_failed",
+                            file_id=pending.file_id,
+                            error=str(retry_error)[:200],
+                        )
                 content = isolated.text
                 extraction_method = isolated.extraction_method
                 if file_row_entry and isolated.pages:

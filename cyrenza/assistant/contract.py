@@ -22,7 +22,6 @@ class DefinitionKind(StrEnum):
 
 class CapabilityFamily(StrEnum):
     DOCUMENT_INTELLIGENCE = "document_intelligence"
-    DILIGENCE = "diligence"
     INVESTMENT_ANALYSIS = "investment_analysis"
     DEBT_AND_CAPITAL = "debt_and_capital"
     DECISION_EXECUTION = "decision_execution"
@@ -50,25 +49,13 @@ CYRENZA_ASSISTANT = AssistantContract(
 # Explicit production capability map. Strategy, property type and jurisdiction
 # are overlays on these capabilities rather than additional personalities.
 SKILL_CAPABILITY_MAP: dict[str, CapabilityFamily] = {
-    "cre-acquisition-pipeline": CapabilityFamily.TRANSACTION_LIFECYCLE,
-    "cre-asset-intelligence": CapabilityFamily.ASSET_OPERATIONS,
-    "cre-capital-markets": CapabilityFamily.DEBT_AND_CAPITAL,
-    "cre-construction-draw-analysis": CapabilityFamily.ASSET_OPERATIONS,
-    "cre-credit-memo": CapabilityFamily.DEBT_AND_CAPITAL,
-    "cre-debt-placement": CapabilityFamily.DEBT_AND_CAPITAL,
-    "cre-development-feasibility": CapabilityFamily.TRANSACTION_LIFECYCLE,
-    "cre-investment-memo": CapabilityFamily.DECISION_EXECUTION,
-    "cre-net-lease": CapabilityFamily.INVESTMENT_ANALYSIS,
-    "cre-portfolio-management": CapabilityFamily.INSTITUTIONAL_INTELLIGENCE,
-    "cre-receivership": CapabilityFamily.TRANSACTION_LIFECYCLE,
-    "cre-rent-roll": CapabilityFamily.DOCUMENT_INTELLIGENCE,
-    "cre-tax-abatement": CapabilityFamily.DILIGENCE,
-    "cre-tenant-research": CapabilityFamily.DILIGENCE,
-    "cre-underwriting": CapabilityFamily.INVESTMENT_ANALYSIS,
-    "cre-valuation": CapabilityFamily.INVESTMENT_ANALYSIS,
-    "cre-waterfall-promote": CapabilityFamily.INVESTMENT_ANALYSIS,
-    "cre-zoning-compliance": CapabilityFamily.DILIGENCE,
-    "lease-review": CapabilityFamily.DOCUMENT_INTELLIGENCE,
+    "cre-deal-intake-lifecycle": CapabilityFamily.TRANSACTION_LIFECYCLE,
+    "cre-evidence-review": CapabilityFamily.DOCUMENT_INTELLIGENCE,
+    "cre-analysis-capital": CapabilityFamily.INVESTMENT_ANALYSIS,
+    "cre-decision-production": CapabilityFamily.DECISION_EXECUTION,
+    "cre-property-surveillance": CapabilityFamily.ASSET_OPERATIONS,
+    "cre-firm-intelligence": CapabilityFamily.INSTITUTIONAL_INTELLIGENCE,
+    "cre-market-valuation": CapabilityFamily.DEBT_AND_CAPITAL,
 }
 
 

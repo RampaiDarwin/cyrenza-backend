@@ -6,8 +6,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from tests.conftest import auth_headers
-
 
 @pytest.mark.asyncio
 async def test_acquisition_from_documents_to_firm_intelligence(
@@ -22,11 +20,16 @@ async def test_acquisition_from_documents_to_firm_intelligence(
         DealDocumentRow,
         DealRow,
         PropertyRow,
+        UserRow,
         VaultFileRow,
+        WorkspaceMemberRow,
+        WorkspaceRow,
     )
 
     factory = test_client._transport.app.state.session_factory_test
     async with factory() as session:
+        workspace = await session.get(WorkspaceRow, "test-ws-001")
+        workspace.is_personal = False
         property_row = PropertyRow(
             id="property-transaction-e2e",
             tenant_id="test-tenant-456",
@@ -116,9 +119,24 @@ async def test_acquisition_from_documents_to_firm_intelligence(
             extraction_status="pending",
             linked_by_user_id="test-user-123",
         )
+        approver = UserRow(
+            id="transaction-e2e-approver",
+            tenant_id="test-tenant-456",
+            email="transaction-approver@cyrenza.test",
+            role="user",
+            status="active",
+            email_verified=True,
+        )
+        approver_membership = WorkspaceMemberRow(
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            user_id=approver.id,
+            role="admin",
+        )
         session.add_all([
             property_row, deal, rent_file, statement_file, lease_file,
             rent_document, statement_document, lease_document,
+            approver, approver_membership,
         ])
         await session.commit()
 
@@ -204,96 +222,101 @@ async def test_acquisition_from_documents_to_firm_intelligence(
     assert lease_result.status == "extracted"
     assert lease_result.variance_count == 1
 
-    for table_name in ("rent-roll", "operating-statement", "leases"):
-        table = await test_client.get(
-            f"/v1/deals/deal-transaction-e2e/tables/{table_name}",
-            headers=auth_headers(),
-        )
-        assert table.status_code == 200
-        reviewed = await test_client.post(
-            f"/v1/deals/deal-transaction-e2e/tables/{table_name}/review",
-            headers=auth_headers(),
-            json={
-                "row_ids": [row["id"] for row in table.json()["rows"]],
-                "review_status": "approved",
-            },
-        )
-        assert reviewed.status_code == 200, reviewed.text
+    from cyrenza.tools.base import ToolContext
+    from cyrenza.tools.deal_analysis import DealAnalysisTool
+    from cyrenza.tools.deal_decision import DealDecisionTool
+    from cyrenza.tools.firm_intelligence import FirmIntelligenceTool
+    from cyrenza.tools.tabular_review import DealReviewTool
 
-    sync = await test_client.post(
-        "/v1/deals/deal-transaction-e2e/diligence/issues/sync",
-        headers=auth_headers(),
-    )
-    assert sync.status_code == 200
-    issues = await test_client.get(
-        "/v1/deals/deal-transaction-e2e/diligence/issues",
-        headers=auth_headers(),
-    )
-    assert issues.status_code == 200
-    issue_rows = issues.json()["issues"]
-    assert len(issue_rows) == 1
-    assert issue_rows[0]["evidence"][1]["source_locator"] == {
-        "page": 14,
-        "table": 1,
-        "normalized_row": 1,
-    }
-    assert issue_rows[0]["evidence"][2]["source_locator"] == {
-        "sheet": "Rent Roll",
-        "normalized_row": 1,
-    }
-    for issue in issue_rows:
-        resolved = await test_client.patch(
-            f"/v1/deals/deal-transaction-e2e/diligence/issues/{issue['issue_id']}",
-            headers=auth_headers(),
-            json={
+    async with factory() as assistant_session:
+        assistant_ctx = ToolContext(
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            user_id="test-user-123",
+            db=assistant_session,
+            redis=AsyncMock(),
+            deal_id="deal-transaction-e2e",
+            tenant_role="admin",
+            enforce_authorization=True,
+        )
+        review_tool = DealReviewTool()
+        for table_name in ("rent-roll", "operating-statement", "leases"):
+            table = await review_tool.safe_execute({
+                "action": "get_table", "table_name": table_name,
+            }, assistant_ctx)
+            assert table.is_error is False, table.error_message
+            reviewed = await review_tool.safe_execute({
+                "action": "review_rows",
+                "table_name": table_name,
+                "row_ids": [row["row_id"] for row in table.data["rows"]],
+                "review_status": "approved",
+            }, assistant_ctx)
+            assert reviewed.is_error is False, reviewed.error_message
+
+        synced = await review_tool.safe_execute({
+            "action": "sync_diligence",
+        }, assistant_ctx)
+        assert synced.is_error is False, synced.error_message
+        issues = await review_tool.safe_execute({
+            "action": "list_diligence",
+        }, assistant_ctx)
+        assert issues.is_error is False, issues.error_message
+        issue_rows = issues.data["issues"]
+        assert len(issue_rows) == 1
+        assert issue_rows[0]["evidence"][1]["source_locator"] == {
+            "page": 14,
+            "table": 1,
+            "normalized_row": 1,
+        }
+        assert issue_rows[0]["evidence"][2]["source_locator"] == {
+            "sheet": "Rent Roll",
+            "normalized_row": 1,
+        }
+        for issue in issue_rows:
+            resolved = await review_tool.safe_execute({
+                "action": "update_diligence",
+                "issue_id": issue["issue_id"],
                 "status": "resolved",
                 "resolution": "Reviewed against the source workbook and accepted.",
-            },
-        )
-        assert resolved.status_code == 200
+            }, assistant_ctx)
+            assert resolved.is_error is False, resolved.error_message
 
-    variances = await test_client.get(
-        "/v1/deals/deal-transaction-e2e/variances?status=open",
-        headers=auth_headers(),
-    )
-    assert variances.status_code == 200
-    for variance in variances.json()["variances"]:
-        resolved = await test_client.patch(
-            f"/v1/deals/deal-transaction-e2e/variances/{variance['variance_id']}",
-            headers=auth_headers(),
-            json={
+        variances = await review_tool.safe_execute({
+            "action": "list_variances", "status": "open",
+        }, assistant_ctx)
+        assert variances.is_error is False, variances.error_message
+        for variance in variances.data["variances"]:
+            resolved = await review_tool.safe_execute({
+                "action": "resolve_variance",
+                "variance_id": variance["variance_id"],
                 "status": "resolved",
                 "resolution": "Source documents reviewed and normalized value accepted.",
-            },
-        )
-        assert resolved.status_code == 200
+            }, assistant_ctx)
+            assert resolved.is_error is False, resolved.error_message
 
-    monkeypatch.setattr(
-        "cyrenza.vault.storage.store_artifact",
-        AsyncMock(return_value=("artifacts/test/output", "https://signed/output")),
-    )
-    underwriting = await test_client.post(
-        "/v1/deals/deal-transaction-e2e/underwriting/runs",
-        headers=auth_headers(),
-        json={"cap_rate": "0.08", "annual_rate": "0.09"},
-    )
-    assert underwriting.status_code == 201, underwriting.text
-    run_id = underwriting.json()["run"]["run_id"]
-    assert underwriting.json()["run"]["status"] == "completed"
-    underwriting_review = await test_client.post(
-        f"/v1/deals/deal-transaction-e2e/underwriting/runs/{run_id}/review",
-        headers=auth_headers(),
-        json={
+        monkeypatch.setattr(
+            "cyrenza.vault.storage.store_artifact",
+            AsyncMock(return_value=("artifacts/test/output", "https://signed/output")),
+        )
+        analysis_tool = DealAnalysisTool()
+        analysis = await analysis_tool.safe_execute({
+            "action": "run",
+            "inputs": {"cap_rate": "0.08", "annual_rate": "0.09"},
+        }, assistant_ctx)
+        assert analysis.is_error is False, analysis.error_message
+        run_id = analysis.data["run"]["run_id"]
+        assert analysis.data["run"]["status"] == "completed"
+        analysis_review = await analysis_tool.safe_execute({
+            "action": "review",
+            "run_id": run_id,
             "review_status": "approved",
             "note": "Approved after source-table and diligence review.",
-        },
-    )
-    assert underwriting_review.status_code == 200
+        }, assistant_ctx)
+        assert analysis_review.is_error is False, analysis_review.error_message
 
-    package = await test_client.post(
-        "/v1/deals/deal-transaction-e2e/decision-packages",
-        headers=auth_headers(),
-        json={
+        decision_tool = DealDecisionTool()
+        package = await decision_tool.safe_execute({
+            "action": "prepare",
             "underwriting_run_id": run_id,
             "recommendation": "approve",
             "executive_summary": (
@@ -309,36 +332,48 @@ async def test_acquisition_from_documents_to_firm_intelligence(
             "checkpoints": [{
                 "name": "Investment Committee",
                 "required_role": "Committee Member",
-                "assigned_user_id": "test-user-123",
+                "assigned_user_id": "transaction-e2e-approver",
             }],
-        },
-    )
-    assert package.status_code == 201, package.text
-    package_id = package.json()["package"]["package_id"]
-    checkpoint_id = package.json()["checkpoints"][0]["checkpoint_id"]
+        }, assistant_ctx)
+        assert package.is_error is False, package.error_message
+        package_id = package.data["package"]["package_id"]
+        checkpoint_id = package.data["checkpoints"][0]["checkpoint_id"]
 
-    approval = await test_client.patch(
-        f"/v1/deals/deal-transaction-e2e/decision-packages/{package_id}"
-        f"/checkpoints/{checkpoint_id}",
-        headers=auth_headers(),
-        json={"decision": "approved", "note": "Approved on verified downside case."},
-    )
-    assert approval.status_code == 200
-    final = await test_client.post(
-        f"/v1/deals/deal-transaction-e2e/decision-packages/{package_id}/finalize",
-        headers=auth_headers(),
-        json={
+        approver_ctx = ToolContext(
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            user_id="transaction-e2e-approver",
+            db=assistant_session,
+            redis=AsyncMock(),
+            deal_id="deal-transaction-e2e",
+            tenant_role="user",
+            enforce_authorization=True,
+        )
+        approval = await decision_tool.safe_execute({
+            "action": "decide_checkpoint",
+            "package_id": package_id,
+            "checkpoint_id": checkpoint_id,
+            "decision": "approved",
+            "note": "Approved on verified downside case.",
+        }, approver_ctx)
+        assert approval.is_error is False, approval.error_message
+
+        final = await decision_tool.safe_execute({
+            "action": "finalize",
+            "package_id": package_id,
             "decision": "approved",
             "rationale": "The reconciled operating case supports the proposed basis.",
-        },
-    )
-    assert final.status_code == 200, final.text
+        }, assistant_ctx)
+        assert final.is_error is False, final.error_message
 
-    intelligence = await test_client.get(
-        "/v1/firm-intelligence/records?deal_id=deal-transaction-e2e",
-        headers=auth_headers(),
-    )
-    assert intelligence.status_code == 200
-    assert {"decision", "assumption", "benchmark", "risk", "criteria"}.issubset(
-        {record["record_type"] for record in intelligence.json()["records"]}
-    )
+        intelligence = await FirmIntelligenceTool().safe_execute({
+            "action": "search",
+            "record_types": [
+                "decision", "assumption", "benchmark", "risk", "criteria",
+            ],
+            "limit": 100,
+        }, assistant_ctx)
+        assert intelligence.is_error is False, intelligence.error_message
+        assert {"decision", "assumption", "benchmark", "risk", "criteria"}.issubset(
+            {record["record_type"] for record in intelligence.data["records"]}
+        )

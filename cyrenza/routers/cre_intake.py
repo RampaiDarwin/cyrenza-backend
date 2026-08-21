@@ -329,20 +329,8 @@ async def import_connected_deal_evidence(
     _ensure_mutable(intake)
 
     from cyrenza.connectors.selection import SUPPORTED_SELECTION_CONNECTORS
-    from cyrenza.cre.connected_intake import (
-        import_already_completed,
-        run_connected_intake_import,
-    )
+    from cyrenza.cre.connected_intake import start_connected_intake_import
     from cyrenza.models import ConnectorConfigRow
-
-    if await import_already_completed(
-        session,
-        intake_id=intake.id,
-        idempotency_key=body.idempotency_key,
-    ):
-        return await _detail_payload(session, intake)
-    if intake.status == "processing":
-        raise HTTPException(409, "This Deal intake is already processing evidence")
 
     connector = await session.get(ConnectorConfigRow, body.connector_id)
     if (
@@ -354,37 +342,17 @@ async def import_connected_deal_evidence(
     ):
         raise HTTPException(404, "Connected source not found")
 
-    existing_file_count = int((intake.document_summary or {}).get("file_count") or 0)
-    intake.source_type = "mixed" if existing_file_count else "connected_source"
-    intake.status = "processing"
-    await append_intake_event(
-        session,
-        intake=intake,
-        event_type="connected_import_started",
-        payload={
-            "idempotency_key": body.idempotency_key,
-            "connector_id": connector.id,
-            "source_provider": connector.connector_type,
-            "selected_count": len(body.resource_ids),
-            "resource_ids": body.resource_ids,
-            "requested_by_user_id": auth.user_id,
-        },
-    )
-    await session.commit()
-
-    from cyrenza.observability.task_manager import spawn as _spawn_task
-
-    _spawn_task(
-        f"deal_intake_connected_import:{intake.id}",
-        run_connected_intake_import(
-            intake_id=intake.id,
-            connector_id=connector.id,
+    try:
+        await start_connected_intake_import(
+            session,
+            intake=intake,
+            connector=connector,
             resource_ids=body.resource_ids,
             idempotency_key=body.idempotency_key,
-            tenant_id=auth.tenant_id,
             user_id=auth.user_id,
-        ),
-    )
+        )
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
     await session.refresh(intake)
     return await _detail_payload(session, intake)
 

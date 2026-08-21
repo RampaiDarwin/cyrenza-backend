@@ -7,22 +7,26 @@ from typing import Any
 from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
 
-class DealWorkspaceTool(BaseTool):
+class DealStateTool(BaseTool):
     user_visible = False
+
+    def authorization_requirement(self, args: dict[str, Any]):
+        from cyrenza.tools.authorization import ToolAuthorizationRequirement
+
+        return ToolAuthorizationRequirement("viewer", "read")
 
     @property
     def name(self) -> str:
-        return "deal_workspace"
+        return "deal_state"
 
     @property
     def description(self) -> str:
         return (
-            "Read the current state of the active CRE deal or synchronize its "
-            "diligence issue register from material reconciliation variances. "
+            "Read the complete authoritative state of the active CRE Deal. "
             "The active deal comes from the conversation; never ask for or "
             "invent a deal ID. Use status before answering questions about "
             "documents, extraction, reconciliation, diligence, underwriting, "
-            "or decision state. Use sync_diligence after reconciliation."
+            "decision, production, policy, and Property-performance state."
         )
 
     @property
@@ -32,7 +36,7 @@ class DealWorkspaceTool(BaseTool):
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["status", "sync_diligence"],
+                    "enum": ["status"],
                 },
             },
             "required": ["action"],
@@ -68,23 +72,17 @@ class DealWorkspaceTool(BaseTool):
                 tenant_id=ctx.tenant_id,
                 workspace_id=ctx.workspace_id,
                 deal_id=deal.id,
+                user_id=ctx.user_id,
+                tenant_role=getattr(ctx, "tenant_role", "user") or "user",
             )
             payload = json.loads(context.rsplit("\n", 1)[-1])
             return ToolResult.success(
                 payload,
                 preview_text=f"Deal status: {deal.name}",
             )
-        if action == "sync_diligence":
-            from cyrenza.cre.diligence import sync_material_variance_issues
-
-            changed = await sync_material_variance_issues(
-                ctx.db, deal=deal, created_by_user_id=ctx.user_id,
-            )
-            await ctx.db.commit()
-            return ToolResult.success(
-                {"deal_id": deal.id, "changed": changed},
-                preview_text=f"Diligence register synchronized: {changed} changes",
-            )
         return ToolResult.error(
             "Unsupported deal action.", code=ErrorCode.VALIDATION,
         )
+
+
+__all__ = ["DealStateTool"]

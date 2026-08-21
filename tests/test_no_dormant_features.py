@@ -116,17 +116,10 @@ def test_every_endpoint_router_is_mounted() -> None:
 
 
 def _registered_tool_names() -> set[str]:
-    """Read tools/registry.py and extract the list of tool class names
-    registered via ``_registry.register(tool_cls())``."""
-    registry_src = (CYRENZA / "tools" / "registry.py").read_text()
-    # The for-loop iterates a list of class names. Catch every Name
-    # token inside the ``for tool_cls in [...]`` body.
-    m = re.search(r"for\s+tool_cls\s+in\s+\[([^\]]+)\]", registry_src, re.DOTALL)
-    if not m:
-        return set()
-    block = m.group(1)
-    class_names = re.findall(r"\b([A-Z][a-zA-Z0-9]+Tool)\b", block)
-    return set(class_names)
+    """Inspect the real registry rather than guessing its source shape."""
+    from cyrenza.tools.registry import init_tool_registry
+
+    return {tool.name for tool in init_tool_registry().list_all()}
 
 
 def _tool_class_to_name() -> dict[str, str]:
@@ -184,41 +177,17 @@ def test_every_registered_tool_is_declared_by_some_agent() -> None:
     runtime registration) are exempted via the ``universal_tools``
     allow-list below.
     """
-    # Tools registered universally / via runtime injection rather
-    # than agent YAML declaration. Each entry needs justification.
-    #
-    # The allowlist contains only dialogue controls injected into every
-    # agent at runtime. Product tools must be declared by a real CRE agent.
-    universal_tools: set[str] = {
-        # Phase D (2026-05-15) — dialogue-control tools, universally
-        # available to every agent so the model can call them for
-        # clarification / options / checkpoint / next-step / upload
-        # without each YAML having to declare them. They emit
-        # structured ``choice`` SSE events via the dialogue-bridge
-        # hook in ``_tool_execution``; the affordance the FE renders
-        # IS the surface.
-        "ask_user",
-        "present_options",
-        "pause_at_checkpoint",
-        "propose_next_step",
-        "request_vault_upload",
-    }
+    universal_tools: set[str] = set()
     registered = _registered_tool_names()
-    class_to_name = _tool_class_to_name()
     declared = _agent_yaml_tool_declarations()
 
     failures: list[str] = []
-    for cls_name in registered:
-        tool_name = class_to_name.get(cls_name)
-        if tool_name is None:
-            # Couldn't parse the tool's name string; skip — separate
-            # quality issue, not the gate's concern.
-            continue
+    for tool_name in registered:
         if tool_name in universal_tools:
             continue
         if tool_name not in declared:
             failures.append(
-                f"{cls_name} (name='{tool_name}') is registered in "
+                f"'{tool_name}' is registered in "
                 f"tools/registry.py but no agent YAML declares it in "
                 f"its ``tools:`` block. Either declare it on an "
                 f"agent, add it to universal_tools with justification, "

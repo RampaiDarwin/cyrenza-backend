@@ -138,32 +138,22 @@ async def classify_document(
 
 
 async def _call_classifier(*, snippet: str, source_name: str) -> str:
-    from cyrenza.llm.providers import BlockDelta, get_provider
-    from cyrenza.llm.registry import (
-        BACKGROUND_MODEL,
-        get_model,
-        live_equivalent_model,
-    )
+    from cyrenza.llm.providers import BlockDelta, stream_with_fallback
+    from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
 
-    # Resolve the billing-dead -> live equivalent (e.g. the all-Bedrock
-    # config maps the OpenAI BACKGROUND_MODEL to claude-sonnet-4-6 on
-    # Bedrock). Without this the classifier calls a dead provider and
-    # fails open on EVERY ingest, silently killing firm-knowledge
-    # classification. stream_with_fallback does this for the main loop;
-    # direct provider.stream() call sites must do it themselves.
-    model = live_equivalent_model(get_model(BACKGROUND_MODEL))
-    provider = get_provider(model.provider)
+    model = get_model(BACKGROUND_MODEL)
     user = (
         f"Filename: {source_name[:200]}\n\n"
         f"First {len(snippet)} characters of the document:\n---\n"
         f"{snippet}\n---"
     )
     parts: list[str] = []
-    async for event in provider.stream(
+    events, _, _ = await stream_with_fallback(
         model=model, system_prompt=_SYSTEM,
         messages=[{"role": "user", "content": user}],
         tools=None, temperature=0.0, max_tokens=400,
-    ):
+    )
+    async for event in events:
         if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
             parts.append(event.text)
     return "".join(parts).strip()

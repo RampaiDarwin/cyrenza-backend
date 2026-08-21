@@ -50,13 +50,20 @@ class ToolContext:
     workspace_id: str
     db: AsyncSession
     redis: Redis
-    delegation_depth: int = 0           # Tracks agent-to-agent delegation depth
-    agent_registry: Any = None          # For delegate_agent tool
+    # Human authority is threaded from the authenticated chat request.  The
+    # effective workspace role/capabilities are resolved by the shared tool
+    # authorization boundary before production execution.
+    tenant_role: str = "user"
+    principal_type: str = "human"
+    auth_scopes: tuple[str, ...] = ()
+    workspace_role: str | None = None
+    capabilities: frozenset[str] = frozenset()
+    enforce_authorization: bool = False
     conversation_id: str | None = None  # Correct FK for ArtifactRow
     message_id: str | None = None       # Links artifact to assistant message
     deal_id: str | None = None          # Active CRE deal, when the action is deal-scoped
     accumulated_text: str = ""          # Full LLM response text so far (for artifact content)
-    agent_prompt: str = ""              # Calling agent's system prompt (for batch extraction)
+    agent_prompt: str = ""              # Calling capability's prompt (for artifact production)
     agent_name: str = ""               # Display name of calling agent (for document cover pages)
     # Calling agent's industry slug (commercial_real_estate). Used by
     # create_artifact to dispatch to the per-industry reviewer overlay.
@@ -207,22 +214,12 @@ class BaseTool(ABC):
       effect should be felt in the AGENT'S OUTPUT, not announced
       mid-stream. See 2026-05-11 chip-visibility audit:
 
-        VISIBLE (Tier 1 — evidence-gathering the user wants to see):
-          - Vault family (search, fetch_file, fetch_folder, etc.)
-          - web_search, web_fetch
-          - costar_query
-          - document_extract
-          - batch_process
-          - create_artifact
+        VISIBLE:
+          - the eleven authoritative Assistant domain actions
 
         SILENT (Tier 2 — internal mechanisms; the work product is
         the surface, not a chip):
-          - vault_search  (semantic recall over indexed content)
-          - firm_knowledge_check  (firm memory; verification, not search)
-          - remember  (memory write)
-          - delegate_agent  (coordination; CONSULT citations carry it)
-          - calculator  (internal computation)
-          - firm_knowledge_check, remember  (internal context)
+          - low-level retrieval, calculation, rendering and policy machinery
 
       Telemetry (audit rows, metrics, traces) fires for all tools
       regardless of visibility — only the SSE chip emission is
@@ -231,6 +228,18 @@ class BaseTool(ABC):
 
     # Default: visible. Subclasses opt out via `user_visible = False`.
     user_visible: bool = True
+
+    def authorization_requirement(
+        self, args: dict[str, Any],
+    ):
+        """Return the minimum human authority for this specific action.
+
+        Read-only is the safe default. Mutating tools override this method;
+        production Assistant execution always invokes the shared boundary.
+        """
+        from cyrenza.tools.authorization import ToolAuthorizationRequirement
+
+        return ToolAuthorizationRequirement()
 
     @property
     @abstractmethod
@@ -260,6 +269,31 @@ class BaseTool(ABC):
             elapsed = (time.monotonic() - start) * 1000
             logger.warning("tool_validation_failed", tool=self.name, error=validation_error)
             return ToolResult.error(validation_error, code=ErrorCode.VALIDATION, execution_time_ms=elapsed)
+
+        # 1b. Resolve the authenticated human's workspace authority.  This is
+        # enabled on the production streaming path; isolated unit tests can
+        # exercise pure tool mechanics without constructing identity rows.
+        if ctx.enforce_authorization:
+            try:
+                from cyrenza.tools.authorization import require_tool_authority
+
+                await require_tool_authority(
+                    ctx, self.authorization_requirement(args),
+                )
+            except PermissionError as e:
+                elapsed = (time.monotonic() - start) * 1000
+                logger.warning(
+                    "tool_authorization_failed",
+                    tool=self.name,
+                    tenant_id=ctx.tenant_id,
+                    workspace_id=ctx.workspace_id,
+                    user_id=ctx.user_id,
+                    error=str(e),
+                )
+                return ToolResult.error(
+                    str(e), code=ErrorCode.PERMISSION,
+                    execution_time_ms=elapsed,
+                )
 
         # 2. Execute with classified error handling
         try:
@@ -347,10 +381,32 @@ class BaseTool(ABC):
                                hint="Not in tool schema — possible typo")
                 continue
             expected_type = properties[field_name].get("type")
-            if expected_type and expected_type in type_map:
-                python_type = type_map[expected_type]
-                if not isinstance(value, python_type):
-                    return f"Parameter '{field_name}' must be {expected_type}, got {type(value).__name__}"
+            expected_names = (
+                list(expected_type)
+                if isinstance(expected_type, list)
+                else [expected_type] if isinstance(expected_type, str)
+                else []
+            )
+            if not expected_names:
+                continue
+            if value is None and "null" in expected_names:
+                continue
+            python_types = tuple(
+                candidate
+                for name in expected_names
+                if name != "null" and name in type_map
+                for candidate in (
+                    type_map[name]
+                    if isinstance(type_map[name], tuple)
+                    else (type_map[name],)
+                )
+            )
+            if python_types and not isinstance(value, python_types):
+                expected_label = " or ".join(expected_names)
+                return (
+                    f"Parameter '{field_name}' must be {expected_label}, "
+                    f"got {type(value).__name__}"
+                )
 
         return None
 

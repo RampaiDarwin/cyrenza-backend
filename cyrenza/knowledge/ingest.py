@@ -298,7 +298,7 @@ async def enqueue_firm_knowledge_ingest(
     Idempotent on ``artifact_id``: if a row with the same artifact_id
     is already live in the queue (``pending | retrying | processing``)
     we return its existing id instead of enqueuing a duplicate. Covers
-    retries, re-runs of batch_process on the same artifact, and the
+    retries, repeated professional production from the same artifact, and the
     scheduler racing create_artifact on the auto-reindex path.
     """
     from sqlalchemy import select

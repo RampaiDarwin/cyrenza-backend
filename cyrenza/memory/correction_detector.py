@@ -128,30 +128,21 @@ _SYSTEM = (
 async def _call_classifier(
     *, user_message: str, assistant_previous: str,
 ) -> str:
-    from cyrenza.llm.providers import BlockDelta, get_provider
-    from cyrenza.llm.registry import (
-        BACKGROUND_MODEL,
-        get_model,
-        live_equivalent_model,
-    )
+    from cyrenza.llm.providers import BlockDelta, stream_with_fallback
+    from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
 
-    # Redirect the billing-dead model id to the live equivalent (e.g. the
-    # all-Bedrock config maps the OpenAI BACKGROUND_MODEL to Claude on
-    # Bedrock). stream_with_fallback does this for the main loop; direct
-    # provider.stream() call sites must do it themselves or they hit a
-    # dead provider and fail open on every call.
-    model = live_equivalent_model(get_model(BACKGROUND_MODEL))
-    provider = get_provider(model.provider)
+    model = get_model(BACKGROUND_MODEL)
     user = (
         f"Agent previously said:\n---\n{assistant_previous[:2000]}\n---\n"
         f"User replied:\n---\n{user_message[:2000]}\n---"
     )
     parts: list[str] = []
-    async for event in provider.stream(
+    events, _, _ = await stream_with_fallback(
         model=model, system_prompt=_SYSTEM,
         messages=[{"role": "user", "content": user}],
         tools=None, temperature=0.0, max_tokens=500,
-    ):
+    )
+    async for event in events:
         if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
             parts.append(event.text)
     return "".join(parts).strip()

@@ -51,13 +51,12 @@ class VaultSearchTool(BaseTool):
             "about X' — and for citation-grounded quoting of any matched "
             "passage. "
             "\n"
-            "FOLLOW UP WITH: vault_fetch_chunks(file_id, query) when the "
+            "FOLLOW UP WITH: a query-scoped vault_evidence read when the "
             "snippet is shorter than you need (top hit's combined_score > "
             "0.6 and the answer requires more context), or "
-            "vault_fetch_file when you need the WHOLE document. "
+            "canonical Vault file is needed in full. "
             "\n"
-            "DO NOT USE FOR: analysing 10+ files at once (use "
-            "batch_process or vault_analyze_folder)."
+            "DO NOT USE FOR: structured Deal review; use deal_review."
         )
 
     @property
@@ -126,9 +125,8 @@ class VaultSearchTool(BaseTool):
 
         start = perf_counter()
 
-        # Conversation-scoped negative cache — same as
-        # firm_knowledge_check. If a prior turn of this conversation
-        # already vault_searched this exact query and got zero hits,
+        # Conversation-scoped negative cache. If a prior turn of this
+        # conversation already searched this exact query and got zero hits,
         # short-circuit. Vault updates between turns invalidate via TTL.
         cache_args = {
             "query": query.lower(),

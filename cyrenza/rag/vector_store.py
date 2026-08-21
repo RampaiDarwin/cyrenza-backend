@@ -48,8 +48,8 @@ _DOC_PROPERTIES = [
     # ``provenance_source`` — HOW the chunk reached the corpus.
     # ``firm_knowledge_class`` — WHAT KIND of content it is from the
     # firm's perspective. Both default to empty string for back-compat
-    # with chunks ingested pre-Phase-H; the firm_knowledge_search +
-    # firm_knowledge_check + denial-check pipelines treat empty +
+    # with chunks ingested pre-Phase-H; Firm Intelligence retrieval and
+    # denial-verification treat empty +
     # "unclassified" identically. See
     # ``cyrenza.knowledge.policies.ProvenanceSource`` +
     # ``cyrenza.knowledge.policies.FirmKnowledgeClass`` for the
@@ -632,10 +632,8 @@ class VectorStore:
                         ),
                         # Phase H — two-column classification. Empty
                         # default for back-compat with pre-Phase-H
-                        # chunks. firm_knowledge_search +
-                        # firm_knowledge_check + the unified-corpus
-                        # aggregator read these to gate citation +
-                        # denial-check semantics.
+                        # chunks. Firm Intelligence retrieval reads these
+                        # to gate citation and denial-check semantics.
                         "provenance_source": obj.properties.get(
                             "provenance_source", "",
                         ),

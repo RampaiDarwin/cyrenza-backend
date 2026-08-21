@@ -1,25 +1,13 @@
-"""Tests for the conversation-scoped negative cache used by
-firm_knowledge_check (and other read-only retrieval tools).
+"""Conversation-scoped negative caching for repeated Vault evidence searches."""
 
-The Aurora MSA conversation made the same firm_knowledge_check call
-on multiple turns, each returning zero hits — wasting embedding +
-DB spend. The negative cache short-circuits those subsequent calls.
-"""
 from __future__ import annotations
 
 import pytest
 
-from cyrenza.tools._conversation_negative_cache import (
-    is_cached_empty,
-    mark_empty,
-)
+from cyrenza.tools._conversation_negative_cache import is_cached_empty, mark_empty
 
 
 class _FakeRedis:
-    """Minimal async Redis stand-in for tests. Honours setex TTL via
-    a simple dict; we don't need expiry semantics for unit tests.
-    """
-
     def __init__(self) -> None:
         self.store: dict[str, bytes] = {}
 
@@ -27,151 +15,78 @@ class _FakeRedis:
         return self.store.get(key)
 
     async def setex(self, key: str, ttl: int, value):
-        # store the value; ttl is ignored in the fake
-        if isinstance(value, str):
-            value = value.encode()
-        self.store[key] = value
+        del ttl
+        self.store[key] = value.encode() if isinstance(value, str) else value
 
 
 @pytest.mark.asyncio
 async def test_miss_then_mark_then_hit():
-    r = _FakeRedis()
-    args = {"topic": "covenant headroom", "deal_id": None}
-
-    # Initial check — should miss
-    assert not await is_cached_empty(
-        redis=r, tenant_id="t1", conversation_id="c1",
-        tool_name="firm_knowledge_check", args=args,
-    )
-
-    # Mark as empty
-    await mark_empty(
-        redis=r, tenant_id="t1", conversation_id="c1",
-        tool_name="firm_knowledge_check", args=args,
-    )
-
-    # Subsequent check — should hit
-    assert await is_cached_empty(
-        redis=r, tenant_id="t1", conversation_id="c1",
-        tool_name="firm_knowledge_check", args=args,
-    )
+    redis = _FakeRedis()
+    args = {"action": "search", "query": "anchor termination right"}
+    common = {
+        "redis": redis, "tenant_id": "t1", "conversation_id": "c1",
+        "tool_name": "vault_evidence", "args": args,
+    }
+    assert not await is_cached_empty(**common)
+    await mark_empty(**common)
+    assert await is_cached_empty(**common)
 
 
 @pytest.mark.asyncio
-async def test_isolated_by_tenant():
-    """A cached empty for tenant A must not leak to tenant B."""
-    r = _FakeRedis()
-    args = {"topic": "credit", "deal_id": None}
-
+async def test_cache_is_tenant_and_conversation_scoped():
+    redis = _FakeRedis()
+    args = {"action": "search", "query": "environmental report"}
     await mark_empty(
-        redis=r, tenant_id="tenant-a", conversation_id="c1",
-        tool_name="firm_knowledge_check", args=args,
-    )
-
-    assert await is_cached_empty(
-        redis=r, tenant_id="tenant-a", conversation_id="c1",
-        tool_name="firm_knowledge_check", args=args,
-    )
-    assert not await is_cached_empty(
-        redis=r, tenant_id="tenant-b", conversation_id="c1",
-        tool_name="firm_knowledge_check", args=args,
-    )
-
-
-@pytest.mark.asyncio
-async def test_isolated_by_conversation():
-    """Conversation A's negative verdict must not affect conversation B
-    in the same tenant — each chat is its own scope.
-    """
-    r = _FakeRedis()
-    args = {"topic": "indemnity", "deal_id": None}
-
-    await mark_empty(
-        redis=r, tenant_id="t1", conversation_id="conv-a",
-        tool_name="firm_knowledge_check", args=args,
+        redis=redis, tenant_id="tenant-a", conversation_id="conv-a",
+        tool_name="vault_evidence", args=args,
     )
     assert await is_cached_empty(
-        redis=r, tenant_id="t1", conversation_id="conv-a",
-        tool_name="firm_knowledge_check", args=args,
+        redis=redis, tenant_id="tenant-a", conversation_id="conv-a",
+        tool_name="vault_evidence", args=args,
     )
     assert not await is_cached_empty(
-        redis=r, tenant_id="t1", conversation_id="conv-b",
-        tool_name="firm_knowledge_check", args=args,
+        redis=redis, tenant_id="tenant-b", conversation_id="conv-a",
+        tool_name="vault_evidence", args=args,
+    )
+    assert not await is_cached_empty(
+        redis=redis, tenant_id="tenant-a", conversation_id="conv-b",
+        tool_name="vault_evidence", args=args,
     )
 
 
 @pytest.mark.asyncio
-async def test_isolated_by_tool_name():
-    """firm_knowledge_check empty must not short-circuit vault_search."""
-    r = _FakeRedis()
-    args = {"query": "msa template", "top_k": 10}
-
+async def test_cache_is_action_and_query_specific():
+    redis = _FakeRedis()
     await mark_empty(
-        redis=r, tenant_id="t1", conversation_id="c1",
-        tool_name="firm_knowledge_check", args=args,
-    )
-    assert await is_cached_empty(
-        redis=r, tenant_id="t1", conversation_id="c1",
-        tool_name="firm_knowledge_check", args=args,
+        redis=redis, tenant_id="t1", conversation_id="c1",
+        tool_name="vault_evidence",
+        args={"action": "search", "query": "covenant headroom"},
     )
     assert not await is_cached_empty(
-        redis=r, tenant_id="t1", conversation_id="c1",
-        tool_name="vault_search", args=args,
+        redis=redis, tenant_id="t1", conversation_id="c1",
+        tool_name="vault_evidence",
+        args={"action": "search", "query": "covenant restructuring"},
+    )
+    assert not await is_cached_empty(
+        redis=redis, tenant_id="t1", conversation_id="c1",
+        tool_name="firm_intelligence",
+        args={"action": "search", "query": "covenant headroom"},
     )
 
 
 @pytest.mark.asyncio
-async def test_arg_normalization_distinguishes_different_topics():
-    """Different topic strings produce different cache keys; one
-    "no hits" verdict for topic A does NOT silence topic B.
-    """
-    r = _FakeRedis()
-    await mark_empty(
-        redis=r, tenant_id="t1", conversation_id="c1",
-        tool_name="firm_knowledge_check",
-        args={"topic": "covenant headroom", "deal_id": None},
-    )
-    # Same prefix, different topic — must miss
-    assert not await is_cached_empty(
-        redis=r, tenant_id="t1", conversation_id="c1",
-        tool_name="firm_knowledge_check",
-        args={"topic": "covenant restructuring", "deal_id": None},
-    )
-
-
-@pytest.mark.asyncio
-async def test_failopen_when_redis_unavailable():
-    """If Redis client is None / errors, is_cached_empty returns False
-    and mark_empty silently skips. The tool always falls back to fresh
-    execution.
-    """
+async def test_cache_fails_open_without_redis_or_conversation():
+    args = {"action": "search", "query": "title report"}
     assert not await is_cached_empty(
         redis=None, tenant_id="t1", conversation_id="c1",
-        tool_name="firm_knowledge_check",
-        args={"topic": "x"},
+        tool_name="vault_evidence", args=args,
     )
-    # mark_empty must not raise even with no client
+    redis = _FakeRedis()
     await mark_empty(
-        redis=None, tenant_id="t1", conversation_id="c1",
-        tool_name="firm_knowledge_check",
-        args={"topic": "x"},
+        redis=redis, tenant_id="t1", conversation_id=None,
+        tool_name="vault_evidence", args=args,
     )
-
-
-@pytest.mark.asyncio
-async def test_failopen_when_no_conversation_id():
-    """No conversation_id — no caching. A request that hasn't been
-    bound to a conversation yet must always execute fresh.
-    """
-    r = _FakeRedis()
-    await mark_empty(
-        redis=r, tenant_id="t1", conversation_id=None,
-        tool_name="firm_knowledge_check",
-        args={"topic": "x"},
-    )
-    # Nothing should have been written
     assert not await is_cached_empty(
-        redis=r, tenant_id="t1", conversation_id=None,
-        tool_name="firm_knowledge_check",
-        args={"topic": "x"},
+        redis=redis, tenant_id="t1", conversation_id=None,
+        tool_name="vault_evidence", args=args,
     )

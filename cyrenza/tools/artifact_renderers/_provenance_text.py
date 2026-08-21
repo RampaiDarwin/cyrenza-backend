@@ -208,7 +208,7 @@ def apply_provenance_text_pass(
     # ``artifact_provenance`` but have no rendered appendix surface.
     if pmap.firm_records:
         # Verification-Before-Denial — citations to prior firm-generated
-        # artifacts retrieved via firm_knowledge_check.
+        # artifacts retrieved via Firm Intelligence.
         sections.append("")
         sections.append(f"## {_labels['firm_prior_work']}")
         sections.append("")

@@ -148,13 +148,13 @@ class TestToolResultEvent:
         The FE renders `display_label` instead, which already carries
         the human-readable form of the input args."""
         evt = tool_result_event(
-            STREAM, "tu-4", "vault_search",
-            {"query": "indemnity caps", "top_k": 8},
+            STREAM, "tu-4", "vault_evidence",
+            {"action": "search", "query": "indemnity caps", "top_k": 8},
             "small output",
             is_error=False, execution_time_ms=1.0,
         )
         assert "input" not in evt.data
-        assert evt.data["display_label"] == 'Searching vault for “indemnity caps”'
+        assert evt.data["display_label"] == "Searching Vault for ‘indemnity caps’"
 
 
 class TestTokenBudgetWarning:
@@ -221,13 +221,6 @@ class TestSSEFormat:
     def test_event_id_is_uuid(self):
         evt = ping(STREAM)
         uuid.UUID(evt.event_id)  # raises ValueError if not valid UUID
-
-
-# TestArtifactEvents class removed 2026-05-10.
-# The artifact_block_start / artifact_block_stop factories it pinned
-# were deleted (redundant with create_artifact's tool_result event).
-# See `cyrenza/pipeline/events.py` _DELETED_artifact_block_factories
-# marker docstring for the rationale.
 
 
 class TestChoiceEvent:

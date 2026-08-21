@@ -74,7 +74,7 @@ async def test_huge_tool_result_truncated_on_reload(db_session):
 @pytest.mark.asyncio
 async def test_small_tool_result_passes_through(db_session):
     conv_id = await _seed_conversation(db_session, [{
-        "id": "toolu_1", "name": "calculator", "input": {},
+        "id": "toolu_1", "name": "deal_analysis", "input": {},
         "result_content": "42", "result_is_error": False,
     }])
     _conv, messages, _inc = await load_conversation_history(
@@ -102,7 +102,7 @@ async def test_partial_persisted_toolcall_without_id_is_skipped(db_session):
 @pytest.mark.asyncio
 async def test_mixed_valid_and_idless_toolcalls_stay_balanced(db_session):
     conv_id = await _seed_conversation(db_session, [
-        {"id": "toolu_ok", "name": "calculator", "input": {}, "result_content": "1"},
+        {"id": "toolu_ok", "name": "deal_analysis", "input": {}, "result_content": "1"},
         {"name": "broken", "input": {}, "result_content": "2"},  # no id
     ])
     _conv, messages, _inc = await load_conversation_history(

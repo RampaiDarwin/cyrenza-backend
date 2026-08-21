@@ -118,7 +118,7 @@ class TestRecordHelpersApplyCap:
 
         record_tool_duration_by_tenant(
             tenant_id="tenant-visible",
-            tool_name="calculator",
+            tool_name="deal_analysis",
             success=True,
             duration_seconds=0.42,
         )
@@ -130,7 +130,7 @@ class TestRecordHelpersApplyCap:
                 if (
                     sample.name.endswith("_count")
                     and sample.labels.get("tenant_id") == "tenant-visible"
-                    and sample.labels.get("tool_name") == "calculator"
+                    and sample.labels.get("tool_name") == "deal_analysis"
                     and sample.value >= 1
                 ):
                     sample_found = True

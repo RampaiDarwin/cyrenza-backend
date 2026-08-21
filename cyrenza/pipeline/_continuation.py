@@ -106,37 +106,7 @@ def build_continuation_messages(
     ]
 
 
-def build_thinking_visible_retry_messages(
-    *,
-    round_thinking: str,
-    round_thinking_signature: str | None,
-    round_text: str,
-    remediation_text: str,
-) -> list[dict[str, Any]]:
-    """Build the ``[assistant, user]`` pair appended to ``messages``
-    when the T7 thinking-visible contract was violated and we're
-    retrying with a remediation prompt. Identical assistant-message
-    shape to :func:`build_continuation_messages`; only the user-turn
-    text differs.
-    """
-    retry_assistant: list[dict[str, Any]] = []
-    if round_thinking:
-        thinking_block: dict[str, Any] = {
-            "type": "thinking", "thinking": round_thinking,
-        }
-        if round_thinking_signature:
-            thinking_block["signature"] = round_thinking_signature
-        retry_assistant.append(thinking_block)
-    if round_text:
-        retry_assistant.append({"type": "text", "text": round_text})
-    return [
-        {"role": "assistant", "content": retry_assistant},
-        {"role": "user", "content": remediation_text},
-    ]
-
-
 __all__ = [
     "apply_continuation_join",
     "build_continuation_messages",
-    "build_thinking_visible_retry_messages",
 ]

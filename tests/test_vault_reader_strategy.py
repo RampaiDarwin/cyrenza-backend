@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from cyrenza.vault.ingestion_task import _needs_high_fidelity_retry
 from cyrenza.vault.reader import (
     VaultReadError,
     _extract_pdf,
@@ -22,6 +23,18 @@ from cyrenza.vault.reader import (
     _vision_ocr_pdf_pages,
     read_file_content,
 )
+
+
+def test_ingestion_retries_only_unreadable_pdf_pages():
+    assert _needs_high_fidelity_retry(
+        "pdf", ({"state": "native_text"}, {"state": "ocr_required"}),
+    )
+    assert not _needs_high_fidelity_retry(
+        "pdf", ({"state": "native_text"}, {"state": "ocr_complete"}),
+    )
+    assert not _needs_high_fidelity_retry(
+        "docx", ({"state": "ocr_required"},),
+    )
 
 # =============================================================================
 # Unknown strategy rejection
@@ -208,24 +221,3 @@ class TestExtractPdfHiFi:
         ocr_mock.assert_awaited_once()
         # Digital extraction was NOT called in hi_fi mode.
         digital_mock.assert_not_called()
-
-
-# =============================================================================
-# Extractor hi-fi retry metric
-# =============================================================================
-
-class TestHiFiRetryMetric:
-
-    def test_record_batch_hi_fi_ocr_retry_fires(self):
-        from cyrenza.observability import metrics as metrics_mod
-
-        with patch.object(
-            metrics_mod, "BATCH_HI_FI_OCR_RETRY_TOTAL",
-        ) as counter_mock:
-            labels_mock = MagicMock()
-            counter_mock.labels = MagicMock(return_value=labels_mock)
-            metrics_mod.record_batch_hi_fi_ocr_retry(
-                agent_industry="legal",
-            )
-        counter_mock.labels.assert_called_once()
-        labels_mock.inc.assert_called_once()

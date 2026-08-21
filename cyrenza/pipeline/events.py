@@ -46,7 +46,6 @@ class ContentBlockType(StrEnum):
     TEXT = "text"
     THINKING = "thinking"
     TOOL_USE = "tool_use"
-    ARTIFACT = "artifact"
 
 
 class StopReason(StrEnum):
@@ -78,8 +77,6 @@ def message_start(
     conversation_id: str = "",
     thinking_enabled: bool = False,
     request_id: str | None = None,
-    plan_mode: bool = False,
-    plan_phase: str = "off",
     agent_name: str = "",
 ) -> StreamEvent:
     """``agent_name`` (2026-05) is the human-readable name surfaced in the
@@ -103,13 +100,6 @@ def message_start(
     # provided one (always true for real HTTP requests; None in tests).
     if request_id:
         message_payload["request_id"] = request_id
-    # Phase G — Plan Mode flags. Always emitted so the FE can render the
-    # mode badge from the very first event. plan_phase is one of
-    # "off" / "planning" / "executing".
-    message_payload["plan_mode"] = bool(plan_mode)
-    message_payload["plan_phase"] = plan_phase if plan_phase in (
-        "off", "planning", "executing",
-    ) else "off"
     return StreamEvent(
         event_type=EventType.MESSAGE_START,
         stream_id=stream_id,
@@ -243,7 +233,6 @@ def message_delta(
     input_tokens: int = 0,
     output_tokens: int = 0,
     citations: list[dict[str, Any]] | None = None,
-    awaiting_checkpoint_confirmation: bool = False,
     model_used: str | None = None,
     provider_used: str | None = None,
     context_manifest: dict[str, Any] | None = None,
@@ -254,11 +243,6 @@ def message_delta(
     assistant emitted ``[PROV:...]`` markers in its visible text. Each
     citation in the list matches one ``[^N]`` superscript in the text
     deltas so the client can render a source drawer.
-
-    Phase G — Plan Mode: ``awaiting_checkpoint_confirmation`` flags the
-    final turn frame when the assistant halted at a ``## CHECKPOINT``
-    marker mid-execution. The FE renders a confirm/redirect affordance
-    inline so the user can resume the plan with one click.
 
     2026-05-11 — ``model_used`` + ``provider_used`` are the ACTUAL model
     + provider that served the turn, post-fallback. The FE rebinds the
@@ -283,8 +267,6 @@ def message_delta(
     # only after a conversation reload.
     if context_manifest:
         payload["context_manifest"] = context_manifest
-    if awaiting_checkpoint_confirmation:
-        payload["awaiting_checkpoint_confirmation"] = True
     if model_used:
         payload["model_used"] = model_used
     if provider_used:
@@ -362,29 +344,11 @@ def safety_warning(stream_id: str, warning_type: str, message: str) -> StreamEve
     )
 
 
-def _deleted_artifact_block_factories_2026_05_10() -> None:
-    """The ``artifact_block_start`` and ``artifact_block_stop`` factory
-    functions were removed 2026-05-10 along with their emit sites in
-    ``_tool_execution.py`` and their FE consumers in
-    ``chatStore.ts``. They were a redundant second SSE channel for
-    artifact metadata that was already carried in full on the
-    ``tool_result`` event for the matching ``create_artifact`` call.
-    Two channels meant two state paths; two state paths meant
-    divergence. One channel now.
-
-    The ``ContentBlockType.ARTIFACT`` enum value below is kept only
-    for type-checker compatibility with any pre-existing persisted
-    rows that referenced it. It is no longer emitted.
-    """
-    return None
-
-
 def tool_executing_event(
     stream_id: str,
     tool_use_id: str,
     tool_name: str,
     input_args: dict[str, Any],
-    narration_templates: dict[str, str] | None = None,
 ) -> StreamEvent:
     """Emit the moment a tool actually begins execution.
 
@@ -415,9 +379,7 @@ def tool_executing_event(
         data={
             "tool_use_id": tool_use_id,
             "tool_name": tool_name,
-            "display_label": make_tool_display_label(
-                tool_name, input_args, narration_templates,
-            ),
+            "display_label": make_tool_display_label(tool_name, input_args),
             "started_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         },
     )
@@ -433,8 +395,7 @@ def tool_progress_event(
 ) -> StreamEvent:
     """Phase 7 — intra-tool progress signal for long-running work.
 
-    Tools that take > ~5s (batch_process, vault_analyze_folder,
-    vault_search's multi-step reranking) put events on a bounded queue;
+    Domain actions that take more than a few seconds put events on a bounded queue;
     the stream layer drains the queue alongside execution and yields
     each as a ``tool_progress`` SSE so the FE can swap the spinner for
     a staged progress indicator.
@@ -470,25 +431,12 @@ def tool_result_event(
     execution_time_ms: float,
     output_data: dict[str, Any] | None = None,
     error_message: str | None = None,
-    narration_templates: dict[str, str] | None = None,
     preview_text: str | None = None,
 ) -> StreamEvent:
     """Emit tool result so the frontend can render a compact bullet line.
 
     ``display_label`` mirrors the field on ``tool_executing_event`` — the FE
     paints a stable bullet through both the running and completed states.
-
-    Phase H.8 wiring fix (2026-05): ``narration_templates`` MUST be
-    threaded through here so the running-state and completed-state
-    bullets render the SAME agent-specific text. The earlier shape
-    propagated narration only on ``tool_executing_event``; when the
-    tool finished, ``tool_result_event`` substituted the generic
-    per-tool default and the FE swap-rendered "Searching the vault for
-    'closing conditions'" → "Searching the vault" mid-flight. Worse,
-    when the FE post-completion render path read ``MessageRow.tool_calls``
-    (no ``display_label`` baked in) it fell all the way back to the
-    humanised tool name (often just "Tool"). Both paths must carry the
-    agent's voice.
 
     The FE working log is a quick scan of what the agent is doing — ONE
     line per tool, no results, no timing, no decoration. The agent's
@@ -527,9 +475,7 @@ def tool_result_event(
         "is_error": is_error,
         "execution_time_ms": round(execution_time_ms, 1),
         "full_size_bytes": full_size,
-        "display_label": make_tool_display_label(
-            tool_name, input_args, narration_templates,
-        ),
+        "display_label": make_tool_display_label(tool_name, input_args),
     }
     if preview_text:
         # Hard-cap at 120 chars so a misbehaving tool can't poison the

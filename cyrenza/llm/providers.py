@@ -201,7 +201,7 @@ class AnthropicProvider(LLMProvider):
         # 1. ADAPTIVE (Opus 4.6, Sonnet 4.6): Claude decides when and how much
         #    to think based on problem complexity. We signal effort level per round.
         #    This preserves prompt cache (consistent thinking type across rounds)
-        #    and lets the model skip thinking on trivial rounds (e.g. calculator calls).
+        #    and lets the model skip thinking on trivial status or retrieval rounds.
         #
         # 2. FIXED BUDGET (older models: Opus 4, Sonnet 4, Haiku 4.5): Uses
         #    budget_tokens to cap thinking. max_tokens must cover both thinking

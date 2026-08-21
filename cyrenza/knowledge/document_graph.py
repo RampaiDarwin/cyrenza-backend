@@ -103,27 +103,19 @@ _CLASSIFIER_SYSTEM = (
 async def _classify_entities(content: str) -> list[ExtractedEntity]:
     """Haiku-tier extraction. Returns `[]` on any failure — classifier
     is best-effort infrastructure."""
-    from cyrenza.llm.providers import BlockDelta, get_provider
-    from cyrenza.llm.registry import (
-        BACKGROUND_MODEL,
-        get_model,
-        live_equivalent_model,
-    )
+    from cyrenza.llm.providers import BlockDelta, stream_with_fallback
+    from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
 
     try:
-        # Redirect the billing-dead model id to the live equivalent so a
-        # direct provider.stream() call never hits a dead provider (the
-        # all-Bedrock config maps the OpenAI BACKGROUND_MODEL to Claude on
-        # Bedrock). stream_with_fallback does this for the main loop.
-        model = live_equivalent_model(get_model(BACKGROUND_MODEL))
-        provider = get_provider(model.provider)
+        model = get_model(BACKGROUND_MODEL)
         user = f"Document:\n---\n{content[:20_000]}\n---"
         parts: list[str] = []
-        async for event in provider.stream(
+        events, _, _ = await stream_with_fallback(
             model=model, system_prompt=_CLASSIFIER_SYSTEM,
             messages=[{"role": "user", "content": user}],
             tools=None, temperature=0.0, max_tokens=1500,
-        ):
+        )
+        async for event in events:
             if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
                 parts.append(event.text)
         return _parse_classifier(_strip_fence("".join(parts).strip()))

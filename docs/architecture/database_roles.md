@@ -1,7 +1,8 @@
 # Database Role Separation
 
-**Status:** Runtime responsibilities and fixed RLS role policies are implemented
-in code; physical PostgreSQL grants remain to be proven on a real database.
+**Status:** Runtime responsibilities, fixed RLS role policies, physical grants,
+and the dedicated-role acceptance path are implemented. Validate them against
+an isolated PostgreSQL database with the `real_db` test suite before release.
 
 ## Roles
 
@@ -9,12 +10,11 @@ Cyrenza requires distinct PostgreSQL identities:
 
 | Identity | Purpose | Allowed |
 |---|---|---|
-| `cyrenza_migrator` | release-time schema ownership | Alembic DDL, RLS policy ownership and grants |
-| `cyrenza_app` | public API requests | DML on application tables, sequences and read-only schema inspection |
+| `cyrenza_migration` | release-time schema ownership | Alembic DDL, RLS policy ownership and grants |
+| `cyrenza_runtime` | authenticated tenant-bound API requests | tenant-scoped DML on application tables and sequences |
 | `cyrenza_identity` | pre-tenant credential discovery | read-only access to users, invitations and API keys |
 | `cyrenza_worker` | durable cross-tenant maintenance | only approved queue/maintenance operations |
 | `cyrenza_platform` | audited workforce control plane | narrowly approved cross-tenant operational queries |
-| `cyrenza_readonly` | controlled diagnostics | explicitly granted read-only views where needed |
 
 No runtime identity owns the schema, creates tables, alters RLS, creates
 extensions, or has `BYPASSRLS`.
@@ -42,10 +42,10 @@ policies.
 
 When PostgreSQL is available, prove:
 
-- `cyrenza_app` cannot `CREATE`, `ALTER`, `DROP`, change policies, change table
+- `cyrenza_runtime` cannot `CREATE`, `ALTER`, `DROP`, change policies, change table
   ownership, create roles, or use `BYPASSRLS`.
-- `cyrenza_app` sees only the transaction tenant and cannot enable system access.
-- `cyrenza_migrator` can apply and roll back the baseline.
+- `cyrenza_runtime` sees only the transaction tenant and cannot enable system access.
+- `cyrenza_migration` can apply the clean baseline.
 - worker and platform identities can execute only their approved operations.
 - startup detects missing, disabled, non-forced, or malformed RLS policies.
 - grants are reproducible from reviewed migration or bootstrap SQL.

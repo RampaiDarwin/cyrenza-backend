@@ -41,9 +41,9 @@ def test_every_production_definition_has_a_declared_destination() -> None:
 def test_registry_contains_only_cre_skills() -> None:
     registry = AgentRegistry(str(DEFINITIONS))
     registry.load()
-    assert registry.skill_count == 19
-    assert len(registry.list_skills()) == 19
-    assert registry.count == 19
+    assert registry.skill_count == 7
+    assert len(registry.list_skills()) == 7
+    assert registry.count == 7
 
 
 def test_every_skill_inherits_cyrenza_cre_doctrine() -> None:

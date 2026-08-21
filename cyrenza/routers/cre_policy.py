@@ -1,0 +1,601 @@
+"""Firm Policy administration and Deal-level deterministic evaluation APIs."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Literal
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import func, select
+
+from cyrenza.app_deps import AuthContext, get_current_user, get_session
+from cyrenza.app_utils import require_workspace_member
+from cyrenza.cre.firm_policy import (
+    FirmPolicyConflictError,
+    activate_policy_version,
+    decide_policy_exception,
+    evaluate_active_policies,
+    request_policy_exception,
+    validate_rule_definition,
+)
+from cyrenza.models import (
+    DealDecisionPackageRow,
+    DealPolicyEvaluationRow,
+    DealPolicyExceptionRow,
+    DealRow,
+    DealUnderwritingRunRow,
+    FirmPolicyRuleRow,
+    FirmPolicySetRow,
+    FirmPolicyVersionRow,
+    ProductionDeliverableVersionRow,
+)
+
+router = APIRouter(tags=["cre-firm-policy"])
+
+
+class _StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class PolicySetCreate(_StrictModel):
+    name: str = Field(..., min_length=3, max_length=255)
+    description: str | None = Field(None, max_length=4000)
+
+
+class PolicyVersionCreate(_StrictModel):
+    scope: dict[str, Any] = Field(default_factory=dict)
+    change_summary: str = Field(..., min_length=3, max_length=4000)
+
+
+class PolicyRuleCreate(_StrictModel):
+    rule_code: str = Field(..., min_length=2, max_length=80, pattern="^[A-Za-z0-9_-]+$")
+    category: str = Field(..., min_length=2, max_length=64)
+    rule_type: Literal[
+        "required_evidence",
+        "threshold",
+        "required_scenario",
+        "prohibited_condition",
+        "escalation_trigger",
+        "required_approval",
+    ]
+    severity: Literal["information", "warning", "blocking"]
+    title: str = Field(..., min_length=3, max_length=255)
+    description: str = Field(..., min_length=3, max_length=10000)
+    definition: dict[str, Any]
+    failure_message: str = Field(..., min_length=3, max_length=4000)
+    exception_permitted: bool = False
+    required_approval_role: str | None = Field(None, max_length=80)
+    position: int = Field(0, ge=0, le=10000)
+
+    @model_validator(mode="after")
+    def valid_definition(self):
+        validate_rule_definition(self.rule_type, self.definition)
+        if self.exception_permitted and not self.required_approval_role:
+            raise ValueError("Exception-permitted rules require an approval role")
+        return self
+
+
+class PolicyActivate(_StrictModel):
+    effective_from: datetime | None = None
+
+
+class DealPolicyEvaluationCreate(_StrictModel):
+    underwriting_run_id: str | None = Field(None, max_length=36)
+    decision_package_id: str | None = Field(None, max_length=36)
+    deliverable_version_id: str | None = Field(None, max_length=36)
+
+
+class PolicyExceptionCreate(_StrictModel):
+    policy_rule_id: str = Field(..., min_length=1, max_length=36)
+    rationale: str = Field(..., min_length=10, max_length=10000)
+
+
+class PolicyExceptionDecision(_StrictModel):
+    decision: Literal["approved", "declined"]
+    note: str = Field(..., min_length=3, max_length=10000)
+
+
+class PolicySetResponse(BaseModel):
+    policy_set_id: str
+    workspace_id: str
+    name: str
+    description: str | None
+    status: str
+    created_by_user_id: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class PolicyVersionResponse(BaseModel):
+    policy_version_id: str
+    policy_set_id: str
+    version: int
+    status: str
+    scope: dict[str, Any]
+    effective_from: datetime | None
+    effective_to: datetime | None
+    change_summary: str | None
+    activated_by_user_id: str | None
+    activated_at: datetime | None
+    created_at: datetime
+
+
+class PolicyRuleResponse(BaseModel):
+    policy_rule_id: str
+    policy_version_id: str
+    rule_code: str
+    category: str
+    rule_type: str
+    severity: str
+    title: str
+    description: str
+    definition: dict[str, Any]
+    failure_message: str
+    exception_permitted: bool
+    required_approval_role: str | None
+    position: int
+
+
+class PolicyVersionDetailResponse(BaseModel):
+    version: PolicyVersionResponse
+    rules: list[PolicyRuleResponse]
+
+
+class PolicyEvaluationResponse(BaseModel):
+    policy_evaluation_id: str
+    deal_id: str
+    policy_version_id: str
+    underwriting_run_id: str | None
+    decision_package_id: str | None
+    deliverable_version_id: str | None
+    status: str
+    context_snapshot: dict[str, Any]
+    results: list[dict[str, Any]]
+    evaluated_by: str
+    evaluated_at: datetime
+
+
+class PolicyExceptionResponse(BaseModel):
+    policy_exception_id: str
+    policy_evaluation_id: str
+    policy_rule_id: str
+    status: str
+    rationale: str
+    requested_by_user_id: str
+    decided_by_user_id: str | None
+    decision_note: str | None
+    decided_at: datetime | None
+    created_at: datetime
+
+
+@router.post(
+    "/workspaces/{workspace_id}/firm-policy-sets",
+    status_code=201,
+    response_model=PolicySetResponse,
+)
+async def create_policy_set(
+    workspace_id: str,
+    body: PolicySetCreate = Body(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    await require_workspace_member(workspace_id, auth, session, min_role="admin")
+    existing = await session.scalar(
+        select(FirmPolicySetRow).where(
+            FirmPolicySetRow.workspace_id == workspace_id,
+            func.lower(FirmPolicySetRow.name) == body.name.lower(),
+        )
+    )
+    if existing:
+        raise HTTPException(409, "A Firm Policy set already uses this name")
+    row = FirmPolicySetRow(
+        tenant_id=auth.tenant_id,
+        workspace_id=workspace_id,
+        name=body.name,
+        description=body.description,
+        status="active",
+        created_by_user_id=auth.user_id,
+    )
+    session.add(row)
+    await session.flush()
+    await session.commit()
+    return _serialize_set(row)
+
+
+@router.get(
+    "/workspaces/{workspace_id}/firm-policy-sets",
+    response_model=list[PolicySetResponse],
+)
+async def list_policy_sets(
+    workspace_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    await require_workspace_member(workspace_id, auth, session)
+    rows = list(
+        (
+            await session.scalars(
+                select(FirmPolicySetRow)
+                .where(
+                    FirmPolicySetRow.tenant_id == auth.tenant_id,
+                    FirmPolicySetRow.workspace_id == workspace_id,
+                )
+                .order_by(FirmPolicySetRow.name)
+            )
+        ).all()
+    )
+    return [_serialize_set(row) for row in rows]
+
+
+@router.post(
+    "/workspaces/{workspace_id}/firm-policy-sets/{policy_set_id}/versions",
+    status_code=201,
+    response_model=PolicyVersionResponse,
+)
+async def create_policy_version(
+    workspace_id: str,
+    policy_set_id: str,
+    body: PolicyVersionCreate = Body(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    await require_workspace_member(workspace_id, auth, session, min_role="admin")
+    policy_set = await _load_set(policy_set_id, workspace_id, auth, session)
+    highest = int(
+        await session.scalar(
+            select(func.max(FirmPolicyVersionRow.version)).where(FirmPolicyVersionRow.policy_set_id == policy_set.id)
+        )
+        or 0
+    )
+    row = FirmPolicyVersionRow(
+        tenant_id=auth.tenant_id,
+        workspace_id=workspace_id,
+        policy_set_id=policy_set.id,
+        version=highest + 1,
+        status="draft",
+        scope=body.scope,
+        change_summary=body.change_summary,
+        created_by_user_id=auth.user_id,
+    )
+    session.add(row)
+    await session.flush()
+    await session.commit()
+    return _serialize_version(row)
+
+
+@router.post(
+    "/workspaces/{workspace_id}/firm-policy-sets/{policy_set_id}/versions/{version_id}/rules",
+    status_code=201,
+    response_model=PolicyRuleResponse,
+)
+async def create_policy_rule(
+    workspace_id: str,
+    policy_set_id: str,
+    version_id: str,
+    body: PolicyRuleCreate = Body(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    await require_workspace_member(workspace_id, auth, session, min_role="admin")
+    policy_set = await _load_set(policy_set_id, workspace_id, auth, session)
+    version = await _load_version(version_id, policy_set, auth, session)
+    if version.status != "draft":
+        raise HTTPException(409, "Activated policy versions are immutable")
+    duplicate = await session.scalar(
+        select(FirmPolicyRuleRow).where(
+            FirmPolicyRuleRow.policy_version_id == version.id,
+            FirmPolicyRuleRow.rule_code == body.rule_code,
+        )
+    )
+    if duplicate:
+        raise HTTPException(409, "rule_code must be unique within a policy version")
+    row = FirmPolicyRuleRow(
+        tenant_id=auth.tenant_id,
+        workspace_id=workspace_id,
+        policy_version_id=version.id,
+        **body.model_dump(),
+    )
+    session.add(row)
+    await session.flush()
+    await session.commit()
+    return _serialize_rule(row)
+
+
+@router.post(
+    "/workspaces/{workspace_id}/firm-policy-sets/{policy_set_id}/versions/{version_id}/activate",
+    response_model=PolicyVersionDetailResponse,
+)
+async def activate_policy(
+    workspace_id: str,
+    policy_set_id: str,
+    version_id: str,
+    body: PolicyActivate = Body(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    await require_workspace_member(workspace_id, auth, session, min_role="admin")
+    policy_set = await _load_set(policy_set_id, workspace_id, auth, session)
+    version = await _load_version(version_id, policy_set, auth, session)
+    try:
+        await activate_policy_version(
+            session,
+            version=version,
+            user_id=auth.user_id,
+            effective_from=body.effective_from,
+        )
+    except FirmPolicyConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    await session.commit()
+    await session.refresh(version)
+    rules = await _rules(session, version.id)
+    return {"version": _serialize_version(version), "rules": [_serialize_rule(r) for r in rules]}
+
+
+@router.get(
+    "/workspaces/{workspace_id}/firm-policy-sets/{policy_set_id}/versions/{version_id}",
+    response_model=PolicyVersionDetailResponse,
+)
+async def get_policy_version(
+    workspace_id: str,
+    policy_set_id: str,
+    version_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    await require_workspace_member(workspace_id, auth, session)
+    policy_set = await _load_set(policy_set_id, workspace_id, auth, session)
+    version = await _load_version(version_id, policy_set, auth, session)
+    rules = await _rules(session, version.id)
+    return {"version": _serialize_version(version), "rules": [_serialize_rule(r) for r in rules]}
+
+
+@router.post(
+    "/deals/{deal_id}/policy-evaluations",
+    status_code=201,
+    response_model=list[PolicyEvaluationResponse],
+)
+async def evaluate_deal_policy(
+    deal_id: str,
+    body: DealPolicyEvaluationCreate = Body(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    deal = await _load_deal(deal_id, auth, session, min_role="editor")
+    await require_workspace_member(deal.workspace_id, auth, session, min_role="editor")
+    run = await _optional_deal_object(
+        DealUnderwritingRunRow, body.underwriting_run_id, deal, auth, session, "Underwriting run"
+    )
+    package = await _optional_deal_object(
+        DealDecisionPackageRow, body.decision_package_id, deal, auth, session, "Decision package"
+    )
+    if body.deliverable_version_id:
+        deliverable_version = await session.get(ProductionDeliverableVersionRow, body.deliverable_version_id)
+        if (
+            deliverable_version is None
+            or deliverable_version.tenant_id != auth.tenant_id
+            or deliverable_version.workspace_id != deal.workspace_id
+        ):
+            raise HTTPException(404, "Deliverable version not found")
+    rows = await evaluate_active_policies(
+        session,
+        deal=deal,
+        user_id=auth.user_id,
+        underwriting_run=run,
+        decision_package=package,
+        deliverable_version_id=body.deliverable_version_id,
+    )
+    await session.commit()
+    return [_serialize_evaluation(row) for row in rows]
+
+
+@router.get(
+    "/deals/{deal_id}/policy-evaluations",
+    response_model=list[PolicyEvaluationResponse],
+)
+async def list_deal_policy_evaluations(
+    deal_id: str,
+    underwriting_run_id: str | None = Query(None, max_length=36),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    deal = await _load_deal(deal_id, auth, session)
+    query = select(DealPolicyEvaluationRow).where(
+        DealPolicyEvaluationRow.tenant_id == auth.tenant_id,
+        DealPolicyEvaluationRow.deal_id == deal.id,
+    )
+    if underwriting_run_id:
+        query = query.where(DealPolicyEvaluationRow.underwriting_run_id == underwriting_run_id)
+    rows = list((await session.scalars(query.order_by(DealPolicyEvaluationRow.evaluated_at.desc()).limit(200))).all())
+    return [_serialize_evaluation(row) for row in rows]
+
+
+@router.post(
+    "/deals/{deal_id}/policy-evaluations/{evaluation_id}/exceptions",
+    status_code=201,
+    response_model=PolicyExceptionResponse,
+)
+async def request_exception(
+    deal_id: str,
+    evaluation_id: str,
+    body: PolicyExceptionCreate = Body(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    deal = await _load_deal(deal_id, auth, session, min_role="editor")
+    evaluation = await _load_evaluation(evaluation_id, deal, auth, session)
+    rule = await session.get(FirmPolicyRuleRow, body.policy_rule_id)
+    if rule is None or rule.tenant_id != auth.tenant_id or rule.policy_version_id != evaluation.policy_version_id:
+        raise HTTPException(404, "Policy rule not found")
+    try:
+        row = await request_policy_exception(
+            session,
+            evaluation=evaluation,
+            rule=rule,
+            user_id=auth.user_id,
+            rationale=body.rationale,
+        )
+    except FirmPolicyConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    await session.commit()
+    return _serialize_exception(row)
+
+
+@router.post(
+    "/deals/{deal_id}/policy-evaluations/{evaluation_id}/exceptions/{exception_id}/decision",
+    response_model=PolicyExceptionResponse,
+)
+async def decide_exception(
+    deal_id: str,
+    evaluation_id: str,
+    exception_id: str,
+    body: PolicyExceptionDecision = Body(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    deal = await _load_deal(deal_id, auth, session, min_role="admin")
+    evaluation = await _load_evaluation(evaluation_id, deal, auth, session)
+    row = await session.get(DealPolicyExceptionRow, exception_id)
+    if row is None or row.tenant_id != auth.tenant_id or row.policy_evaluation_id != evaluation.id:
+        raise HTTPException(404, "Policy exception not found")
+    try:
+        await decide_policy_exception(
+            session,
+            exception=row,
+            evaluation=evaluation,
+            user_id=auth.user_id,
+            decision=body.decision,
+            note=body.note,
+        )
+    except FirmPolicyConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    await session.commit()
+    return _serialize_exception(row)
+
+
+async def _load_deal(deal_id, auth, session, *, min_role="viewer"):
+    row = await session.get(DealRow, deal_id)
+    if row is None or row.tenant_id != auth.tenant_id:
+        raise HTTPException(404, "Deal not found")
+    await require_workspace_member(row.workspace_id, auth, session, min_role=min_role)
+    return row
+
+
+async def _load_set(policy_set_id, workspace_id, auth, session):
+    row = await session.get(FirmPolicySetRow, policy_set_id)
+    if row is None or row.tenant_id != auth.tenant_id or row.workspace_id != workspace_id:
+        raise HTTPException(404, "Firm Policy set not found")
+    return row
+
+
+async def _load_version(version_id, policy_set, auth, session):
+    row = await session.get(FirmPolicyVersionRow, version_id)
+    if row is None or row.tenant_id != auth.tenant_id or row.policy_set_id != policy_set.id:
+        raise HTTPException(404, "Firm Policy version not found")
+    return row
+
+
+async def _load_evaluation(evaluation_id, deal, auth, session):
+    row = await session.get(DealPolicyEvaluationRow, evaluation_id)
+    if row is None or row.tenant_id != auth.tenant_id or row.deal_id != deal.id:
+        raise HTTPException(404, "Policy evaluation not found")
+    return row
+
+
+async def _optional_deal_object(model, object_id, deal, auth, session, label):
+    if object_id is None:
+        return None
+    row = await session.get(model, object_id)
+    if row is None or row.tenant_id != auth.tenant_id or row.deal_id != deal.id:
+        raise HTTPException(404, f"{label} not found")
+    return row
+
+
+async def _rules(session, version_id):
+    return list(
+        (
+            await session.scalars(
+                select(FirmPolicyRuleRow)
+                .where(FirmPolicyRuleRow.policy_version_id == version_id)
+                .order_by(FirmPolicyRuleRow.position, FirmPolicyRuleRow.rule_code)
+            )
+        ).all()
+    )
+
+
+def _serialize_set(row):
+    return {
+        "policy_set_id": row.id,
+        "workspace_id": row.workspace_id,
+        "name": row.name,
+        "description": row.description,
+        "status": row.status,
+        "created_by_user_id": row.created_by_user_id,
+        "created_at": row.created_at,
+        "updated_at": row.updated_at,
+    }
+
+
+def _serialize_version(row):
+    return {
+        "policy_version_id": row.id,
+        "policy_set_id": row.policy_set_id,
+        "version": row.version,
+        "status": row.status,
+        "scope": row.scope or {},
+        "effective_from": row.effective_from,
+        "effective_to": row.effective_to,
+        "change_summary": row.change_summary,
+        "activated_by_user_id": row.activated_by_user_id,
+        "activated_at": row.activated_at,
+        "created_at": row.created_at,
+    }
+
+
+def _serialize_rule(row):
+    return {
+        "policy_rule_id": row.id,
+        "policy_version_id": row.policy_version_id,
+        "rule_code": row.rule_code,
+        "category": row.category,
+        "rule_type": row.rule_type,
+        "severity": row.severity,
+        "title": row.title,
+        "description": row.description,
+        "definition": row.definition or {},
+        "failure_message": row.failure_message,
+        "exception_permitted": row.exception_permitted,
+        "required_approval_role": row.required_approval_role,
+        "position": row.position,
+    }
+
+
+def _serialize_evaluation(row):
+    return {
+        "policy_evaluation_id": row.id,
+        "deal_id": row.deal_id,
+        "policy_version_id": row.policy_version_id,
+        "underwriting_run_id": row.underwriting_run_id,
+        "decision_package_id": row.decision_package_id,
+        "deliverable_version_id": row.deliverable_version_id,
+        "status": row.status,
+        "context_snapshot": row.context_snapshot or {},
+        "results": row.results or [],
+        "evaluated_by": row.evaluated_by,
+        "evaluated_at": row.evaluated_at,
+    }
+
+
+def _serialize_exception(row):
+    return {
+        "policy_exception_id": row.id,
+        "policy_evaluation_id": row.policy_evaluation_id,
+        "policy_rule_id": row.policy_rule_id,
+        "status": row.status,
+        "rationale": row.rationale,
+        "requested_by_user_id": row.requested_by_user_id,
+        "decided_by_user_id": row.decided_by_user_id,
+        "decision_note": row.decision_note,
+        "decided_at": row.decided_at,
+        "created_at": row.created_at,
+    }

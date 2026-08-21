@@ -67,23 +67,23 @@ class TestParser:
     def test_fenced_json_deliverable(self):
         raw = (
             "```json\n"
-            '{"intent": "deliverable", "required_tools": ["vault_search", '
-            '"create_artifact"], "artifact_expected": true, '
+            '{"intent": "deliverable", "required_tools": ["vault_evidence", '
+            '"professional_production"], "artifact_expected": true, '
             '"confidence": 0.9}\n'
             "```"
         )
         result = _parse_classifier_output(
-            raw, available_tools={"vault_search", "create_artifact", "calculator"},
+            raw, available_tools={"vault_evidence", "professional_production", "deal_analysis"},
         )
         assert result.intent == "deliverable"
-        assert result.required_tools == ["vault_search", "create_artifact"]
+        assert result.required_tools == ["vault_evidence", "professional_production"]
         assert result.artifact_expected is True
         assert result.confidence == 0.9
         assert result.source == "classifier"
 
     def test_bare_json_without_fence(self):
         raw = '{"intent": "chat", "required_tools": [], "confidence": 0.6}'
-        result = _parse_classifier_output(raw, available_tools={"calculator"})
+        result = _parse_classifier_output(raw, available_tools={"deal_analysis"})
         assert result.intent == "chat"
         assert result.required_tools == []
         assert result.confidence == 0.6
@@ -92,16 +92,16 @@ class TestParser:
         """Classifier that names a tool the agent doesn't have → filtered."""
         raw = (
             "```json\n"
-            '{"intent": "analysis", "required_tools": ["vault_search", '
+            '{"intent": "analysis", "required_tools": ["vault_evidence", '
             '"nonexistent_tool"], "artifact_expected": false, '
             '"confidence": 0.7}\n'
             "```"
         )
         result = _parse_classifier_output(
-            raw, available_tools={"vault_search", "calculator"},
+            raw, available_tools={"vault_evidence", "deal_analysis"},
         )
-        # Only vault_search kept; "nonexistent_tool" silently dropped.
-        assert result.required_tools == ["vault_search"]
+        # Only the available domain action remains; the hallucinated one is dropped.
+        assert result.required_tools == ["vault_evidence"]
 
     def test_unknown_intent_coerces_to_chat(self):
         raw = '{"intent": "explode_universe", "required_tools": []}'
@@ -130,9 +130,9 @@ class TestParser:
         assert result2.confidence == 0.0
 
     def test_non_list_required_tools_becomes_empty(self):
-        raw = '{"intent": "chat", "required_tools": "vault_search"}'
+        raw = '{"intent": "chat", "required_tools": "vault_evidence"}'
         result = _parse_classifier_output(
-            raw, available_tools={"vault_search"},
+            raw, available_tools={"vault_evidence"},
         )
         assert result.required_tools == []
 
@@ -187,7 +187,7 @@ async def test_classify_intent_shortcircuits_on_ack():
     rec = _SWFRecorder("ignored")
     with _patch_swf(rec):
         result = await classify_intent(
-            user_message="ok", available_tools=["vault_search"],
+            user_message="ok", available_tools=["vault_evidence"],
         )
     assert result.source == "regex_shortcircuit"
     assert result.intent == "chat"
@@ -199,7 +199,7 @@ async def test_classify_intent_returns_deliverable_from_llm():
     payload = (
         "```json\n"
         '{"intent": "deliverable", "required_tools": '
-        '["vault_search", "create_artifact"], '
+        '["vault_evidence", "professional_production"], '
         '"artifact_expected": true, "confidence": 0.9}\n'
         "```"
     )
@@ -207,10 +207,10 @@ async def test_classify_intent_returns_deliverable_from_llm():
     with _patch_swf(rec):
         result = await classify_intent(
             user_message="Produce a credit analysis report for Acme Corp",
-            available_tools=["vault_search", "create_artifact", "calculator"],
+            available_tools=["vault_evidence", "professional_production", "deal_analysis"],
         )
     assert result.intent == "deliverable"
-    assert "create_artifact" in result.required_tools
+    assert "professional_production" in result.required_tools
     assert result.artifact_expected is True
     assert result.source == "classifier"
     assert len(rec.calls) == 1
@@ -240,7 +240,7 @@ async def test_classify_intent_fails_open_on_all_providers_down():
     with patch("cyrenza.llm.providers.stream_with_fallback", new=_all_down):
         result = await classify_intent(
             user_message="Produce a detailed report on something.",
-            available_tools=["vault_search"],
+            available_tools=["vault_evidence"],
         )
     assert result.source == "fallback"
     assert result.intent == "chat"
@@ -256,7 +256,7 @@ async def test_classify_intent_falls_back_on_garbage_output():
     with _patch_swf(rec):
         result = await classify_intent(
             user_message="Something substantial that needs classifying.",
-            available_tools=["vault_search"],
+            available_tools=["vault_evidence"],
         )
     assert result.source == "fallback"
 
@@ -267,7 +267,7 @@ async def test_classify_intent_filters_hallucinated_tools():
     payload = (
         '```json\n'
         '{"intent": "analysis", "required_tools": '
-        '["vault_search", "ghost_tool"], '
+        '["vault_evidence", "ghost_tool"], '
         '"artifact_expected": false, "confidence": 0.8}\n'
         '```'
     )
@@ -275,9 +275,9 @@ async def test_classify_intent_filters_hallucinated_tools():
     with _patch_swf(rec):
         result = await classify_intent(
             user_message="Analyse my balance sheet in depth please.",
-            available_tools=["vault_search", "calculator"],
+            available_tools=["vault_evidence", "deal_analysis"],
         )
-    assert result.required_tools == ["vault_search"]
+    assert result.required_tools == ["vault_evidence"]
     assert "ghost_tool" not in result.required_tools
 
 
@@ -294,7 +294,7 @@ async def test_intent_classifier_records_metric_per_call():
         new=MagicMock(),
     ) as mock_rec:
         await classify_intent(
-            user_message="ok", available_tools=["vault_search"],
+            user_message="ok", available_tools=["vault_evidence"],
         )
     # At least one call — the recorder may be a sync no-op; what matters
     # is the wrap wasn't swallowed by exception.

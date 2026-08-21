@@ -16,6 +16,7 @@ from cyrenza.pipeline._denial_verification_gate import (
     VERIFICATION_TOOL_NAMES,
     build_remediation_messages,
     detect,
+    turn_has_completed_verification,
 )
 
 # Categorical denials of PRIOR FIRM WORK — these must trigger when no
@@ -113,8 +114,8 @@ class TestRemediationMessages:
         assert msgs[0]["content"][0]["type"] == "text"
 
     def test_remediation_names_the_tool_and_two_resolutions(self):
-        # The nudge must name firm_knowledge_check and offer verify-or-soften.
-        assert "firm_knowledge_check" in DENIAL_VERIFICATION_REMEDIATION_TEXT
+        # The nudge must name Firm Intelligence and offer verify-or-soften.
+        assert "firm_intelligence" in DENIAL_VERIFICATION_REMEDIATION_TEXT
         assert "[FIRM:" in DENIAL_VERIFICATION_REMEDIATION_TEXT
 
 
@@ -122,7 +123,25 @@ class TestContract:
     def test_single_retry_cap(self):
         assert MAX_DENIAL_VERIFICATION_RETRIES == 1
 
-    def test_verification_tools_are_the_firm_knowledge_pair(self):
-        assert VERIFICATION_TOOL_NAMES == frozenset(
-            {"firm_knowledge_check", "firm_knowledge_corpus_search"}
-        )
+    def test_verification_uses_the_authoritative_firm_surface(self):
+        assert VERIFICATION_TOOL_NAMES == frozenset({"firm_intelligence"})
+
+    def test_only_completed_query_scoped_search_counts(self):
+        assert turn_has_completed_verification({
+            "firm_intelligence": [{
+                "verification_query": "cold storage precedents",
+                "verification_complete": True,
+            }],
+        })
+        assert not turn_has_completed_verification({
+            "firm_intelligence": [{
+                "verification_query": "",
+                "verification_complete": True,
+            }],
+        })
+        assert not turn_has_completed_verification({
+            "firm_intelligence": [{
+                "verification_query": "cold storage precedents",
+                "verification_complete": False,
+            }],
+        })

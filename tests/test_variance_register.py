@@ -4,8 +4,6 @@ Cases come straight from the founder's deal-desk spec: the 16% rent-roll-vs-T-12
 gap that must be investigated, "the lease wins," the $5k-at-5%-cap = $100k
 amplification, and the OM-vs-data retrade trigger. Deterministic — no LLM.
 """
-import asyncio
-
 import pytest
 
 from cyrenza.cre.variance_register import (
@@ -13,7 +11,6 @@ from cyrenza.cre.variance_register import (
     build_register,
     reconcile_figure,
 )
-from cyrenza.tools.calculator import CalculatorTool
 
 
 def test_rent_roll_vs_t12_sixteen_pct_gap_is_material():
@@ -89,24 +86,3 @@ def test_malformed_figures_raise():
         build_register([{"label": "x", "values": {"only_one_source": 1.0}}])
     with pytest.raises(ValueError):
         build_register([{"values": {"a": 1, "b": 2}}])  # no label
-
-
-def test_through_the_calculator_tool():
-    res = asyncio.run(CalculatorTool().execute({
-        "operation": "cre_variance_register",
-        "values": {
-            "cap_rate": 0.05,
-            "figures": [
-                {"label": "annual_rental_income",
-                 "values": {"rent_roll": 1_500_000, "t12": 1_260_000},
-                 "income_like": True},
-                {"label": "suite_100_rent_psf",
-                 "values": {"rent_roll": 30.0, "lease": 28.0}},
-            ],
-        },
-    }, None))
-    assert not res.is_error
-    assert res.data["summary"]["figures_checked"] == 2
-    assert res.data["summary"]["ties_out"] is False
-    assert res.data["register"][0]["severity"] == "material"
-    assert "lease=28.0" in res.data["register"][1]["authoritative"]

@@ -1,12 +1,4 @@
-"""Vault fetch: query-scoped chunks (Tranche 7 split).
-
-Replaces one mode of the old four-mode ``vault_fetch`` tool. This
-tool has exactly one job — given a ``file_id`` + ``query``, return
-only the top-K semantically relevant chunks inside that file. Uses
-Weaviate's source_id filter + semantic search.
-
-Massive token savings on large PDFs vs reading the whole file.
-"""
+"""Internal query-scoped Vault reader used by ``vault_evidence``."""
 
 from __future__ import annotations
 
@@ -137,7 +129,7 @@ class VaultFetchChunksTool(BaseTool):
                 )
             if not file_row.is_indexed:
                 return ToolResult.error(
-                    f"File is not indexed; fall back to vault_fetch_file "
+                    f"File is not indexed; read the canonical file instead "
                     f"(file_id={file_id})",
                     code=ErrorCode.VALIDATION,
                 )

@@ -261,17 +261,14 @@ async def list_correction_memories(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    """List recent user_correction + remember_tool memories for the
-    tenant. Useful for admins to audit what the correction detector
-    captured and what agents chose to remember voluntarily."""
+    """List explicit user corrections captured for administrative audit."""
     require_admin(auth)
     stmt = (
         select(MemoryRow)
         .where(and_(
             MemoryRow.tenant_id == auth.tenant_id,
-            MemoryRow.memory_type.in_(("user_correction", "fact")),
-            MemoryRow.auto_generated.is_(True)
-            | (MemoryRow.trigger == "remember_tool"),
+            MemoryRow.memory_type == "user_correction",
+            MemoryRow.auto_generated.is_(True),
         ))
         .order_by(MemoryRow.created_at.desc())
         .limit(limit)

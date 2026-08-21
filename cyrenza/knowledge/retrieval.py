@@ -4,9 +4,9 @@ Wraps the vector store search with firm-knowledge-aware filtering
 and a configurable boost so firm-generated work product is preferred
 over vault content when the query matches both.
 
-Primary entry point :func:`firm_knowledge_search` is called by
-``firm_knowledge_check`` when the tenant has firm knowledge enabled. The boost
-is multiplicative on the hybrid score; default multiplier 1.25.
+Primary entry point :func:`firm_knowledge_search` supports internal artifact
+synthesis and evidence retrieval when the tenant has Firm Intelligence enabled.
+The boost is multiplicative on the hybrid score; default multiplier 1.25.
 """
 
 from __future__ import annotations

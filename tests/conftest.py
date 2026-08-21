@@ -99,75 +99,61 @@ def agent_registry(tmp_path):
         "name": "Test CRE Analyst",
         "description": "A test agent for commercial real estate analysis",
         "version": "1.0.0",
-        "archetype": "analysis",
+        "archetype": "underwriting",
         "industry": "commercial_real_estate",
         "status": "active",
         "routing_profile": "commercial real estate analysis credit risk valuation portfolio assessment",
         "tags": ["commercial_real_estate", "analysis", "credit", "valuation"],
         "mission": "Provide expert commercial real estate analysis",
-        "non_objectives": ["Do not provide personal financial advice"],
         "model": {"capability_tier": "expert", "temperature": 0.15, "max_tokens": 12000},
-        "tool_usage_guidance": "Use calculator for all math. Use vault_search to find documents.",
         "tools": [
-            {"tool_id": "web_search"},
-            {"tool_id": "calculator"},
-            {"tool_id": "vault_search"},
-            {"tool_id": "vault_fetch"},
-            {"tool_id": "create_artifact"},
+            {"tool_id": "deal_intake"},
+            {"tool_id": "deal_state"},
+            {"tool_id": "vault_evidence"},
+            {"tool_id": "deal_review"},
+            {"tool_id": "deal_analysis"},
+            {"tool_id": "deal_decision"},
+            {"tool_id": "professional_production"},
+            {"tool_id": "property_surveillance"},
+            {"tool_id": "firm_intelligence"},
+            {"tool_id": "market_data"},
+            {"tool_id": "request_user_action"},
         ],
         "system_prompt": "You are a test commercial real estate analyst agent.",
-        "few_shot_examples": [
-            {
-                "input": "What is the debt yield for a property with $1M NOI and $10M debt?",
-                "output": "Debt yield is 10% ($1M / $10M).",
-            },
-            {
-                "input": "Calculate the cap rate for a property with $750K NOI and a $10M value.",
-                "output": "The cap rate is 7.5% ($750K / $10M).",
-            },
-        ],
     }
 
     import yaml
     (agent_dir / "test_analyst.yaml").write_text(yaml.dump(test_agent))
 
-    # General assistant — Phase 2 validator requires >=2 few_shot_examples.
+    # Minimal system fallback used by routing tests.
     general = {
         "agent_id": "general-assistant",
         "name": "CRE General Assistant",
         "description": "General commercial real estate assistant",
         "version": "1.0.0",
-        "archetype": "hybrid",
+        "archetype": "operations",
         "industry": "commercial_real_estate",
         "status": "active",
         "routing_profile": "general commercial real estate questions help tasks",
         "tags": ["general", "commercial_real_estate", "help"],
-        "tools": [{"tool_id": "web_search"}, {"tool_id": "calculator"}],
+        "tools": [{"tool_id": "deal_state"}, {"tool_id": "market_data"}],
         "system_prompt": "You are a general commercial real estate assistant.",
-        "few_shot_examples": [
-            {"input": "What can you help with?", "output": "I handle general CRE questions and basic calculations."},
-            {"input": "What is 12% of $50k?", "output": "12% of $50,000 is $6,000."},
-        ],
     }
     (agent_dir / "general_assistant.yaml").write_text(yaml.dump(general))
 
-    # CRE agent — Phase 2 validator requires >=2 few_shot_examples.
+    # Minimal CRE capability used by routing tests.
     cre = {
         "agent_id": "cre-valuation",
         "name": "CRE Valuation Agent",
         "description": "Commercial real estate valuation",
         "version": "1.0.0",
-        "archetype": "analysis",
+        "archetype": "valuation",
         "industry": "commercial_real_estate",
         "status": "active",
         "routing_profile": "commercial real estate property valuation cap rate NOI",
         "tags": ["real_estate", "commercial", "valuation", "cap_rate"],
-        "tools": [{"tool_id": "calculator"}, {"tool_id": "web_search"}],
+        "tools": [{"tool_id": "deal_analysis"}, {"tool_id": "market_data"}],
         "system_prompt": "You are a CRE valuation agent.",
-        "few_shot_examples": [
-            {"input": "Value a property with $1M NOI and 6% cap rate.", "output": "Value = $1M / 0.06 = $16.67M."},
-            {"input": "If NOI is $750k and cap rate is 7%, what is the value?", "output": "Value = $750k / 0.07 = $10.71M."},
-        ],
     }
     (agent_dir / "cre_valuation.yaml").write_text(yaml.dump(cre))
 
@@ -178,7 +164,7 @@ def agent_registry(tmp_path):
 
 @pytest.fixture(scope="session")
 def real_agent_registry():
-    """Registry loaded with the REAL 80 production agent YAMLs.
+    """Registry loaded with the real CRE capability packs.
 
     Session-scoped so all tests in the quality regression suite share
     the same registry — avoids re-parsing 80 YAML files per test.
@@ -199,10 +185,9 @@ def real_agent_registry():
 
     registry = AgentRegistry(str(definitions_path))
     registry.load()
-    if registry.count < 10:
+    if registry.count != 7:
         pytest.skip(
-            f"Real agent registry only loaded {registry.count} agents "
-            "— test suite requires at least 10"
+            f"Real capability registry loaded {registry.count}; expected 7"
         )
     return registry
 

@@ -1,7 +1,8 @@
 """Deal-native deterministic underwriting run APIs."""
+
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -11,18 +12,17 @@ from sqlalchemy import select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
-from cyrenza.cre.transaction_underwriting import (
-    execute_transaction_underwriting,
-    refresh_transaction_workbook_review,
+from cyrenza.cre.analysis import (
+    AnalysisPolicyError,
+    AnalysisReviewError,
+    review_governed_analysis,
+    run_governed_analysis,
 )
-from cyrenza.cre.underwriting import (
-    UnderwritingReadinessError,
-    execute_acquisition_underwriting,
-    refresh_underwriting_workbook_review,
-)
+from cyrenza.cre.underwriting import UnderwritingReadinessError
 from cyrenza.cre.underwriting_inputs import underwriting_input_schema
 from cyrenza.models import (
     ArtifactRow,
+    DealPolicyEvaluationRow,
     DealRow,
     DealUnderwritingRunRow,
     DealUnderwritingScenarioRow,
@@ -61,7 +61,9 @@ class UnderwritingRunRequest(BaseModel):
     term_months: int | None = Field(None, ge=1, le=600)
     base_rent_monthly: Decimal | None = Field(None, ge=0)
     annual_escalation_rate: Decimal = Field(
-        Decimal("0.03"), ge=-Decimal("0.25"), le=Decimal("0.50"),
+        Decimal("0.03"),
+        ge=-Decimal("0.25"),
+        le=Decimal("0.50"),
     )
     free_rent_months: int = Field(0, ge=0, le=120)
     recovery_income_monthly: Decimal = Field(Decimal("0"), ge=0)
@@ -148,9 +150,16 @@ class UnderwritingRunRequest(BaseModel):
     @model_validator(mode="after")
     def require_reason_for_source_overrides(self):
         source_fields = (
-            "gpr_annual", "other_income", "vacancy_rate", "opex_taxes",
-            "opex_insurance", "opex_utilities", "opex_maintenance",
-            "opex_other", "mgmt_fee_rate", "reserves",
+            "gpr_annual",
+            "other_income",
+            "vacancy_rate",
+            "opex_taxes",
+            "opex_insurance",
+            "opex_utilities",
+            "opex_maintenance",
+            "opex_other",
+            "mgmt_fee_rate",
+            "reserves",
         )
         if any(getattr(self, field) is not None for field in source_fields):
             if not (self.assumption_override_reason or "").strip():
@@ -218,6 +227,9 @@ class AnalysisRunResponse(BaseModel):
     warnings: list[Any]
     variance_override_reason: str | None = None
     model_artifact_id: str | None = None
+    production_deliverable_id: str | None = None
+    production_version_id: str | None = None
+    policy_evaluation_ids: list[str] = Field(default_factory=list)
     error: str | None = None
     created_by_user_id: str | None = None
     started_at: datetime | None = None
@@ -242,10 +254,19 @@ class AnalysisArtifactResponse(BaseModel):
     metadata: dict[str, Any]
 
 
+class AnalysisPolicyEvaluationResponse(BaseModel):
+    policy_evaluation_id: str
+    policy_version_id: str
+    status: str
+    results: list[dict[str, Any]]
+    evaluated_at: datetime
+
+
 class AnalysisRunDetailResponse(BaseModel):
     run: AnalysisRunResponse
     scenarios: list[AnalysisScenarioResponse]
     artifact: AnalysisArtifactResponse | None = None
+    policy_evaluations: list[AnalysisPolicyEvaluationResponse] = Field(default_factory=list)
 
 
 class AnalysisRunListResponse(BaseModel):
@@ -292,13 +313,10 @@ async def create_underwriting_run(
 ) -> dict[str, Any]:
     deal = await _load_deal(deal_id, auth, session, min_role="editor")
     try:
-        executor = (
-            execute_acquisition_underwriting
-            if deal.deal_type == "acquisition"
-            else execute_transaction_underwriting
-        )
-        result = await executor(
-            session, deal=deal, user_id=auth.user_id,
+        governed = await run_governed_analysis(
+            session,
+            deal=deal,
+            user_id=auth.user_id,
             requested=body.model_dump(exclude_none=True, exclude_unset=True),
         )
     except UnderwritingReadinessError as exc:
@@ -310,10 +328,13 @@ async def create_underwriting_run(
                 "readiness": exc.readiness,
             },
         ) from exc
+    result = governed.execution
+    policy_evaluations = governed.policy_evaluations
     return {
         "run": _serialize_run(result.run),
         "scenarios": [_serialize_scenario(row) for row in result.scenarios],
         "artifact": _serialize_artifact(result.artifact),
+        "policy_evaluations": [_serialize_policy_evaluation(row) for row in policy_evaluations],
     }
 
 
@@ -332,15 +353,19 @@ async def list_underwriting_runs(
     session=Depends(get_session),
 ) -> dict[str, Any]:
     deal = await _load_deal(deal_id, auth, session)
-    rows = list((await session.scalars(
-        select(DealUnderwritingRunRow)
-        .where(
-            DealUnderwritingRunRow.tenant_id == auth.tenant_id,
-            DealUnderwritingRunRow.deal_id == deal.id,
-        )
-        .order_by(DealUnderwritingRunRow.created_at.desc())
-        .limit(limit)
-    )).all())
+    rows = list(
+        (
+            await session.scalars(
+                select(DealUnderwritingRunRow)
+                .where(
+                    DealUnderwritingRunRow.tenant_id == auth.tenant_id,
+                    DealUnderwritingRunRow.deal_id == deal.id,
+                )
+                .order_by(DealUnderwritingRunRow.created_at.desc())
+                .limit(limit)
+            )
+        ).all()
+    )
     return {"count": len(rows), "runs": [_serialize_run(row) for row in rows]}
 
 
@@ -360,24 +385,30 @@ async def get_underwriting_run(
 ) -> dict[str, Any]:
     deal = await _load_deal(deal_id, auth, session)
     await require_workspace_member(
-        deal.workspace_id, auth, session, min_role="viewer",
+        deal.workspace_id,
+        auth,
+        session,
+        min_role="viewer",
     )
     run = await session.get(DealUnderwritingRunRow, run_id)
     if run is None or run.tenant_id != auth.tenant_id or run.deal_id != deal.id:
         raise HTTPException(404, "Underwriting run not found")
-    scenarios = list((await session.scalars(
-        select(DealUnderwritingScenarioRow)
-        .where(DealUnderwritingScenarioRow.underwriting_run_id == run.id)
-        .order_by(DealUnderwritingScenarioRow.scenario_name)
-    )).all())
-    artifact = (
-        await session.get(ArtifactRow, run.model_artifact_id)
-        if run.model_artifact_id else None
+    scenarios = list(
+        (
+            await session.scalars(
+                select(DealUnderwritingScenarioRow)
+                .where(DealUnderwritingScenarioRow.underwriting_run_id == run.id)
+                .order_by(DealUnderwritingScenarioRow.scenario_name)
+            )
+        ).all()
     )
+    artifact = await session.get(ArtifactRow, run.model_artifact_id) if run.model_artifact_id else None
+    policy_evaluations = await _policy_evaluations(session, run.id)
     return {
         "run": _serialize_run(run),
         "scenarios": [_serialize_scenario(row) for row in scenarios],
         "artifact": _serialize_artifact(artifact) if artifact else None,
+        "policy_evaluations": [_serialize_policy_evaluation(row) for row in policy_evaluations],
     }
 
 
@@ -398,25 +429,35 @@ async def review_underwriting_run(
 ) -> dict[str, Any]:
     deal = await _load_deal(deal_id, auth, session, min_role="editor")
     await require_workspace_member(
-        deal.workspace_id, auth, session, min_role="editor",
+        deal.workspace_id,
+        auth,
+        session,
+        min_role="editor",
     )
     run = await session.get(DealUnderwritingRunRow, run_id)
     if run is None or run.tenant_id != auth.tenant_id or run.deal_id != deal.id:
         raise HTTPException(404, "Underwriting run not found")
-    if run.status != "completed":
-        raise HTTPException(409, "Only completed underwriting runs may be reviewed")
-    if run.review_status != "pending":
-        raise HTTPException(409, "Underwriting run has already been reviewed")
-    run.review_status = body.review_status
-    run.review_note = (body.note or "").strip() or None
-    run.reviewed_by_user_id = auth.user_id
-    run.reviewed_at = datetime.now(UTC)
-    if deal.deal_type == "acquisition":
-        await refresh_underwriting_workbook_review(session, deal=deal, run=run)
-    else:
-        await refresh_transaction_workbook_review(session, deal=deal, run=run)
-    await session.commit()
-    await session.refresh(run)
+    try:
+        run = await review_governed_analysis(
+            session,
+            deal=deal,
+            run=run,
+            user_id=auth.user_id,
+            review_status=body.review_status,
+            note=body.note,
+        )
+    except AnalysisPolicyError as exc:
+        raise HTTPException(
+            409,
+            {
+                "code": "firm_policy_not_satisfied",
+                "policy_evaluations": [
+                    _serialize_policy_evaluation(row) for row in exc.evaluations
+                ],
+            },
+        ) from exc
+    except AnalysisReviewError as exc:
+        raise HTTPException(409, str(exc)) from exc
     return {"run": _serialize_run(run)}
 
 
@@ -444,6 +485,9 @@ def _serialize_run(row):
         "warnings": row.warnings or [],
         "variance_override_reason": row.variance_override_reason,
         "model_artifact_id": row.model_artifact_id,
+        "production_deliverable_id": row.production_deliverable_id,
+        "production_version_id": row.production_version_id,
+        "policy_evaluation_ids": row.policy_evaluation_ids or [],
         "error": row.error,
         "created_by_user_id": row.created_by_user_id,
         "started_at": row.started_at,
@@ -470,4 +514,26 @@ def _serialize_artifact(row):
         "size_bytes": row.size_bytes,
         "download_url": row.download_url,
         "metadata": row.metadata_ or {},
+    }
+
+
+async def _policy_evaluations(session, run_id):
+    return list(
+        (
+            await session.scalars(
+                select(DealPolicyEvaluationRow)
+                .where(DealPolicyEvaluationRow.underwriting_run_id == run_id)
+                .order_by(DealPolicyEvaluationRow.evaluated_at)
+            )
+        ).all()
+    )
+
+
+def _serialize_policy_evaluation(row):
+    return {
+        "policy_evaluation_id": row.id,
+        "policy_version_id": row.policy_version_id,
+        "status": row.status,
+        "results": row.results or [],
+        "evaluated_at": row.evaluated_at,
     }

@@ -430,12 +430,9 @@ def test_build_system_prompt_includes_inline_citations_rule():
         "tools": [],
     }
     prompt = build_system_prompt(spec)
-    assert "## INLINE CITATIONS" in prompt
-    assert "[PROV:<chunk_id>:<source_file_id>:<page>]" in prompt
-    assert "[SRC:...]" in prompt
-    # Fabrication ban must be explicit — this is the trust-critical line.
-    assert "VERBATIM" in prompt
-    assert "fabricated" in prompt.lower()
+    assert "## EVIDENCE MARKERS" in prompt
+    assert "[PROV:chunk_id:source_file_id:page]" in prompt
+    assert "Never invent or reconstruct identifiers" in prompt
 
 
 # ---------------------------------------------------------------

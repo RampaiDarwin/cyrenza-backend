@@ -187,8 +187,8 @@ def build_register(
          "income_like": true,            # optional
          "note": "roll dated 2026-05-31"} # optional
 
-    Deterministic; raises ValueError on malformed input (the calculator adapter
-    converts that into a guiding tool error).
+    Deterministic; raises ValueError on malformed input so the owning Deal
+    Review service can return a precise correction requirement.
     """
     reg = VarianceRegister(cap_rate=cap_rate)
     for f in figures:

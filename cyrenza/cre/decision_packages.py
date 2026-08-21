@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from cyrenza.cre.firm_intelligence import capture_decision_intelligence
 from cyrenza.cre.precedents import create_underwriting_precedent
@@ -23,6 +24,9 @@ from cyrenza.models import (
     DealUnderwritingRunRow,
     DealUnderwritingScenarioRow,
     PropertyRow,
+    UserRow,
+    WorkspaceMemberRow,
+    WorkspaceRow,
 )
 
 
@@ -53,6 +57,51 @@ async def create_decision_package(
     if underwriting_run.review_status != "approved":
         raise DecisionPackageConflictError(
             "The analysis run must be approved before creating a decision package",
+        )
+    existing_package = await session.scalar(select(DealDecisionPackageRow.id).where(
+        DealDecisionPackageRow.tenant_id == deal.tenant_id,
+        DealDecisionPackageRow.deal_id == deal.id,
+        DealDecisionPackageRow.underwriting_run_id == underwriting_run.id,
+    ))
+    if existing_package is not None:
+        raise DecisionPackageConflictError(
+            "This approved analysis already has a decision package",
+        )
+    checkpoints_payload = list(payload.get("checkpoints") or [])
+    if not checkpoints_payload:
+        raise DecisionPackageConflictError(
+            "At least one assigned approval checkpoint is required",
+        )
+    workspace = await session.get(WorkspaceRow, deal.workspace_id)
+    independent_approver = False
+    for checkpoint in checkpoints_payload:
+        if not isinstance(checkpoint, dict):
+            raise DecisionPackageConflictError(
+                "Every approval checkpoint must be a structured assignment",
+            )
+        assigned_user_id = str(checkpoint.get("assigned_user_id") or "")
+        user = await session.get(UserRow, assigned_user_id) if assigned_user_id else None
+        membership = await session.scalar(select(WorkspaceMemberRow.id).where(
+            WorkspaceMemberRow.tenant_id == deal.tenant_id,
+            WorkspaceMemberRow.workspace_id == deal.workspace_id,
+            WorkspaceMemberRow.user_id == assigned_user_id,
+        )) if assigned_user_id else None
+        if (
+            user is None
+            or user.tenant_id != deal.tenant_id
+            or user.status != "active"
+            or workspace is None
+            or (workspace.is_personal and workspace.owner_id != assigned_user_id)
+            or (workspace.owner_id != assigned_user_id and membership is None)
+        ):
+            raise DecisionPackageConflictError(
+                "Every checkpoint assignee must be active in the Deal workspace",
+            )
+        independent_approver = independent_approver or assigned_user_id != user_id
+    if not independent_approver:
+        raise DecisionPackageConflictError(
+            "At least one approval checkpoint must be assigned to an independent "
+            "workspace approver, not the package preparer",
         )
     scenarios = list((await session.scalars(
         select(DealUnderwritingScenarioRow)
@@ -94,7 +143,13 @@ async def create_decision_package(
         submitted_by_user_id=user_id,
     )
     session.add(package)
-    await session.flush()
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise DecisionPackageConflictError(
+            "This approved analysis already has a decision package",
+        ) from exc
     checkpoints = [
         DealApprovalCheckpointRow(
             tenant_id=deal.tenant_id,

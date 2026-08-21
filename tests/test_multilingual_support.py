@@ -40,7 +40,7 @@ def test_global_preamble_carries_language_meta_instruction():
     """The preamble must instruct the model to match the user's language.
     Wording can evolve; the contract is: there's a LANGUAGE section that
     names language-matching behaviour."""
-    assert "LANGUAGE:" in GLOBAL_PREAMBLE, (
+    assert "## LANGUAGE" in GLOBAL_PREAMBLE, (
         "GLOBAL_PREAMBLE must contain a LANGUAGE section so every "
         "agent sees the language-matching contract."
     )
@@ -71,8 +71,8 @@ def test_language_section_appears_before_operating_principles():
     after OPERATING PRINCIPLES would let the model commit to English
     before seeing the override."""
     text = GLOBAL_PREAMBLE
-    lang_pos = text.find("LANGUAGE:")
-    op_pos = text.find("OPERATING PRINCIPLES:")
+    lang_pos = text.find("## LANGUAGE")
+    op_pos = text.find("## OPERATING PRINCIPLES")
     assert lang_pos != -1 and op_pos != -1
     assert lang_pos < op_pos, (
         "LANGUAGE: section must precede OPERATING PRINCIPLES: so the "

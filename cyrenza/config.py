@@ -255,23 +255,6 @@ class Settings(BaseSettings):
     tenant_daily_spend_usd_default: float = 50.0
     tenant_daily_spend_warn_ratio: float = 0.80
 
-    # --- R7 — per-request cost preflight ---
-    # Daily-spend gate at the request boundary uses *rolling 24h
-    # totals*, which means a single batch or deep delegation chain
-    # can still run past the cap *within one request* — the spend
-    # only shows up after the usage events land. Preflight estimates
-    # projected cost and gates admission before the expensive op
-    # starts. Default-on per CLAUDE.md principle #6; the flag is
-    # kept as an emergency kill-switch, not a feature gate.
-    preflight_enabled: bool = True
-    # Default projection for a single delegation call. The mini
-    # agentic loop inside delegate_to_agent caps at a few rounds, so
-    # the typical envelope is ~4K in + ~8K out. Operators can tune
-    # these without a deploy if the default turns out to be too
-    # generous or too mean in production.
-    preflight_delegation_estimated_input_tokens: int = 4000
-    preflight_delegation_estimated_output_tokens: int = 8000
-
     # --- Reviewer tier selection ---
     # High-stakes CRE artifacts use the expert tier; lower-risk summaries
     # use the advanced tier. The switch is an emergency rollback control.
@@ -362,27 +345,6 @@ class Settings(BaseSettings):
     # the limit forever.
     max_concurrent_streams_per_tenant: int = 10
 
-    # --- Batch processor admission / runtime caps (Tier A1) ---
-    # Per-tenant ceiling on simultaneously-running batch_process jobs.
-    # Enforced via a Redis counter at ``batch:tenant:{tenant_id}`` with
-    # the same INCR/DECR pattern as max_concurrent_streams_per_tenant.
-    # A tenant that tries to kick off a 4th concurrent batch gets a
-    # typed admission rejection (``reason=concurrency``) rather than
-    # racing for connection-pool slots.
-    max_concurrent_batches_per_tenant: int = 3
-    # Overall timeout for a single batch_process run. Protects against
-    # a provider that streams tokens slow-but-not-timing-out; the
-    # per-document 120s timeout can't catch this on its own. 20 min
-    # covers a realistic 100-doc batch with retries; hits the return
-    # path with ``truncated_by_timeout=True`` and whatever's already
-    # been extracted.
-    batch_total_timeout_seconds: int = 1200
-    # Rough tokens-per-document estimate used by the admission
-    # pre-flight to project LLM spend before any work starts. Skewed
-    # high (input context + output analysis) so we fail-fast on the
-    # budget side rather than mid-batch.
-    batch_estimated_tokens_per_doc: int = 8000
-
     # --- Provider capacity limiters (Tier A1) ---
     # Shared semaphore sizes per (provider, tier). Scoped process-wide
     # so the 25-slot budget is split across all in-flight batches +
@@ -394,61 +356,6 @@ class Settings(BaseSettings):
     llm_capacity_anthropic_expert: int = 10
     llm_capacity_openai_default: int = 30
     llm_capacity_google_default: int = 20
-
-    # --- Corpus-scale analysis (Tier B1) ---
-    # Ceiling on ``vault_analyze_corpus`` file_ids. 10K v1; the
-    # hierarchical.py map-reduce layer scales past this without code
-    # change but the storage + embedding IO budget gets steep past
-    # 10K. Raise per-tenant via TenantQuotaRow when needed.
-    corpus_max_file_ids: int = 10_000
-    # Target cluster size for the embedding-based grouping step. k is
-    # computed as ``ceil(N / target_cluster_size)`` so at 10K docs we
-    # get ~50 clusters, each ≤ 100 after the +/-1.5× fuzz the
-    # mini-batch k-means allows. Each cluster becomes one batch_process
-    # invocation (≤ 100 docs — matches existing batch_process ceiling).
-    corpus_target_cluster_size: int = 200
-    # Concurrency ceiling for preview reads when building the
-    # embedding matrix. Vault reads are IO-bound; 25 concurrent is
-    # the same budget as the provider limiter so we don't starve
-    # downstream LLM slots.
-    corpus_preview_read_concurrency: int = 25
-    # Concurrency ceiling for per-cluster batch_process dispatches.
-    # Kept low (3) because each cluster does up to 100 LLM calls of
-    # its own; 3 concurrent clusters × 100 docs ≈ 300 concurrent
-    # extractions — at the upper bound of the Anthropic limiter's
-    # practical throughput.
-    corpus_cluster_concurrency: int = 3
-    # Tier E2 — pyramid synthesis fires when the cluster count crosses
-    # this threshold. Below it, the flat per-cluster narratives + stats
-    # aggregate is already readable. Above it (typically 500+ clusters
-    # from a 100K-doc corpus), a second-pass reduce collapses the
-    # cluster summaries into meta-clusters so the reviewer isn't staring
-    # at 500 flat rows.
-    corpus_pyramid_threshold: int = 50
-
-    # --- Agent-to-agent delegation (Tranche 7) ---
-    # Global ceiling for the delegate_to_agent call chain. Per-tenant
-    # override lives in tenant_quotas.delegation_max_depth_override —
-    # effective depth = override or this default. Keep in single digits;
-    # chains > 3 are always a design smell.
-    delegation_max_depth: int = 2
-    # Max delegation "rounds" — how many LLM turns the delegated agent
-    # is allowed inside one delegate call. Separate from depth, which
-    # counts chain length across delegate calls.
-    delegation_max_rounds: int = 3
-
-    # --- Agent-network-effects (consultation protocol) ---
-    # Default soft wall-clock budget for one consultation. Callers may
-    # override per-call via the ``deadline_seconds`` parameter; this is
-    # the ceiling applied when none is provided. The budget is enforced
-    # with asyncio.wait_for — overruns return status='timeout' with a
-    # partial answer captured so the caller still has something to work
-    # with.
-    consultation_default_deadline_s: int = 45
-    # Max number of prior-consultation summaries prepended to the
-    # receiver's user message via the ``## PRIOR CONSULTATIONS`` block.
-    # Higher values give more network-effect context but cost tokens.
-    consultation_history_max_items: int = 5
 
     # --- Artifact Synthesis (Phase 1) ---
     # When enabled, create_artifact routes through a dedicated LLM pass that

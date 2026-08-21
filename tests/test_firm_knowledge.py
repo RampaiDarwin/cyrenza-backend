@@ -13,7 +13,7 @@ Correction → Memory
   * correction detector parses a fenced JSON LLM reply
   * store_correction persists a user_correction memory
   * memory scope filtering in recall_for_system_prompt
-  * remember tool refuses empty content / bad scope / too-long content
+  * user corrections are retained as internal context
 """
 
 from __future__ import annotations
@@ -50,8 +50,6 @@ from cyrenza.models import (
     TenantRow,
     UserRow,
 )
-from cyrenza.tools.base import ToolContext
-from cyrenza.tools.remember import RememberTool
 
 # ---------------------------------------------------------------
 # Shared fixtures
@@ -406,34 +404,25 @@ async def test_recall_for_system_prompt_respects_scope(db_session, monkeypatch):
             id="m-conv", tenant_id=TENANT, user_id=USER,
             workspace_id=WORKSPACE, conversation_id=conv_a,
             content="conversation scoped",
-            memory_type="fact", importance=0.8,
-            scope="conversation", trigger="remember_tool",
+            memory_type="user_correction", importance=0.8,
+            scope="conversation", trigger="user_correction",
         ),
         MemoryRow(
             id="m-ws", tenant_id=TENANT, user_id=USER,
             workspace_id=WORKSPACE, conversation_id=None,
             content="workspace scoped",
-            memory_type="fact", importance=0.8,
-            scope="workspace", trigger="extraction",
+            memory_type="user_correction", importance=0.8,
+            scope="workspace", trigger="user_correction",
         ),
         MemoryRow(
             id="m-tenant", tenant_id=TENANT, user_id=USER,
             workspace_id="other-ws", conversation_id=None,
             content="tenant scoped",
-            memory_type="fact", importance=0.8,
-            scope="tenant", trigger="remember_tool",
+            memory_type="user_correction", importance=0.8,
+            scope="tenant", trigger="user_correction",
         ),
     ])
     await db_session.commit()
-
-    # Patch recall_memories to just return everything we seeded (bypass
-    # Weaviate). The scope filter is what we're exercising.
-    from sqlalchemy import select as _sel
-    all_rows = (await db_session.execute(_sel(MemoryRow))).scalars().all()
-    monkeypatch.setattr(
-        "cyrenza.memory.recall.recall_memories",
-        AsyncMock(return_value=list(all_rows)),
-    )
 
     # Case 1: same workspace, same conversation → all three visible.
     block = await recall_for_system_prompt(
@@ -463,30 +452,13 @@ async def test_recall_for_system_prompt_respects_scope(db_session, monkeypatch):
 
 
 def test_memory_vocab_constants():
-    # Phase D added "consultation" scope — agent-to-agent consultation
-    # memories are exempt from dedup + consolidation because two agents
-    # consulting twice on the same topic is a valuable signal, not noise.
-    assert MEMORY_SCOPES == (
-        "conversation", "workspace", "tenant", "consultation",
-    )
-    assert "user_correction" in MEMORY_TRIGGERS
-    assert "remember_tool" in MEMORY_TRIGGERS
+    assert MEMORY_SCOPES == ("conversation", "workspace", "tenant")
+    assert MEMORY_TRIGGERS == ("user_correction",)
 
 
 @pytest.mark.asyncio
 async def test_store_correction_skipped_on_low_confidence(db_session, monkeypatch):
     await _seed_tenant(db_session)
-    monkeypatch.setattr(
-        "cyrenza.rag.embeddings.async_embed_text",
-        AsyncMock(return_value=[0.0] * 4),
-    )
-    class _FakeStore:
-        async def store_memory_vector(self, **kw):
-            return None
-    monkeypatch.setattr(
-        "cyrenza.rag.vector_store.get_vector_store",
-        AsyncMock(return_value=_FakeStore()),
-    )
 
     detection = CorrectionDetection(
         is_correction=True, correct_fact="FY ends March 31.",
@@ -503,18 +475,6 @@ async def test_store_correction_skipped_on_low_confidence(db_session, monkeypatc
 @pytest.mark.asyncio
 async def test_store_correction_happy_path(db_session, monkeypatch):
     await _seed_tenant(db_session)
-
-    monkeypatch.setattr(
-        "cyrenza.rag.embeddings.async_embed_text",
-        AsyncMock(return_value=[0.0] * 4),
-    )
-    class _FakeStore:
-        async def store_memory_vector(self, **kw):
-            return None
-    monkeypatch.setattr(
-        "cyrenza.rag.vector_store.get_vector_store",
-        AsyncMock(return_value=_FakeStore()),
-    )
 
     detection = CorrectionDetection(
         is_correction=True, correct_fact="Fiscal year ends March 31.",
@@ -540,92 +500,3 @@ async def test_store_correction_happy_path(db_session, monkeypatch):
     assert row.trigger == "user_correction"
     assert row.auto_generated is True
     assert row.importance == pytest.approx(0.9)
-
-
-# ---------------------------------------------------------------
-# Loop C — remember tool
-# ---------------------------------------------------------------
-
-
-def _ctx(db_session):
-    return ToolContext(
-        tenant_id=TENANT, user_id=USER, workspace_id=WORKSPACE,
-        db=db_session, redis=None, conversation_id="c-x",
-    )
-
-
-@pytest.mark.asyncio
-async def test_remember_tool_requires_content_and_reason(db_session, monkeypatch):
-    await _seed_tenant(db_session)
-    monkeypatch.setattr(
-        "cyrenza.tools.tool_audit.record_invocation",
-        AsyncMock(return_value=None),
-    )
-    tool = RememberTool()
-
-    assert tool.name == "remember"
-    r = await tool.execute({"content": "", "reason": ""}, _ctx(db_session))
-    assert r.is_error
-    assert "content" in r.error_message.lower()
-
-    r = await tool.execute({"content": "ok", "reason": ""}, _ctx(db_session))
-    assert r.is_error
-    assert "reason" in r.error_message.lower()
-
-
-@pytest.mark.asyncio
-async def test_remember_tool_rejects_bad_scope(db_session, monkeypatch):
-    await _seed_tenant(db_session)
-    monkeypatch.setattr(
-        "cyrenza.tools.tool_audit.record_invocation",
-        AsyncMock(return_value=None),
-    )
-    tool = RememberTool()
-    r = await tool.execute(
-        {"content": "fact", "reason": "because", "scope": "galaxy"},
-        _ctx(db_session),
-    )
-    assert r.is_error
-    assert "scope" in r.error_message.lower()
-
-
-@pytest.mark.asyncio
-async def test_remember_tool_persists(db_session, monkeypatch):
-    await _seed_tenant(db_session)
-    monkeypatch.setattr(
-        "cyrenza.tools.tool_audit.record_invocation",
-        AsyncMock(return_value=None),
-    )
-    monkeypatch.setattr(
-        "cyrenza.rag.embeddings.async_embed_text",
-        AsyncMock(return_value=[0.0] * 4),
-    )
-    class _FakeStore:
-        async def store_memory_vector(self, **kw):
-            return None
-    monkeypatch.setattr(
-        "cyrenza.rag.vector_store.get_vector_store",
-        AsyncMock(return_value=_FakeStore()),
-    )
-
-    tool = RememberTool()
-    r = await tool.execute(
-        {
-            "content": "User confirmed Q3 is their busy season.",
-            "reason": "repeated mentions across three conversations.",
-            "scope": "workspace",
-            "importance": 0.8,
-        },
-        _ctx(db_session),
-    )
-    assert not r.is_error, r.error_message
-    assert r.data["memory_id"]
-    assert r.data["scope"] == "workspace"
-
-    from sqlalchemy import select as _sel
-    row = (await db_session.execute(
-        _sel(MemoryRow).where(MemoryRow.id == r.data["memory_id"]),
-    )).scalar_one()
-    assert row.trigger == "remember_tool"
-    assert row.auto_generated is False   # tool-initiated is explicit
-    assert row.scope == "workspace"

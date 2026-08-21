@@ -7,13 +7,13 @@ and dropped the dual model — so this module now does exactly one thing:
 given one or more ``vault_folders.id`` UUIDs, return the file ids
 under any of those folders or their descendants.
 
-Used by the orchestration / batch tools that accept ``folder_id``
-inputs and need to expand them into the file list to operate on.
+Used by evidence consumers that accept ``folder_id`` inputs and need to
+expand them into the canonical files the current user may access.
 
 PR2.B1: every caller MUST pass ``auth`` so :func:`apply_vault_acl` can
 strip ``confidential`` / ``restricted`` files the caller doesn't own.
-Without ACL applied here, vault_analyze_folder / vault_analyze_corpus /
-vault_search was exposing files the per-tool ACL would have hidden.
+Without ACL here, a folder expansion could expose files the normal Vault
+query boundary would hide.
 """
 
 from __future__ import annotations

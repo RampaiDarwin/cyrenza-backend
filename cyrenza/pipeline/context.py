@@ -19,15 +19,13 @@ from enum import StrEnum
 from typing import Any
 
 import structlog
-from sqlalchemy import and_, or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.sql.elements import ColumnElement
 
 from cyrenza.config import get_settings
 from cyrenza.models import (
     ArtifactRow,
     ConversationRow,
-    MemoryRow,
     MessageRow,
     UserRow,
     WorkspaceRow,
@@ -391,37 +389,6 @@ def _keyword_relevance(query: str, content: str) -> float:
 # 1. Multi-Source Parallel Fetch
 # =============================================================================
 
-async def _is_resumed_session(
-    conversation_id: str | None,
-    tenant_id: str,
-    db: AsyncSession,
-) -> bool:
-    """Returns True when the conversation has prior assistant messages —
-    i.e. the user is resuming an existing thread rather than starting a
-    new one. Used by :func:`fetch_context_parallel` to eagerly broaden
-    memory + artifact recall, so the agent picks up prior commitments
-    + decisions on turn 1 of the resumed session (Verification-Before-
-    Denial guardrail Item #7)."""
-    if not conversation_id:
-        return False
-    try:
-        stmt = (
-            select(MessageRow.id)
-            .where(
-                MessageRow.conversation_id == conversation_id,
-                MessageRow.tenant_id == tenant_id,
-                MessageRow.role == "assistant",
-            )
-            .limit(1)
-        )
-        result = await db.execute(stmt)
-        return result.scalar_one_or_none() is not None
-    # rationale: resumption detection best-effort; failure falls back to non-resumed
-    # behaviour, which is what the pipeline did before this helper existed
-    except Exception:
-        return False
-
-
 async def fetch_context_parallel(
     tenant_id: str,
     workspace_id: str,
@@ -435,20 +402,15 @@ async def fetch_context_parallel(
     agent_id: str | None = None,
 ) -> tuple[list[ContextFragment], dict[str, int]]:
     """
-    Fetch context from ALL sources in parallel using asyncio.gather.
-    Sources: identity, workspace, conversation, vault, RAG, artifacts.
+    Fetch governed current-turn context in parallel.
+    Sources: identity, workspace, current conversation, Vault, RAG, artifacts.
     Each source runs independently — failure in one doesn't block others.
     Returns (fragments, source_counts).
 
-    Verification-Before-Denial Item #7: when the conversation is being
-    resumed (prior assistant messages exist), this function eagerly
-    broadens memory + artifact recall so the agent has access to prior
-    commitments + decisions on the first turn back. Without this,
-    agents resuming a saved session can confidently deny something the
-    firm previously committed to in the same conversation.
+    Generic inferred memory and agent lessons are deliberately excluded. Firm
+    decisions and conventions come through Firm Intelligence; user corrections
+    are injected separately by ``recall_for_system_prompt``.
     """
-    is_resumed = await _is_resumed_session(conversation_id, tenant_id, db)
-
     semaphore = asyncio.Semaphore(10)
 
     async def _bounded(name: str, coro):
@@ -464,19 +426,11 @@ async def fetch_context_parallel(
                 logger.warning("context_fetch_error", source=name, error=str(e))
                 return name, []
 
-    # Launch ALL sources in parallel (8 core + 1 optional inline).
-    # On resumed sessions we eagerly broaden memory + artifact recall —
-    # see :func:`_is_resumed_session` and the Item-#7 docstring above.
-    memory_limit = 20 if is_resumed else 10
-    artifact_limit = 25 if is_resumed else 10
+    # Launch governed sources in parallel (6 core + 1 optional inline).
     coros = [
         _bounded("identity", _fetch_identity(user_id, tenant_id, db)),
         _bounded("workspace", _fetch_workspace(workspace_id, tenant_id, db)),
-        _bounded("memory", _fetch_memory(
-            user_id, tenant_id, query, db, agent_id=agent_id,
-            limit=memory_limit,
-        )),
-        _bounded("conversation", _fetch_conversation_history(conversation_id, tenant_id, query, db, workspace_id)),
+        _bounded("conversation", _fetch_conversation_history(conversation_id, tenant_id, query, db)),
         _bounded(
             "vault",
             _fetch_vault_documents(
@@ -499,9 +453,8 @@ async def fetch_context_parallel(
                 agent_id=agent_id,
             ),
         ),
-        _bounded("lessons", _fetch_agent_lessons(tenant_id, db, agent_id=agent_id)),
         _bounded("artifacts", _fetch_artifacts(
-            conversation_id, tenant_id, db, limit=artifact_limit,
+            conversation_id, tenant_id, db, limit=10,
         )),
     ]
     if inline_files:
@@ -597,11 +550,9 @@ async def _fetch_conversation_history(
     tenant_id: str,
     query: str,
     db: AsyncSession,
-    workspace_id: str | None = None,
 ) -> list[ContextFragment]:
     """
-    Fetch conversation history with query-aware relevance scoring.
-    Also fetches recent conversations from teammates in shared workspaces.
+    Fetch only the current conversation with query-aware relevance scoring.
     """
     fragments = []
 
@@ -621,10 +572,6 @@ async def _fetch_conversation_history(
 
             for i, row in enumerate(rows):
                 content = row.content
-                if row.role == "assistant" and row.tool_calls:
-                    tool_summary = ", ".join(tc.get("name", "") for tc in row.tool_calls)
-                    content = f"{content}\n[Tools used: {tool_summary}]"
-
                 relevance = _keyword_relevance(query, content)
                 recency = ((i + 1) / total) ** 0.5
 
@@ -641,90 +588,6 @@ async def _fetch_conversation_history(
                     importance_score=0.5,
                     recency_score=recency,
                 ))
-
-    # 2. Recent workspace conversations by OTHER users (shared context)
-    if workspace_id:
-        workspace_fragments = await _fetch_workspace_recent_conversations(
-            workspace_id=workspace_id,
-            tenant_id=tenant_id,
-            query=query,
-            db=db,
-            exclude_conversation_id=conversation_id,
-            limit=5,
-        )
-        fragments.extend(workspace_fragments)
-
-    return fragments
-
-
-async def _fetch_workspace_recent_conversations(
-    workspace_id: str,
-    tenant_id: str,
-    query: str,
-    db: AsyncSession,
-    exclude_conversation_id: str | None = None,
-    limit: int = 5,
-) -> list[ContextFragment]:
-    """
-    Fetch summaries of recent conversations by OTHER users in the same workspace.
-    This is how User B sees what User A discussed.
-    """
-    filters = [
-        ConversationRow.workspace_id == workspace_id,
-        ConversationRow.tenant_id == tenant_id,
-        ConversationRow.status == "active",
-        ConversationRow.message_count > 0,
-    ]
-    if exclude_conversation_id:
-        filters.append(ConversationRow.id != exclude_conversation_id)
-
-    stmt = (
-        select(ConversationRow)
-        .where(*filters)
-        .order_by(ConversationRow.updated_at.desc())
-        .limit(limit)
-    )
-    result = await db.execute(stmt)
-    recent_convs = result.scalars().all()
-
-    fragments = []
-    for conv in recent_convs:
-        # Load last 2 messages from each conversation (summary, not full)
-        msg_stmt = (
-            select(MessageRow)
-            .where(MessageRow.conversation_id == conv.id)
-            .order_by(MessageRow.sequence.desc())
-            .limit(2)
-        )
-        msg_result = await db.execute(msg_stmt)
-        messages = list(reversed(msg_result.scalars().all()))
-
-        if not messages:
-            continue
-
-        # Format as workspace context
-        summary_parts = []
-        for msg in messages:
-            summary_parts.append(f"[{msg.role}]: {msg.content[:300]}")
-
-        summary = "\n".join(summary_parts)
-        title = conv.title or "Untitled conversation"
-
-        relevance = _keyword_relevance(query, summary)
-
-        fragments.append(ContextFragment(
-            content=f"[Workspace conversation: {title}]\n{summary}",
-            fragment_type=FragmentType.CONVERSATION,
-            provenance=Provenance(
-                source_type="workspace_conversation",
-                source_id=conv.id,
-                source_name=title,
-                confidence=0.7,
-            ),
-            relevance_score=relevance,
-            importance_score=0.3,  # Lower than own messages
-            recency_score=0.6,
-        ))
 
     return fragments
 
@@ -854,13 +717,13 @@ async def _fetch_vault_documents(
         is_indexed = row.id in indexed_id_set
         status = "indexed (searchable)" if is_indexed else "unindexed"
         verb = (
-            "Use vault_fetch_chunks (query-scoped) or vault_fetch_file "
-            "(full content) — file_id is in your TOOL_INPUTS block under "
+            "Use vault_evidence with query-scoped or full-file reading; "
+            "the file reference is in your action context under "
             f"filename {row.filename!r}."
             if is_indexed
             else
-            "Call vault_fetch_file to read its full content — file_id "
-            f"is in your TOOL_INPUTS block under filename {row.filename!r}."
+            "Use vault_evidence to read its full content; the file reference "
+            f"is in your action context under filename {row.filename!r}."
         )
         fragments.append(ContextFragment(
             content=(
@@ -1008,147 +871,13 @@ async def _fetch_rag_context(
         return []
 
 
-async def _fetch_memory(
-    user_id: str,
-    tenant_id: str,
-    query: str,
-    db: AsyncSession,
-    agent_id: str | None = None,
-    limit: int = 10,
-) -> list[ContextFragment]:
-    """Fetch relevant memories from prior conversations.
-
-    Phase 5: when ``agent_id`` is supplied, recall applies an agent-scope
-    boost so this agent's past memories rank above cross-agent ones.
-    Other agents' memories are still recalled — cross-pollination of
-    tenant-wide facts stays valuable.
-
-    Verification-Before-Denial Item #7: ``limit`` defaults to 10 for
-    fresh conversations; the pipeline bumps it to 20 on resumed sessions
-    so the agent has fuller recall of prior commitments + decisions.
-    """
-    try:
-        from cyrenza.memory.recall import format_memories_for_context, recall_memories
-
-        memories = await recall_memories(
-            tenant_id=tenant_id,
-            user_id=user_id,
-            query=query,
-            db=db,
-            limit=max(1, int(limit)),
-            agent_scope=agent_id,
-        )
-
-        return format_memories_for_context(memories, query=query)
-    # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
-    except Exception as e:
-        logger.debug("memory_fetch_unavailable", error=str(e))
-        return []
-
-
-async def _fetch_agent_lessons(
-    tenant_id: str,
-    db: AsyncSession,
-    agent_id: str | None = None,
-    limit: int = 6,
-) -> list[ContextFragment]:
-    """Fetch approved firm lessons.
-
-    Lessons are the firm's "how we like our work done" memory rows.
-    They belong to the ``agent_learned`` memory layer (M3.1) and render
-    under their own ``## FIRM LESSONS`` section so the agent reads the
-    firm's standing preferences before producing work.
-
-    Scoping mirrors the firm-RAG recall (M3.2): the running agent's
-    vertical takes precedence. A lesson is in-scope when it is either
-    unscoped (``entity_type IS NULL`` — applies firm-wide) or scoped to
-    the running agent's industry (``entity_type='industry'`` AND
-    ``entity_id`` == the agent's industry). Cross-industry lessons are
-    deliberately excluded — a litigation house-style shouldn't bleed into
-    a credit memo.
-    """
-    try:
-        agent_industry = None
-        if agent_id:
-            try:
-                from cyrenza.agents.registry import get_registry
-                loaded = get_registry().get(agent_id)
-                if loaded is not None:
-                    agent_industry = loaded.industry
-            # rationale: industry scoping is best-effort; fall back to firm-wide lessons only
-            except Exception:
-                agent_industry = None
-
-        # In-scope = firm-wide (unscoped) OR matches the agent's industry.
-        from datetime import UTC, datetime
-        now = datetime.now(UTC)
-
-        scope_clause: ColumnElement[bool] = MemoryRow.entity_type.is_(None)
-        if agent_industry:
-            scope_clause = or_(
-                MemoryRow.entity_type.is_(None),
-                and_(
-                    MemoryRow.entity_type == "industry",
-                    MemoryRow.entity_id == agent_industry,
-                ),
-            )
-
-        stmt = (
-            select(MemoryRow)
-            .where(
-                MemoryRow.tenant_id == tenant_id,
-                MemoryRow.memory_type == "lesson",
-                scope_clause,
-                or_(
-                    MemoryRow.expires_at.is_(None),
-                    MemoryRow.expires_at > now,
-                ),
-            )
-            .order_by(MemoryRow.importance.desc(), MemoryRow.created_at.desc())
-            .limit(max(1, int(limit)))
-        )
-        result = await db.execute(stmt)
-        rows = result.scalars().all()
-
-        fragments: list[ContextFragment] = []
-        for row in rows:
-            fragments.append(ContextFragment(
-                content=row.content,
-                fragment_type=FragmentType.LESSON,
-                provenance=Provenance(
-                    source_type="lesson",
-                    source_id=row.id,
-                    source_name=(
-                        f"firm lesson ({row.entity_id})"
-                        if row.entity_type == "industry" and row.entity_id
-                        else "firm lesson"
-                    ),
-                    confidence=row.importance,
-                ),
-                relevance_score=0.7,
-                importance_score=row.importance,
-                recency_score=0.5,
-            ))
-        return fragments
-    # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
-    except Exception as e:
-        logger.debug("agent_lessons_unavailable", error=str(e))
-        return []
-
-
 async def _fetch_artifacts(
     conversation_id: str | None,
     tenant_id: str,
     db: AsyncSession,
     limit: int = 10,
 ) -> list[ContextFragment]:
-    """Fetch previously generated artifacts in this conversation.
-
-    Verification-Before-Denial Item #7: ``limit`` defaults to 10 for
-    fresh conversations; the pipeline bumps it to 25 on resumed
-    sessions so the agent sees the full set of artifacts the firm has
-    already produced in this thread before responding.
-    """
+    """Fetch previously generated artifacts in this conversation."""
     if not conversation_id:
         return []
 

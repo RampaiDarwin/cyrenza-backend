@@ -48,10 +48,12 @@ async def test_costar_marker_persists_with_provider_detail(db_session):
         message_id="message-costar-provenance",
         agent_industry="commercial_real_estate",
         tool_results_this_turn={
-            "costar_query": [{
-                "property_id": "atlantic-quarter",
-                "property_name": "Atlantic Quarter",
-                "as_of": "2026-08-13",
+            "market_data": [{
+                "provider": "costar",
+                "resource_id": "atlantic-quarter",
+                "display_name": "Atlantic Quarter",
+                "qualifier": "2026-08-13",
+                "citation": MARKER,
             }],
         },
         db=db_session,
@@ -88,3 +90,4 @@ async def test_costar_marker_persists_with_provider_detail(db_session):
     assert row.provenance_detail["provider"] == "costar"
     assert row.provenance_detail["resource_id"] == "atlantic-quarter"
     assert row.provenance_detail["qualifier"] == "2026-08-13"
+    assert row.provenance_detail["display_name"] == "Atlantic Quarter"

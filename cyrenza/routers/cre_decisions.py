@@ -1,4 +1,5 @@
 """CRE investment-committee package, approval, and decision APIs."""
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -17,11 +18,17 @@ from cyrenza.cre.decision_packages import (
     record_checkpoint_decision,
     update_package_approval_status,
 )
+from cyrenza.cre.firm_policy import evaluate_active_policies
+from cyrenza.cre.production import (
+    accept_final_decision_deliverable,
+    produce_decision_deliverable,
+)
 from cyrenza.models import (
     ArtifactRow,
     DealApprovalCheckpointRow,
     DealDecisionPackageRow,
     DealInvestmentDecisionRow,
+    DealPolicyEvaluationRow,
     DealRow,
     DealUnderwritingRunRow,
     UserRow,
@@ -92,6 +99,9 @@ class DecisionPackageResponse(BaseModel):
     conditions: list[str]
     memo_artifact_id: str | None = None
     underwriting_memo_artifact_id: str | None = None
+    production_deliverable_id: str | None = None
+    production_version_id: str | None = None
+    policy_evaluation_ids: list[str] = Field(default_factory=list)
     error: str | None = None
     submitted_by_user_id: str | None = None
     submitted_at: datetime | None = None
@@ -142,6 +152,14 @@ class DecisionCapabilitiesResponse(BaseModel):
     can_record_outcome: bool
 
 
+class DecisionPolicyEvaluationResponse(BaseModel):
+    policy_evaluation_id: str
+    policy_version_id: str
+    status: str
+    results: list[dict[str, Any]]
+    evaluated_at: datetime
+
+
 class DecisionPackageDetailResponse(BaseModel):
     package: DecisionPackageResponse
     checkpoints: list[ApprovalCheckpointResponse]
@@ -149,6 +167,7 @@ class DecisionPackageDetailResponse(BaseModel):
     artifact: DecisionArtifactResponse | None = None
     underwriting_memo_artifact: DecisionArtifactResponse | None = None
     capabilities: DecisionCapabilitiesResponse
+    policy_evaluations: list[DecisionPolicyEvaluationResponse] = Field(default_factory=list)
 
 
 class DecisionPackageListResponse(BaseModel):
@@ -166,6 +185,7 @@ class FinalDecisionResponse(BaseModel):
     package: DecisionPackageResponse
     decision: InvestmentDecisionResponse
     capabilities: DecisionCapabilitiesResponse
+    policy_evaluations: list[DecisionPolicyEvaluationResponse] = Field(default_factory=list)
 
 
 @router.post(
@@ -199,16 +219,37 @@ async def submit_decision_package(
     except DecisionPackageConflictError as exc:
         raise HTTPException(409, str(exc)) from exc
     member = await require_workspace_member(
-        deal.workspace_id, auth, session, min_role="editor",
+        deal.workspace_id,
+        auth,
+        session,
+        min_role="editor",
     )
+    policy_evaluations = await evaluate_active_policies(
+        session,
+        deal=deal,
+        user_id=auth.user_id,
+        underwriting_run=run,
+        decision_package=result.package,
+        evaluation_phase="decision",
+    )
+    await produce_decision_deliverable(
+        session,
+        deal=deal,
+        package=result.package,
+        underwriting_run=run,
+        decision_artifact=result.artifact,
+        underwriting_memo_artifact=result.underwriting_memo_artifact,
+        user_id=auth.user_id,
+        policy_evaluations=policy_evaluations,
+    )
+    await session.commit()
+    await session.refresh(result.package)
     return {
         "package": _serialize_package(result.package),
         "checkpoints": [_serialize_checkpoint(row) for row in result.checkpoints],
         "decision": None,
         "artifact": _serialize_artifact(result.artifact),
-        "underwriting_memo_artifact": _serialize_artifact(
-            result.underwriting_memo_artifact
-        ),
+        "underwriting_memo_artifact": _serialize_artifact(result.underwriting_memo_artifact),
         "capabilities": _decision_capabilities(
             member=member,
             user_id=auth.user_id,
@@ -216,6 +257,7 @@ async def submit_decision_package(
             checkpoints=result.checkpoints,
             decision=None,
         ),
+        "policy_evaluations": [_serialize_policy_evaluation(row) for row in policy_evaluations],
     }
 
 
@@ -230,15 +272,19 @@ async def list_decision_packages(
     session=Depends(get_session),
 ) -> dict[str, Any]:
     deal = await _load_deal(deal_id, auth, session)
-    rows = list((await session.scalars(
-        select(DealDecisionPackageRow)
-        .where(
-            DealDecisionPackageRow.tenant_id == auth.tenant_id,
-            DealDecisionPackageRow.deal_id == deal.id,
-        )
-        .order_by(DealDecisionPackageRow.created_at.desc())
-        .limit(limit)
-    )).all())
+    rows = list(
+        (
+            await session.scalars(
+                select(DealDecisionPackageRow)
+                .where(
+                    DealDecisionPackageRow.tenant_id == auth.tenant_id,
+                    DealDecisionPackageRow.deal_id == deal.id,
+                )
+                .order_by(DealDecisionPackageRow.created_at.desc())
+                .limit(limit)
+            )
+        ).all()
+    )
     return {"count": len(rows), "packages": [_serialize_package(row) for row in rows]}
 
 
@@ -254,7 +300,10 @@ async def get_decision_package(
 ) -> dict[str, Any]:
     deal = await _load_deal(deal_id, auth, session)
     member = await require_workspace_member(
-        deal.workspace_id, auth, session, min_role="viewer",
+        deal.workspace_id,
+        auth,
+        session,
+        min_role="viewer",
     )
     package = await _load_package(package_id, deal, auth, session)
     checkpoints = await _checkpoints(session, package.id)
@@ -263,22 +312,20 @@ async def get_decision_package(
             DealInvestmentDecisionRow.decision_package_id == package.id,
         )
     )
-    artifact = (
-        await session.get(ArtifactRow, package.memo_artifact_id)
-        if package.memo_artifact_id else None
-    )
+    artifact = await session.get(ArtifactRow, package.memo_artifact_id) if package.memo_artifact_id else None
     underwriting_memo_artifact = (
         await session.get(ArtifactRow, package.underwriting_memo_artifact_id)
-        if package.underwriting_memo_artifact_id else None
+        if package.underwriting_memo_artifact_id
+        else None
     )
+    policy_evaluations = await _package_policy_evaluations(session, package.id)
     return {
         "package": _serialize_package(package),
         "checkpoints": [_serialize_checkpoint(row) for row in checkpoints],
         "decision": _serialize_decision(decision) if decision else None,
         "artifact": _serialize_artifact(artifact) if artifact else None,
         "underwriting_memo_artifact": (
-            _serialize_artifact(underwriting_memo_artifact)
-            if underwriting_memo_artifact else None
+            _serialize_artifact(underwriting_memo_artifact) if underwriting_memo_artifact else None
         ),
         "capabilities": _decision_capabilities(
             member=member,
@@ -287,6 +334,7 @@ async def get_decision_package(
             checkpoints=checkpoints,
             decision=decision,
         ),
+        "policy_evaluations": [_serialize_policy_evaluation(row) for row in policy_evaluations],
     }
 
 
@@ -305,11 +353,7 @@ async def decide_checkpoint(
     deal = await _load_deal(deal_id, auth, session, min_role="editor")
     package = await _load_package(package_id, deal, auth, session)
     checkpoint = await session.get(DealApprovalCheckpointRow, checkpoint_id)
-    if (
-        checkpoint is None
-        or checkpoint.tenant_id != auth.tenant_id
-        or checkpoint.decision_package_id != package.id
-    ):
+    if checkpoint is None or checkpoint.tenant_id != auth.tenant_id or checkpoint.decision_package_id != package.id:
         raise HTTPException(404, "Approval checkpoint not found")
     try:
         record_checkpoint_decision(
@@ -330,7 +374,10 @@ async def decide_checkpoint(
     await session.refresh(package)
     await session.refresh(checkpoint)
     member = await require_workspace_member(
-        deal.workspace_id, auth, session, min_role="editor",
+        deal.workspace_id,
+        auth,
+        session,
+        min_role="editor",
     )
     return {
         "package": _serialize_package(package),
@@ -358,6 +405,25 @@ async def finalize_decision_package(
 ) -> dict[str, Any]:
     deal = await _load_deal(deal_id, auth, session, min_role="admin")
     package = await _load_package(package_id, deal, auth, session)
+    run = await session.get(DealUnderwritingRunRow, package.underwriting_run_id)
+    policy_evaluations = await evaluate_active_policies(
+        session,
+        deal=deal,
+        user_id=auth.user_id,
+        underwriting_run=run,
+        decision_package=package,
+        evaluation_phase="decision",
+    )
+    await session.commit()
+    blockers = [row for row in policy_evaluations if row.status != "passed"]
+    if blockers:
+        raise HTTPException(
+            409,
+            {
+                "code": "firm_policy_not_satisfied",
+                "policy_evaluations": [_serialize_policy_evaluation(row) for row in blockers],
+            },
+        )
     try:
         decision = await finalize_investment_decision(
             session,
@@ -370,10 +436,22 @@ async def finalize_decision_package(
         )
     except DecisionPackageConflictError as exc:
         raise HTTPException(409, str(exc)) from exc
+    await accept_final_decision_deliverable(
+        session,
+        package=package,
+        user_id=auth.user_id,
+        role="Investment Authority",
+        rationale=body.rationale,
+        policy_evaluations=policy_evaluations,
+    )
+    await session.commit()
     await session.refresh(package)
     checkpoints = await _checkpoints(session, package.id)
     member = await require_workspace_member(
-        deal.workspace_id, auth, session, min_role="admin",
+        deal.workspace_id,
+        auth,
+        session,
+        min_role="admin",
     )
     return {
         "package": _serialize_package(package),
@@ -385,6 +463,7 @@ async def finalize_decision_package(
             checkpoints=checkpoints,
             decision=decision,
         ),
+        "policy_evaluations": [_serialize_policy_evaluation(row) for row in policy_evaluations],
     }
 
 
@@ -398,44 +477,55 @@ async def _load_deal(deal_id, auth, session, *, min_role="viewer"):
 
 async def _load_package(package_id, deal, auth, session):
     package = await session.get(DealDecisionPackageRow, package_id)
-    if (
-        package is None
-        or package.tenant_id != auth.tenant_id
-        or package.deal_id != deal.id
-    ):
+    if package is None or package.tenant_id != auth.tenant_id or package.deal_id != deal.id:
         raise HTTPException(404, "Decision package not found")
     return package
 
 
 async def _checkpoints(session, package_id):
-    return list((await session.scalars(
-        select(DealApprovalCheckpointRow)
-        .where(DealApprovalCheckpointRow.decision_package_id == package_id)
-        .order_by(DealApprovalCheckpointRow.sequence)
-    )).all())
+    return list(
+        (
+            await session.scalars(
+                select(DealApprovalCheckpointRow)
+                .where(DealApprovalCheckpointRow.decision_package_id == package_id)
+                .order_by(DealApprovalCheckpointRow.sequence)
+            )
+        ).all()
+    )
+
+
+async def _package_policy_evaluations(session, package_id):
+    return list(
+        (
+            await session.scalars(
+                select(DealPolicyEvaluationRow)
+                .where(DealPolicyEvaluationRow.decision_package_id == package_id)
+                .order_by(DealPolicyEvaluationRow.evaluated_at)
+            )
+        ).all()
+    )
 
 
 def _decision_capabilities(
-    *, member, user_id, package, checkpoints, decision,
+    *,
+    member,
+    user_id,
+    package,
+    checkpoints,
+    decision,
 ) -> dict[str, bool]:
     role = str(getattr(member, "role", None) or "viewer").lower()
     rank = {"viewer": 1, "editor": 2, "admin": 3, "owner": 4}.get(
-        role, 1,
+        role,
+        1,
     )
-    pending_for_user = any(
-        row.status == "pending" and row.assigned_user_id == user_id
-        for row in checkpoints
-    )
+    pending_for_user = any(row.status == "pending" and row.assigned_user_id == user_id for row in checkpoints)
     final_exists = decision is not None
     return {
         "can_edit_package": rank >= 2 and package.status == "draft",
         "can_submit": rank >= 2 and package.status == "draft",
         "can_decide_checkpoint": rank >= 2 and pending_for_user,
-        "can_finalize": (
-            rank >= 3
-            and package.status == "ready_for_decision"
-            and not final_exists
-        ),
+        "can_finalize": (rank >= 3 and package.status == "ready_for_decision" and not final_exists),
         "can_record_outcome": rank >= 2 and final_exists,
     }
 
@@ -453,6 +543,9 @@ def _serialize_package(row):
         "conditions": row.conditions or [],
         "memo_artifact_id": row.memo_artifact_id,
         "underwriting_memo_artifact_id": row.underwriting_memo_artifact_id,
+        "production_deliverable_id": row.production_deliverable_id,
+        "production_version_id": row.production_version_id,
+        "policy_evaluation_ids": row.policy_evaluation_ids or [],
         "error": row.error,
         "submitted_by_user_id": row.submitted_by_user_id,
         "submitted_at": row.submitted_at,
@@ -499,4 +592,14 @@ def _serialize_artifact(row):
         "size_bytes": row.size_bytes,
         "download_url": row.download_url,
         "metadata": row.metadata_ or {},
+    }
+
+
+def _serialize_policy_evaluation(row):
+    return {
+        "policy_evaluation_id": row.id,
+        "policy_version_id": row.policy_version_id,
+        "status": row.status,
+        "results": row.results or [],
+        "evaluated_at": row.evaluated_at,
     }

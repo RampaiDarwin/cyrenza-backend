@@ -731,27 +731,19 @@ class TestShouldRunSynthesis:
 
 class TestGlobalPromptInjection:
     def test_system_prompt_steers_agent_to_findings_model(self):
-        """All 160 specialist agents pick up this guidance via build_system_prompt.
-
-        The ARTIFACT CREATION block now renders only for agents whose
-        tools include ``create_artifact`` — i.e. the 160 specialists.
-        Reviewers (35 _system agents) don't have the tool and don't
-        need the block.
-        """
+        """Professional files enter the governed production spine."""
         from cyrenza.pipeline.prompt import build_system_prompt
 
         spec = {
             "agent_id": "test",
             "name": "Test",
             "system_prompt": "You are a test agent.",
-            "tools": ["create_artifact", "vault_search"],
+            "tools": ["professional_production", "vault_evidence"],
             "produces": ["credit_analysis"],
         }
         out = build_system_prompt(spec)
         lowered = out.lower()
-        assert "two-part" in lowered or "two distinct" in lowered
-        assert "findings" in lowered
-        assert "narrative" in lowered
-        assert "synthesi" in lowered
-        # And it should explicitly tell agents NOT to dump the whole doc in chat
-        assert "3-10x" in out or "3x" in out
+        assert "professional production" in lowered
+        assert "acceptance requirements" in lowered
+        assert "evaluation findings" in lowered
+        assert "placeholder" in lowered

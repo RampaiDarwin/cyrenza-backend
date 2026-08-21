@@ -1,13 +1,13 @@
 """Server-side name-resolution for tool progress chips.
 
-Phase H.8 server-rendered chips show ``display_label`` to the user as
+Server-rendered chips show ``display_label`` to the user as
 each tool runs. The base label is computed by
 :func:`cyrenza.pipeline.tool_display.make_tool_display_label` from the
-raw tool args. For vault-side tools, those args carry UUIDs
+domain action arguments. For Vault evidence actions, those args carry UUIDs
 (``file_id``, ``folder_id``) which render as unreadable strings in
 the chip:
 
-  Reading 1272496f-e768-46fe-a5ca-ba396d3a16f7 for "LTM EBITDA…"
+  Reading 1272496f-e768-46fe-a5ca-ba396d3a16f7
   Reading folder c9feacf7-8e80-4638-8fcd-df2a9bce7c3f
 
 This module wraps the base label with a DB-backed resolve step that
@@ -27,9 +27,7 @@ Safety rules:
     workspace MUST NOT resolve — falls back to the UUID label.
   * Fail-open. Any lookup error returns the original label; the chip
     never crashes the stream.
-  * Bounded cost. The caller supplies a per-round cache so the same
-    file_id queried by ``vault_fetch_chunks`` and ``vault_fetch_file``
-    is one DB hit, not two.
+  * Bounded cost. The caller supplies a per-round cache.
 """
 
 from __future__ import annotations
@@ -44,16 +42,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 logger = structlog.get_logger(__name__)
 
 
-# Vault tools whose chip labels benefit from name resolution.
-_VAULT_FILE_TOOLS: frozenset[str] = frozenset({
-    "vault_fetch_file",
-    "vault_fetch_chunks",
-    "document_extract",
-})
-_VAULT_FOLDER_TOOLS: frozenset[str] = frozenset({
-    "vault_fetch_folder",
-    "vault_analyze_folder",
-})
+# The Assistant sees one Vault domain action. Its arguments identify whether
+# the current action targets a file or folder.
+_VAULT_FILE_TOOLS: frozenset[str] = frozenset({"vault_evidence"})
+_VAULT_FOLDER_TOOLS: frozenset[str] = frozenset({"vault_evidence"})
 
 
 # UUID pattern — matches the canonical 8-4-4-4-12 hex form. Conservative:
@@ -157,9 +149,8 @@ async def enrich_display_label(
          " — “Folder Name”" before the trailing ellipsis so the chip
          is always specific.
 
-    Together these handle both well-authored and generic templates
-    uniformly. ~54% of agent ``vault_fetch_folder`` templates lack a
-    placeholder; this path fixes them all without YAML rewrites.
+    Together these handle labels that include an identifier and concise domain
+    labels that do not.
 
     ``cache`` is a per-round dict the caller maintains. Subsequent
     calls with the same UUID hit the cache, not the DB.

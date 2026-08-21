@@ -206,8 +206,7 @@ def enrich_citation_dict(
     looked up from this turn's projected tool results.
 
     For PROV citations: adds ``filename`` / ``section_path`` /
-    ``preview`` resolved from the vault projector entries
-    (``vault_search`` / ``vault_fetch_chunks`` / ``vault_fetch_file``).
+    ``preview`` resolved from the Vault evidence projection.
     For WEB citations: adds ``title`` / ``snippet`` / ``published_at``
     resolved from the web projector entries.
 

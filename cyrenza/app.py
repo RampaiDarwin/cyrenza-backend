@@ -28,7 +28,10 @@ from cyrenza.routers import (
     cre_deals,
     cre_decisions,
     cre_intake,
+    cre_policy,
     cre_precedents,
+    cre_production,
+    cre_property_performance,
     cre_tables,
     cre_tabular,
     cre_underwriting,
@@ -40,9 +43,6 @@ from cyrenza.routers import (
     users,
     vault,
     workspaces,
-)
-from cyrenza.routers import (
-    batches as batches_router,  # Tier A2 — batch-run status
 )
 from cyrenza.routers import (
     citations as citations_router,  # 2026-05-20 — opaque citation-handle resolver
@@ -521,7 +521,10 @@ def create_app() -> FastAPI:
     app.include_router(cre_decisions.router, prefix="/v1")
     app.include_router(cre_deals.router, prefix="/v1")
     app.include_router(cre_intake.router, prefix="/v1")
+    app.include_router(cre_policy.router, prefix="/v1")
     app.include_router(cre_precedents.router, prefix="/v1")
+    app.include_router(cre_production.router, prefix="/v1")
+    app.include_router(cre_property_performance.router, prefix="/v1")
     app.include_router(cre_tabular.router, prefix="/v1")
     app.include_router(cre_tables.router, prefix="/v1")
     app.include_router(cre_underwriting.router, prefix="/v1")
@@ -540,7 +543,6 @@ def create_app() -> FastAPI:
     app.include_router(connectors.router, prefix="/v1")
     # Tranche 8 — Firm Knowledge Moat admin surface.
     app.include_router(firm_knowledge.router, prefix="/v1")
-    app.include_router(batches_router.router, prefix="/v1")
 
     # Prometheus metrics endpoint
     if settings.metrics_enabled:

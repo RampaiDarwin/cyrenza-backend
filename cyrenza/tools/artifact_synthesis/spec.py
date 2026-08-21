@@ -52,7 +52,6 @@ class ArtifactType:
     UNDERWRITING_MEMO = "underwriting_memo"
     RFP_RESPONSE = "rfp_response"
     ESTOPPEL_CERTIFICATE_REVIEW = "estoppel_certificate_review"
-    CORPUS_ANALYSIS = "corpus_analysis"
     VALUATION = "valuation"
     CRE_VALUATION = "cre_valuation"
 

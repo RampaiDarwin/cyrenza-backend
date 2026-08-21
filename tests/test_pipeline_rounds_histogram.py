@@ -73,7 +73,7 @@ async def test_natural_exit_observes_rounds_used(
                 "First ratio coming up.",
                 tool_calls=[{
                     "id": "tool_1",
-                    "name": "calculator",
+                    "name": "deal_analysis",
                     "input": {
                         "operation": "ratio",
                         "values": {
@@ -89,7 +89,7 @@ async def test_natural_exit_observes_rounds_used(
                 "Second ratio coming up.",
                 tool_calls=[{
                     "id": "tool_2",
-                    "name": "calculator",
+                    "name": "deal_analysis",
                     "input": {
                         "operation": "ratio",
                         "values": {

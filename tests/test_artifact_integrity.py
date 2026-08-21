@@ -95,16 +95,11 @@ def test_stream_defensive_gate_missing_required_fields(monkeypatch):
 
 
 def test_prompt_narration_contract_is_no_prose():
-    """Phase H.8 narration contract — the model MUST NOT narrate tool
-    calls in prose. Server-rendered chips replace inline narration so
-    the visible response stays focused on the deliverable, not on
-    "I'm searching the vault…" status text."""
+    """The model returns work while the platform streams action progress."""
     from pathlib import Path
     prompt_src = Path("cyrenza/pipeline/prompt.py").read_text()
     # Hard prohibition against prose narration.
-    assert "DO NOT narrate your tool calls in prose" in prompt_src
-    # Server-rendered chip contract documented in the source.
-    assert "SERVER-RENDERED" in prompt_src
+    assert "Do not narrate tool calls in prose" in prompt_src
     # Old binding-narration heading must be gone.
     assert "TOOL NARRATION (BINDING)" not in prompt_src
     # Old "use as a guide" advisory phrasing must still be gone (was
@@ -150,18 +145,13 @@ def test_create_artifact_fail_loud_on_synthesis_error():
     assert "verify_artifact_produced" in src
 
 
-def test_narration_templates_server_rendered_heading():
-    """Phase H.8 — narration moved out of visible content. The block
-    is now informational ("server-rendered chip") not binding ("emit
-    a sentence"). The model must NOT narrate in prose; the system
-    surfaces the chip text via tool_executing_event.display_label."""
+def test_prompt_has_one_domain_action_contract():
+    """The prompt carries one compact action contract, not copy templates."""
     from pathlib import Path
     src = Path("cyrenza/pipeline/prompt.py").read_text()
-    # New heading.
-    assert "TOOL PROGRESS CHIPS (SERVER-RENDERED, INFORMATIONAL)" in src
-    # New contract — model must NOT narrate.
-    assert "DO NOT narrate your tool calls in prose" in src
-    # Old binding heading must be gone.
+    assert "## DOMAIN ACTIONS" in src
+    assert "Do not narrate tool calls in prose" in src
+    assert "narration_templates" not in src
     assert "TOOL NARRATION (BINDING)" not in src
 
 

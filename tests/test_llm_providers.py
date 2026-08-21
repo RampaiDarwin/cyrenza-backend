@@ -350,8 +350,8 @@ class TestGeminiRestToolCalls:
         provider = GoogleProvider()
         model = get_model("gemini-2.5-pro")
         tools = [{
-            "name": "calculator",
-            "description": "Do math.",
+            "name": "deal_analysis",
+            "description": "Run deterministic CRE Deal analysis.",
             "input_schema": {
                 "type": "object",
                 "properties": {"expr": {"type": "string"}},
@@ -372,8 +372,8 @@ class TestGeminiRestToolCalls:
             {
                 "functionDeclarations": [
                     {
-                        "name": "calculator",
-                        "description": "Do math.",
+                        "name": "deal_analysis",
+                        "description": "Run deterministic CRE Deal analysis.",
                         "parameters": {
                             "type": "object",
                             "properties": {"expr": {"type": "string"}},

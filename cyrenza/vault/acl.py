@@ -48,11 +48,17 @@ class _AclCaller:
 
 def _caller_from(auth: Any) -> _AclCaller:
     """Coerce any object carrying the right attributes to ``_AclCaller``."""
+    role = (
+        getattr(auth, "role", None)
+        or getattr(auth, "workspace_role", None)
+        or getattr(auth, "tenant_role", None)
+        or "member"
+    )
     return _AclCaller(
         user_id=getattr(auth, "user_id", "") or "",
         tenant_id=getattr(auth, "tenant_id", "") or "",
         workspace_id=getattr(auth, "workspace_id", None),
-        role=getattr(auth, "role", "member") or "member",
+        role=str(role),
     )
 
 

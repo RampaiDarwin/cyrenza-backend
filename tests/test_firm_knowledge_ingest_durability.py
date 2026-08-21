@@ -450,9 +450,7 @@ class TestDurabilitySurvivesProviderFailure:
 
 
 class TestEnqueueIdempotency:
-    """Tier A1 #10 — enqueue is idempotent on artifact_id. Covers the
-    race where batch_process + the T10 auto-reindex both try to
-    enqueue the same artifact."""
+    """Enqueue remains idempotent when production retries an artifact."""
 
     @pytest.mark.asyncio
     async def test_duplicate_enqueue_returns_existing_id_without_second_row(self):
@@ -478,8 +476,8 @@ class TestEnqueueIdempotency:
 
         input_ = ArtifactIngestInput(
             artifact_id="a-1", tenant_id="t-1", user_id="u-1",
-            workspace_id="ws-1", agent_id="batch_process", title="t",
-            content="x", artifact_type="batch_analysis",
+            workspace_id="ws-1", agent_id="professional_production", title="t",
+            content="x", artifact_type="underwriting_memo",
             audience="internal", format="xlsx",
         )
         returned = await enqueue_firm_knowledge_ingest(input_, _DedupSession())
@@ -508,8 +506,8 @@ class TestEnqueueIdempotency:
 
         input_ = ArtifactIngestInput(
             artifact_id="a-1", tenant_id="t-1", user_id="u-1",
-            workspace_id="ws-1", agent_id="batch_process", title="t",
-            content="x", artifact_type="batch_analysis",
+            workspace_id="ws-1", agent_id="professional_production", title="t",
+            content="x", artifact_type="underwriting_memo",
             audience="internal", format="xlsx",
         )
         returned = await enqueue_firm_knowledge_ingest(input_, _EmptySession())

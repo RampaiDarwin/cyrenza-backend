@@ -26,7 +26,7 @@ logger = structlog.get_logger(__name__)
 
 
 class RuntimeConnectorTool(BaseTool):
-    """Base class for the three pilot runtime-connector tools.
+    """Internal base for the entitled CRE market-data connector.
 
     Subclasses set:
       * :attr:`connector` — a :class:`BaseRuntimeConnector` instance.

@@ -7,7 +7,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from cyrenza.agents.spec import AgentSpec, FewShotExample
+from cyrenza.agents.spec import AgentSpec
 
 
 def _minimal_spec(**overrides) -> dict:
@@ -15,10 +15,10 @@ def _minimal_spec(**overrides) -> dict:
     base = {
         "agent_id": "cy-test-agent-v1",
         "name": "Test Agent",
-        "industry": "finance",
+        "industry": "commercial_real_estate",
         "status": "active",
         "system_prompt": "You are a test agent.",
-        "tools": ["web_search", "calculator"],
+        "tools": ["market_data", "deal_analysis"],
     }
     base.update(overrides)
     return base
@@ -52,24 +52,24 @@ class TestAgentIdValidation:
 
 class TestToolNormalization:
     def test_string_tools(self):
-        spec = AgentSpec(**_minimal_spec(tools=["web_search", "calculator"]))
-        assert spec.tool_ids == ["web_search", "calculator"]
+        spec = AgentSpec(**_minimal_spec(tools=["market_data", "deal_analysis"]))
+        assert spec.tool_ids == ["market_data", "deal_analysis"]
 
     def test_dict_tools(self):
         spec = AgentSpec(**_minimal_spec(
-            tools=[{"tool_id": "vault_fetch"}, {"tool_id": "vault_search"}]
+            tools=[{"tool_id": "vault_evidence"}, {"tool_id": "deal_review"}]
         ))
-        assert spec.tool_ids == ["vault_fetch", "vault_search"]
+        assert spec.tool_ids == ["vault_evidence", "deal_review"]
 
     def test_mixed_string_and_dict(self):
         spec = AgentSpec(**_minimal_spec(
-            tools=["web_search", {"tool_id": "calculator"}, "vault_fetch"]
+            tools=["market_data", {"tool_id": "deal_analysis"}, "vault_evidence"]
         ))
-        assert spec.tool_ids == ["web_search", "calculator", "vault_fetch"]
+        assert spec.tool_ids == ["market_data", "deal_analysis", "vault_evidence"]
 
     def test_empty_dict_tool_id_filtered(self):
-        spec = AgentSpec(**_minimal_spec(tools=["web_search", {"tool_id": ""}]))
-        assert spec.tool_ids == ["web_search"]
+        spec = AgentSpec(**_minimal_spec(tools=["market_data", {"tool_id": ""}]))
+        assert spec.tool_ids == ["market_data"]
 
     def test_empty_tools_list(self):
         spec = AgentSpec(**_minimal_spec(tools=[]))
@@ -92,32 +92,6 @@ class TestModelConfigDefaults:
         assert spec.model.capability_tier == "expert"
         assert spec.model.temperature == 0.1
         assert spec.model.thinking is True
-
-
-class TestFewShotExamples:
-    def test_v4_format_user_response(self):
-        ex = FewShotExample(user="Review this NDA", response="I'll analyze...")
-        assert ex.user_message == "Review this NDA"
-        assert ex.assistant_message == "I'll analyze..."
-
-    def test_v3_format_input_output(self):
-        ex = FewShotExample(input="What is 2+2?", output="4")
-        assert ex.user_message == "What is 2+2?"
-        assert ex.assistant_message == "4"
-
-    def test_v4_takes_precedence(self):
-        ex = FewShotExample(user="v4 user", response="v4 resp", input="v3", output="v3")
-        assert ex.user_message == "v4 user"
-        assert ex.assistant_message == "v4 resp"
-
-    def test_few_shot_in_spec(self):
-        spec = AgentSpec(**_minimal_spec(few_shot_examples=[
-            {"user": "Q1", "response": "A1"},
-            {"input": "Q2", "output": "A2"},
-        ]))
-        assert len(spec.few_shot_examples) == 2
-        assert spec.few_shot_examples[0].user_message == "Q1"
-        assert spec.few_shot_examples[1].user_message == "Q2"
 
 
 class TestRequiredFields:
@@ -157,9 +131,17 @@ class TestDefaults:
         spec = AgentSpec(**_minimal_spec())
         assert spec.archetype == "hybrid"
 
-    def test_extra_fields_ignored(self):
-        spec = AgentSpec(**_minimal_spec(behavioral_profile="should be dropped"))
-        assert not hasattr(spec, "behavioral_profile")
+    def test_extra_fields_rejected(self):
+        with pytest.raises(ValidationError, match="behavioral_profile"):
+            AgentSpec(**_minimal_spec(behavioral_profile="must not enter runtime"))
+
+    @pytest.mark.parametrize("field", [
+        "few_shot_examples", "narration_templates", "tool_usage_guidance",
+        "produces", "orchestration_phases", "register",
+    ])
+    def test_removed_runtime_plumbing_is_rejected(self, field: str):
+        with pytest.raises(ValidationError, match=field):
+            AgentSpec(**_minimal_spec(**{field: [] if field.endswith("s") else {}}))
 
 
 class TestNamingConvention:

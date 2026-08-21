@@ -29,7 +29,7 @@ def test_prov_chunk_failure_is_warning_not_blocking():
     assert len(issues) == 1
     assert issues[0]["severity"] == "warning"
     assert issues[0]["code"] == "prov_chunk_not_found"
-    assert "[UNVERIFIED]" in issues[0]["suggested_fix"]
+    assert "evidence limitation" in issues[0]["suggested_fix"]
 
 
 def test_source_mismatch_also_warns():
@@ -44,7 +44,7 @@ def test_firm_fabrication_stays_major_and_blocks():
     )
     assert firm_failed is True
     assert issues[0]["severity"] == "major"
-    assert "firm_knowledge_check" in issues[0]["suggested_fix"]
+    assert "Firm Intelligence" in issues[0]["suggested_fix"]
 
 
 def test_mixed_firm_blocks_while_prov_warns():

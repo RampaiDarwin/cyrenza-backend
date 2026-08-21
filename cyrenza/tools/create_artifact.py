@@ -19,29 +19,25 @@ from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 def _build_web_source_metadata(ctx: Any) -> dict[str, dict[str, Any]]:
     """Collapse the turn-level tool log into a url_hash
     → metadata join map for the renderer. Drawn from
-    ``ctx.tool_results_this_turn`` across both ``web_search`` and
-    ``web_fetch_url``; later entries win on collision so a
-    full-fetch's richer title overrides a search-snippet title for
-    the same URL. Returns an empty dict if the tool log is empty
-    or absent."""
+    ``ctx.tool_results_this_turn['market_data']``. Later entries win on
+    collision, so a read-source result can enrich an earlier search result for
+    the same URL. Returns an empty dict if the turn has no market evidence."""
     meta: dict[str, dict[str, Any]] = {}
     try:
         turn_log = getattr(ctx, "tool_results_this_turn", {}) or {}
-        for tool_name in ("web_search", "web_fetch_url"):
-            for row in turn_log.get(tool_name, []):
-                if not isinstance(row, dict):
-                    continue
-                uh = row.get("url_hash") or ""
-                if not uh:
-                    continue
-                # Merge shallowly — later rows win on collision.
-                existing = meta.get(uh) or {}
-                existing.update({
-                    k: v for k, v in row.items()
-                    if k in ("url", "title", "snippet", "published_at", "domain")
-                    and v
-                })
-                meta[uh] = existing
+        for row in turn_log.get("market_data", []):
+            if not isinstance(row, dict):
+                continue
+            uh = row.get("url_hash") or ""
+            if not uh:
+                continue
+            existing = meta.get(uh) or {}
+            existing.update({
+                k: v for k, v in row.items()
+                if k in ("url", "title", "snippet", "published_at", "domain")
+                and v
+            })
+            meta[uh] = existing
     # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
     except Exception:
         return {}
@@ -64,7 +60,7 @@ def _artifact_type_enum() -> list[str]:
             "report", "memo", "analysis", "brief", "plan", "proposal",
             "cre_investment_memo", "due_diligence", "credit_analysis",
             "credit_memo", "cre_valuation", "lease_abstract", "underwriting_memo",
-            "rfp_response", "estoppel_certificate_review", "corpus_analysis",
+            "rfp_response", "estoppel_certificate_review",
             "valuation",
         ]
 
@@ -72,6 +68,11 @@ logger = structlog.get_logger(__name__)
 
 
 class CreateArtifactTool(BaseTool):
+    def authorization_requirement(self, args: dict[str, Any]):
+        from cyrenza.tools.authorization import ToolAuthorizationRequirement
+
+        return ToolAuthorizationRequirement("editor", "produce_deliverable")
+
     @property
     def name(self) -> str:
         return "create_artifact"
@@ -134,7 +135,7 @@ class CreateArtifactTool(BaseTool):
                         "cyrenza/tools/artifact_synthesis/template_specs/. "
                         "Audience picking heuristic: cre_investment_memo / "
                         "credit_memo / valuation → board; due_diligence / "
-                        "corpus_analysis / asset_business_plan → executive; "
+                        "asset_business_plan → executive; "
                         "cre_valuation / rfp_response / estoppel_certificate_review → "
                         "client; underwriting_memo / lease_abstract / "
                         "rent_roll_analysis → internal_peer; zoning_and_entitlements_memo "
@@ -557,9 +558,7 @@ class CreateArtifactTool(BaseTool):
                 try:
                     _turn_log = getattr(ctx, "tool_results_this_turn", None) or {}
                     _avail: list[dict] = []
-                    for _vt in ("vault_search", "vault_fetch_chunks",
-                                "vault_fetch_file"):
-                        for _hit in (_turn_log.get(_vt) or []):
+                    for _hit in (_turn_log.get("vault_evidence") or []):
                             if not isinstance(_hit, dict):
                                 continue
                             _cid = str(_hit.get("chunk_id") or "")

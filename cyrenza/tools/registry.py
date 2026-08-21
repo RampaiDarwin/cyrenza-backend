@@ -93,18 +93,16 @@ class ToolRegistry:
 
     def is_user_visible(self, tool_name: str) -> bool:
         """Return True if ``tool_name`` should surface as a user-facing
-        chip on the SSE stream. Defaults to True for unknown names so
-        we never accidentally hide a real tool's progress.
+        chip on the SSE stream. Unknown names fail closed: removed or
+        hallucinated plumbing must never appear as a product action.
 
         Used by the streaming layer (``_tool_execution.py`` + ``stream.py``)
-        to suppress chip SSEs for internal-mechanism tools
-        (firm_knowledge_check, remember, calculator, delegate_agent)
-        chip-visibility audit. The tool still executes; only the
-        user-visible chip frame is suppressed.
+        to suppress removed or internal mechanism names. Internal services
+        execute only behind one of the eleven domain actions.
         """
         tool = self._tools.get(tool_name)
         if tool is None:
-            return True
+            return False
         return bool(getattr(tool, "user_visible", True))
 
     def register(self, tool: BaseTool) -> None:
@@ -126,8 +124,6 @@ class ToolRegistry:
         workspace_id: str,
         db: AsyncSession,
         redis: Redis,
-        delegation_depth: int = 0,
-        agent_registry: Any = None,
         conversation_id: str | None = None,
         message_id: str | None = None,
         deal_id: str | None = None,
@@ -139,6 +135,11 @@ class ToolRegistry:
         tool_results_this_turn: dict | None = None,
         progress_queue: Any = None,
         tool_use_id: str | None = None,
+        tenant_role: str = "user",
+        principal_type: str = "human",
+        auth_scopes: list[str] | tuple[str, ...] | None = None,
+        workspace_role: str | None = None,
+        enforce_authorization: bool = True,
     ) -> ToolResult:
         """Execute a tool by ID with context.
 
@@ -161,8 +162,11 @@ class ToolRegistry:
             workspace_id=workspace_id,
             db=db,
             redis=redis,
-            delegation_depth=delegation_depth,
-            agent_registry=agent_registry,
+            tenant_role=tenant_role,
+            principal_type=principal_type,
+            auth_scopes=tuple(auth_scopes or ()),
+            workspace_role=workspace_role,
+            enforce_authorization=enforce_authorization,
             conversation_id=conversation_id,
             message_id=message_id,
             deal_id=deal_id,
@@ -181,7 +185,6 @@ class ToolRegistry:
             "cyrenza.tool_name": tool_id,
             "cyrenza.tenant_id": tenant_id,
             "cyrenza.workspace_id": workspace_id,
-            "cyrenza.delegation_depth": delegation_depth,
         }):
             return await tool.safe_execute(args, ctx)
 
@@ -203,100 +206,32 @@ def init_tool_registry() -> ToolRegistry:
     """Initialize and register all built-in tools."""
     global _registry
 
-    from cyrenza.tools.batch import BatchProcessTool
-    from cyrenza.tools.build_underwriting_model import BuildUnderwritingModelTool
-    from cyrenza.tools.calculator import CalculatorTool
-    from cyrenza.tools.costar_query import CoStarQueryTool
-    from cyrenza.tools.create_artifact import CreateArtifactTool
-    from cyrenza.tools.deal_workspace import DealWorkspaceTool
-    from cyrenza.tools.delegate_agent import DelegateAgentTool
-
-    # Phase D (2026-05-15) — dialogue-control tools. Each emits a
-    # structured ``choice`` SSE event via the dialogue-bridge hook in
-    # ``_tool_execution`` so back-and-forth between agent and user is
-    # mediated by structured affordances instead of prose.
-    from cyrenza.tools.dialogue_tools import (
-        AskUserTool,
-        PauseAtCheckpointTool,
-        PresentOptionsTool,
-        ProposeNextStepTool,
-        RequestVaultUploadTool,
-    )
-    from cyrenza.tools.document_extract import DocumentExtractTool
-
-    # Verification-Before-Denial (2026-04). Dedicated tool for
-    # checking prior firm-generated work. The tool's existence
-    # signals to the model that the check is non-optional before
-    # categorical claims about firm history.
-    from cyrenza.tools.firm_knowledge_check import FirmKnowledgeCheckTool
-
-    # Phase H.4 (2026-05-16) — cross-source unified retrieval.
-    # Ranks across every chunk source the tenant has (vault uploads,
-    # Cyrenza artifacts, connector syncs, MCP cache, entity-graph
-    # mentions) with source-type badges on every hit. Where
-    # firm_knowledge_check is narrow (firm work only, Verification-
-    # Before-Denial) and vault_search is broad (every vault chunk,
-    # unboosted), this is the middle ground.
-    from cyrenza.tools.firm_knowledge_corpus_search import (
-        FirmKnowledgeCorpusSearchTool,
-    )
-    from cyrenza.tools.remember import RememberTool
-    from cyrenza.tools.tabular_review import TabularReviewTool
-
-    # Tier B1: corpus-scale analysis (100–10K docs via map-reduce).
-    from cyrenza.tools.vault_analyze_corpus import VaultAnalyzeCorpusTool
-
-    # Tranche 6 Phase C: folder-wide analysis shortcut.
-    from cyrenza.tools.vault_analyze_folder import VaultAnalyzeFolderTool
-
-    # Tier E3: drill into one cluster inside a corpus run.
-    from cyrenza.tools.vault_corpus_cluster_details import (
-        VaultCorpusClusterDetailsTool,
-    )
-
-    # Entity-graph search across CRE parties, properties, leases, and documents.
-    from cyrenza.tools.vault_entity_search import VaultEntitySearchTool
-    from cyrenza.tools.vault_fetch_chunks import VaultFetchChunksTool
-
-    # Tranche 7: the old 4-mode vault_fetch is split into 3 focused tools.
-    from cyrenza.tools.vault_fetch_file import VaultFetchFileTool
-    from cyrenza.tools.vault_fetch_folder import VaultFetchFolderTool
-    from cyrenza.tools.vault_search import VaultSearchTool
-    from cyrenza.tools.web_fetch import WebFetchTool
-    from cyrenza.tools.web_search import WebSearchTool
+    from cyrenza.tools.deal_analysis import DealAnalysisTool
+    from cyrenza.tools.deal_decision import DealDecisionTool
+    from cyrenza.tools.deal_intake import DealIntakeTool
+    from cyrenza.tools.deal_workspace import DealStateTool
+    from cyrenza.tools.dialogue_tools import RequestUserActionTool
+    from cyrenza.tools.firm_intelligence import FirmIntelligenceTool
+    from cyrenza.tools.market_data import MarketDataTool
+    from cyrenza.tools.professional_production import ProfessionalProductionTool
+    from cyrenza.tools.property_surveillance import PropertySurveillanceTool
+    from cyrenza.tools.tabular_review import DealReviewTool
+    from cyrenza.tools.vault_evidence import VaultEvidenceTool
 
     _registry = ToolRegistry()
 
     tool_classes: tuple[type[BaseTool], ...] = (
-        WebSearchTool,
-        WebFetchTool,
-        CalculatorTool,
-        BuildUnderwritingModelTool,
-        DealWorkspaceTool,
-        TabularReviewTool,
-        VaultFetchFileTool,
-        VaultFetchChunksTool,
-        VaultFetchFolderTool,
-        VaultSearchTool,
-        CreateArtifactTool,
-        DocumentExtractTool,
-        BatchProcessTool,
-        DelegateAgentTool,
-        VaultAnalyzeFolderTool,
-        VaultAnalyzeCorpusTool,
-        RememberTool,
-        VaultEntitySearchTool,
-        VaultCorpusClusterDetailsTool,
-        CoStarQueryTool,
-        FirmKnowledgeCheckTool,
-        FirmKnowledgeCorpusSearchTool,
-        # Phase D dialogue-control tools — all user_visible=False,
-        # the affordance IS the surface (chip would clutter).
-        AskUserTool,
-        PresentOptionsTool,
-        PauseAtCheckpointTool,
-        ProposeNextStepTool,
-        RequestVaultUploadTool,
+        DealIntakeTool,
+        DealStateTool,
+        VaultEvidenceTool,
+        DealReviewTool,
+        DealAnalysisTool,
+        DealDecisionTool,
+        ProfessionalProductionTool,
+        PropertySurveillanceTool,
+        FirmIntelligenceTool,
+        MarketDataTool,
+        RequestUserActionTool,
     )
     for tool_cls in tool_classes:
         _registry.register(tool_cls())
@@ -310,10 +245,3 @@ def get_tool_registry() -> ToolRegistry:
     if _registry is None:
         _registry = init_tool_registry()
     return _registry
-
-
-def get_tool(tool_id: str) -> BaseTool | None:
-    """Convenience accessor used by meta-tools (Tranche 6) that
-    dispatch to another tool by name. Thin wrapper around
-    :meth:`ToolRegistry.get` on the default registry."""
-    return get_tool_registry().get(tool_id)

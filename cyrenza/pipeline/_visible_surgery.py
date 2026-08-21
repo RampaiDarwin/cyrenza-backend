@@ -241,7 +241,7 @@ _TOOL_FAILURE_NARRATION_RE = re.compile(
     r"tool\s+call|artifact)(?:\s+step)?(?:\s*,)?\s+but"
     r"|"
     # "the {tool} call was made without…"
-    r"(?:The\s+)?(?:export\s+call|tool\s+call|create_artifact\s+call|"
+    r"(?:The\s+)?(?:export\s+call|tool\s+call|production\s+call|"
     r"artifact\s+(?:call|request|payload))\s+"
     r"(?:was\s+made\s+without|did\s+not\s+include|lacked|"
     r"failed\s+to\s+pass)"

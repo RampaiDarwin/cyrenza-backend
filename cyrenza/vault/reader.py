@@ -66,7 +66,7 @@ class VaultReadError(Exception):
 
     The ingestion task catches this explicitly and marks the file's
     indexing_status='failed' with the exception message surfaced via
-    `indexing_error`. Other callers (document_extract, vault_fetch) surface
+    `indexing_error`. Other evidence readers surface
     this as a tool error rather than indexing nonsense like
     "[Error reading file]" as legitimate content.
     """
@@ -79,8 +79,8 @@ class VaultReadError(Exception):
 # * ``"hi_fi"`` — higher-fidelity OCR for low-confidence retries.
 #   Bumps Tesseract DPI to 600 and **locally** forces vision-LLM
 #   fallback ON regardless of the tenant default. Called by the
-#   batch extractor's low-confidence retry path (Tier D1) so rows
-#   that got unclean text the first pass get a cleaner second pass.
+#   Vault ingestion retry path when a first pass leaves OCR-required
+#   pages, so incomplete evidence gets one bounded recovery attempt.
 _SUPPORTED_STRATEGIES = frozenset({"hi_fi"})
 
 
@@ -207,7 +207,7 @@ async def read_file_with_quality(
     pages: str | None = None,
     storage_backend: str | None = None,
 ) -> dict[str, Any]:
-    """Read content + tables + quality metadata. Used by document_extract tool."""
+    """Read content, tables and extraction-quality metadata."""
     global _last_extraction_method, _last_ocr_used
     _last_extraction_method = "raw_decode"
     _last_ocr_used = False
@@ -269,8 +269,8 @@ async def _extract_pdf(
 
     ``strategy="hi_fi"`` (Tier F2) bumps Tesseract DPI 300→600 and
     forces vision-LLM fallback on regardless of tenant default —
-    used by the batch extractor's low-confidence retry path to
-    attack the underlying OCR quality, not just escalate the LLM.
+    used by Vault ingestion when the first pass leaves OCR-required
+    pages, attacking the underlying evidence quality directly.
     """
     global _last_extraction_method, _last_ocr_used
 
@@ -744,16 +744,10 @@ async def _extract_image_text(data: bytes) -> str:
 async def _vision_llm_extract(image_bytes: bytes) -> str:
     """Extract text from an image using a vision LLM (Claude Haiku 4.5)."""
     try:
-        from cyrenza.llm.providers import BlockDelta, get_provider
-        from cyrenza.llm.registry import live_equivalent_model, resolve_model
+        from cyrenza.llm.providers import BlockDelta, stream_with_fallback
+        from cyrenza.llm.registry import resolve_model
 
         model = resolve_model("standard")  # Haiku 4.5 — cheap, vision-capable
-        # Redirect the billing-dead model id to the live equivalent so the
-        # direct provider.stream() call never hits a dead provider (the
-        # all-Bedrock config maps the OpenAI standard-tier model to Claude on
-        # Bedrock). stream_with_fallback does this for the main loop.
-        model = live_equivalent_model(model)
-        provider = get_provider(model.provider)
 
         b64 = base64.b64encode(image_bytes).decode()
         messages = [{
@@ -775,10 +769,11 @@ async def _vision_llm_extract(image_bytes: bytes) -> str:
         }]
 
         text = ""
-        async for event in provider.stream(
+        events, _, _ = await stream_with_fallback(
             model=model, system_prompt="You are a precise OCR system.",
             messages=messages, tools=None, temperature=0.0, max_tokens=4096,
-        ):
+        )
+        async for event in events:
             if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
                 text += event.text
 

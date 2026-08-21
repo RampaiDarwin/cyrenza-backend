@@ -15,9 +15,9 @@ The pipeline uses this output to set ``tool_choice`` on LLM calls:
 
 * ``required_tools`` non-empty on the first round → ``tool_choice="any"``
   (model must call SOME tool; kills "agent talked instead of acted").
-* ``artifact_expected=True`` on the last round before end_turn, if no
-  artifact was produced → ``tool_choice={"type": "tool", "name":
-  "create_artifact"}`` (kills "agent forgot the deliverable").
+* ``artifact_expected`` informs routing and quality review; it never forces a
+  placeholder file. Governed files are produced through
+  ``professional_production`` when the user actually requests one.
 * Otherwise → ``tool_choice="auto"`` (today's behaviour).
 
 Fails open on every error path — classifier outage falls back to
@@ -85,8 +85,8 @@ _SYSTEM_PROMPT = (
     "    that don't need tools.\n\n"
     "Return ONLY a fenced JSON object. No preamble, no commentary:\n"
     "```json\n"
-    "{\"intent\": \"deliverable\", \"required_tools\": [\"vault_search\", "
-    "\"create_artifact\"], \"artifact_expected\": true, "
+    "{\"intent\": \"deliverable\", \"required_tools\": [\"vault_evidence\", "
+    "\"professional_production\"], \"artifact_expected\": true, "
     "\"confidence\": 0.9}\n"
     "```"
 )
@@ -229,7 +229,7 @@ async def _call_classifier(
     # outage must NOT silently disable tool-gating: the classifier drives
     # ``required_tools`` (→ ``tool_choice="any"``) and ``artifact_expected``,
     # so degrading it to the empty default switches off the
-    # Verification-Before-Denial reflex and the create_artifact safety-net.
+    # A classifier failure must not block the user's turn.
     # ``stream_with_fallback`` raises only when EVERY provider fails — and
     # the caller's except-block then fail-opens to the heuristic default.
     stream, _active_model, _active_provider = await stream_with_fallback(

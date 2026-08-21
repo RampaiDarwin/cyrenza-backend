@@ -45,6 +45,75 @@ async def import_already_completed(
     )
 
 
+async def start_connected_intake_import(
+    session: Any,
+    *,
+    intake: DealIntakeRow,
+    connector: ConnectorConfigRow,
+    resource_ids: list[str],
+    idempotency_key: str,
+    user_id: str,
+) -> bool:
+    """Validate, durably start and supervise one selected-source import.
+
+    Returns ``False`` when the same idempotency key already completed and
+    ``True`` when a new supervised import was queued.
+    """
+    selected = list(dict.fromkeys(str(item) for item in resource_ids if item))
+    if not 1 <= len(selected) <= 100:
+        raise ValueError("Select between 1 and 100 connected-source items")
+    if len(idempotency_key.strip()) < 8:
+        raise ValueError("idempotency_key must contain at least 8 characters")
+    if await import_already_completed(
+        session,
+        intake_id=intake.id,
+        idempotency_key=idempotency_key,
+    ):
+        return False
+    if intake.status == "processing":
+        raise ValueError("This Deal intake is already processing evidence")
+    if (
+        connector.tenant_id != intake.tenant_id
+        or connector.workspace_id != intake.workspace_id
+        or not connector.is_active
+        or connector.connector_type not in SUPPORTED_SELECTION_CONNECTORS
+    ):
+        raise ValueError("Connected source not found")
+
+    existing_file_count = int((intake.document_summary or {}).get("file_count") or 0)
+    intake.source_type = "mixed" if existing_file_count else "connected_source"
+    intake.status = "processing"
+    await append_intake_event(
+        session,
+        intake=intake,
+        event_type="connected_import_started",
+        payload={
+            "idempotency_key": idempotency_key,
+            "connector_id": connector.id,
+            "source_provider": connector.connector_type,
+            "selected_count": len(selected),
+            "resource_ids": selected,
+            "requested_by_user_id": user_id,
+        },
+    )
+    await session.commit()
+
+    from cyrenza.observability.task_manager import spawn
+
+    spawn(
+        f"deal_intake_connected_import:{intake.id}",
+        run_connected_intake_import(
+            intake_id=intake.id,
+            connector_id=connector.id,
+            resource_ids=selected,
+            idempotency_key=idempotency_key,
+            tenant_id=intake.tenant_id,
+            user_id=user_id,
+        ),
+    )
+    return True
+
+
 async def recover_interrupted_connected_intakes(
     session: Any,
     *,
@@ -282,4 +351,5 @@ __all__ = [
     "import_already_completed",
     "recover_interrupted_connected_intakes",
     "run_connected_intake_import",
+    "start_connected_intake_import",
 ]

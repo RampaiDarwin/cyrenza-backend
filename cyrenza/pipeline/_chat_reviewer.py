@@ -15,7 +15,7 @@ haiku-tier judge inspects the final assistant text for:
     tool was called for that domain
   * **categorical_denial_without_verification** — "we have not done
     X" / "no such deal exists" / "this firm has no prior work on
-    Y" without a ``firm_knowledge_check`` call in the turn
+    Y" without a ``firm_intelligence`` search in the turn
   * **unverified_factual_claim** — specific factual claims (dates,
     numbers, names, percentages) without any citation marker
   * **prose_tool_announcement** — tool-status announcement leaked
@@ -163,7 +163,7 @@ JUDGE_SYSTEM_PROMPT = (
     "2. **categorical_denial_without_verification** — the message "
     "states 'we have not done X', 'no such deal exists', 'this "
     "firm has no prior work on Y' (a categorical denial about "
-    "FIRM/PRIOR WORK) without a `firm_knowledge_check` call in the "
+    "FIRM/PRIOR WORK) without a `firm_intelligence` search in the "
     "tools-called list. Denials about prior firm work without that "
     "tool call are unverifiable.\n\n"
     "3. **unverified_factual_claim** — specific factual claims "
@@ -442,7 +442,7 @@ def build_chat_remediation_messages(
         "Produce a corrected response that:\n"
         " * Does not claim tool output for tools that weren't called.\n"
         " * Does not deny prior firm work without calling "
-        "`firm_knowledge_check` first.\n"
+        "`firm_intelligence` first.\n"
         " * Carries citation markers on factual claims (PROV / WEB / "
         "FACT / FIRM / CONSULT or domain-specific).\n"
         " * Does not narrate tool work as prose.\n\n"

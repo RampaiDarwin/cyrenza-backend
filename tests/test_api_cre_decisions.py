@@ -17,10 +17,16 @@ async def _seed_completed_underwriting(test_client) -> tuple[str, str]:
         DealUnderwritingRunRow,
         DealUnderwritingScenarioRow,
         PropertyRow,
+        UserRow,
+        WorkspaceMemberRow,
     )
 
     factory = test_client._transport.app.state.session_factory_test
     async with factory() as session:
+        from cyrenza.models import WorkspaceRow
+
+        workspace = await session.get(WorkspaceRow, "test-ws-001")
+        workspace.is_personal = False
         property_row = PropertyRow(
             id="property-ic-api",
             tenant_id="test-tenant-456",
@@ -86,7 +92,23 @@ async def _seed_completed_underwriting(test_client) -> tuple[str, str]:
             warnings=["Two rent-roll rows remain unreviewed."],
             created_by_user_id="test-user-123",
         )
-        session.add_all([property_row, deal, run])
+        approver = UserRow(
+            id="ic-independent-approver",
+            tenant_id="test-tenant-456",
+            email="ic-independent-approver@cyrenza.test",
+            role="user",
+            status="active",
+            email_verified=True,
+        )
+        approver_membership = WorkspaceMemberRow(
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            user_id=approver.id,
+            role="admin",
+        )
+        session.add_all([
+            property_row, deal, run, approver, approver_membership,
+        ])
         await session.flush()
         scenario_metrics = {
             "base": {
@@ -158,6 +180,21 @@ async def test_ic_package_approvals_and_conditional_final_decision(
         return "artifacts/test/ic-package.docx", "https://signed/ic-package.docx"
 
     monkeypatch.setattr("cyrenza.vault.storage.store_artifact", _store)
+    self_approved = await test_client.post(
+        f"/v1/deals/{deal_id}/decision-packages",
+        headers=auth_headers(),
+        json={
+            "underwriting_run_id": run_id,
+            "recommendation": "conditional",
+            "checkpoints": [{
+                "name": "Investment Committee",
+                "assigned_user_id": "test-user-123",
+            }],
+        },
+    )
+    assert self_approved.status_code == 409
+    assert "independent" in self_approved.text
+
     response = await test_client.post(
         f"/v1/deals/{deal_id}/decision-packages",
         headers=auth_headers(),
@@ -189,7 +226,7 @@ async def test_ic_package_approvals_and_conditional_final_decision(
                 {
                     "name": "Investment Committee",
                     "required_role": "Committee Member",
-                    "assigned_user_id": "test-user-123",
+                    "assigned_user_id": "ic-independent-approver",
                 },
             ],
         },
@@ -235,7 +272,7 @@ async def test_ic_package_approvals_and_conditional_final_decision(
 
     second = await test_client.patch(
         f"/v1/deals/{deal_id}/decision-packages/{package_id}/checkpoints/{second_id}",
-        headers=auth_headers(),
+        headers=auth_headers(user_id="ic-independent-approver", role="user"),
         json={
             "decision": "conditional",
             "note": "Committee approval is subject to the anchor lease review.",
@@ -533,7 +570,7 @@ async def test_package_requires_approval_and_can_generate_decision_content(
         "recommendation": "conditional",
         "checkpoints": [{
             "name": "Investment Committee",
-            "assigned_user_id": "test-user-123",
+            "assigned_user_id": "ic-independent-approver",
         }],
     }
     blocked = await test_client.post(

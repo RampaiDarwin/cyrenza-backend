@@ -8,8 +8,6 @@ Covers:
     - user on neither side → empty set
     - inactive walls ignored
     - tenant isolation — another tenant's walls never contribute
-  * Memory recall honours wall exclusions end-to-end (cross-deal
-    leak prevented).
   * Vault ACL honours wall exclusions via
     ``apply_vault_acl_with_walls``.
   * Admin CRUD: POST validates sides, requires both sides non-empty,
@@ -23,8 +21,6 @@ import uuid
 import pytest
 from sqlalchemy import select
 
-from cyrenza.memory.recall import recall_memories
-from cyrenza.memory.store import store_memory
 from cyrenza.models import (
     TenantRow,
     UserRow,
@@ -221,60 +217,6 @@ def test_user_is_walled_from_predicate():
         user_id="u", entity_id="m-z",
         excluded=frozenset({"m-x", "m-y"}),
     ) is False
-
-
-# ---------------------------------------------------------------------------
-# Memory recall integration — end-to-end wall enforcement.
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_memory_recall_drops_walled_matter(db_session):
-    """User on side A queries deal-alpha → gets deal-alpha + unscoped
-    memories, NEVER deal-helios even when Weaviate would otherwise
-    return it."""
-    await _seed_tenants_users(db_session)
-    await _make_wall(
-        db_session,
-        side_a_users=[USER_A], side_a_entities=["deal-alpha"],
-        side_b_users=[USER_B], side_b_entities=["deal-helios"],
-    )
-
-    # Seed three memories: alpha, helios, unscoped.
-    await store_memory(
-        tenant_id=TENANT, user_id=USER_A, workspace_id=WORKSPACE,
-        content="deal-alpha strategy note on change-of-control",
-        entity_type="deal", entity_id="deal-alpha",
-        db=db_session,
-    )
-    # Note: deal-helios memory written as USER_A's memory for test
-    # simplicity — the wall should still exclude it because the WALL
-    # filters by entity_id, not by authorship.
-    await store_memory(
-        tenant_id=TENANT, user_id=USER_A, workspace_id=WORKSPACE,
-        content="deal-helios adversarial analysis change-of-control",
-        entity_type="deal", entity_id="deal-helios",
-        db=db_session,
-    )
-    await store_memory(
-        tenant_id=TENANT, user_id=USER_A, workspace_id=WORKSPACE,
-        content="firm-wide policy change-of-control review cadence",
-        db=db_session,  # unscoped
-    )
-    await db_session.flush()
-
-    results = await recall_memories(
-        tenant_id=TENANT, user_id=USER_A,
-        query="change of control",
-        db=db_session,
-        entity_type="deal", entity_id="deal-alpha",
-    )
-    contents = sorted(r.content for r in results)
-    assert any("deal-alpha" in c for c in contents)
-    assert any("firm-wide policy" in c for c in contents)
-    assert not any("deal-helios" in c for c in contents), (
-        "Walled deal leaked into recall — ethical-wall enforcement failed"
-    )
 
 
 # ---------------------------------------------------------------------------

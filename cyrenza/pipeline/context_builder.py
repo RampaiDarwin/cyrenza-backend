@@ -22,7 +22,6 @@ from cyrenza.agents.registry import AgentRegistry, LoadedAgent
 from cyrenza.auth.middleware import AuthContext
 from cyrenza.llm.providers import BlockDelta
 from cyrenza.models import ChatRequest
-from cyrenza.pipeline.prompt import build_few_shot_messages
 
 if TYPE_CHECKING:
     from cyrenza.agents.router import RouteDecision, TenantContext
@@ -345,10 +344,11 @@ async def _resolve_agent(
 
     Resolution priority (each step validates tenant membership):
       1. Explicit `request.agent_id` -- tenant-validated before return
-      2. Conversation continuation lock -- tenant re-validated on every turn;
-         bypassable via `request.override_routing=True`
-      3. Auto-route via route_to_agent -- tenant filtering enforced in the
-         router itself (Phase 2 of the cascade)
+      2. Route the current request by the capability it needs.
+
+    A previous turn's skill is deliberately not a lock. One conversation may
+    move from lease review to underwriting to a decision without carrying a
+    stale specialist prompt into the next task.
 
     Returns (agent, routing_decision) so the pipeline can stream routing
     metadata to the frontend and persist it to the audit table.
@@ -390,38 +390,7 @@ async def _resolve_agent(
         )
         return agent, decision
 
-    # 2. Conversation continuation (tenant re-validated; override bypassable)
-    if (
-        request.conversation_id
-        and db
-        and not getattr(request, "override_routing", False)
-    ):
-        from cyrenza.models import ConversationRow
-        try:
-            conv = await db.get(ConversationRow, request.conversation_id)
-        # rationale: context assembly best-effort; fall back to degraded context rather than block the turn
-        except Exception:
-            conv = None
-        if (
-            conv
-            and conv.agent_id
-            and conv.tenant_id == auth.tenant_id
-            and _agent_in_allowed_set(conv.agent_id)
-        ):
-            existing_agent = registry.get(conv.agent_id)
-            if existing_agent:
-                decision = RouteDecision(
-                    agent_id=existing_agent.agent_id,
-                    agent_name=existing_agent.name,
-                    industry=existing_agent.industry,
-                    confidence=1.0,
-                    reason="Continuing conversation with same agent",
-                    source="continuation",
-                    confidence_tier="high",
-                )
-                return existing_agent, decision
-
-    # 3. Auto-route via the new router (tenant filter enforced inside)
+    # 2. Route this turn by current intent (tenant filter enforced inside).
     agent, decision = await route_to_agent(
         request.message,
         registry,
@@ -491,14 +460,13 @@ def _build_messages(
     user_message: str,
     agent_spec: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    """Assemble the message list: few-shot examples, history, and new input."""
-    messages: list[dict[str, Any]] = []
+    """Assemble history and the current input without static few-shot bloat.
 
-    few_shot = build_few_shot_messages(agent_spec)
-    messages.extend(few_shot)
-
-    # Conversation history
-    messages.extend(history)
+    The current Deal context and authoritative tools provide live grounding.
+    Large examples embedded in every turn consume context and can anchor the
+    Assistant to a stale asset class, market, or transaction type.
+    """
+    messages: list[dict[str, Any]] = list(history)
 
     # New user message
     messages.append({"role": "user", "content": user_message})

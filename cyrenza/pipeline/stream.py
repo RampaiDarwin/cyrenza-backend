@@ -70,7 +70,7 @@ from cyrenza.pipeline.events import (
     message_stop,
     ping,
 )
-from cyrenza.pipeline.prompt import build_few_shot_messages, build_system_prompt
+from cyrenza.pipeline.prompt import build_system_prompt
 from cyrenza.pipeline.prov_streaming import StreamCitationBuffer
 from cyrenza.tools.registry import get_tool_registry
 
@@ -87,21 +87,6 @@ TOOL_RESULT_MAX_CHARS = 16_000  # ~4K tokens — cap individual tool results for
 COMPACTION_THRESHOLD = 0.75     # Compact messages when input > 75% of context window
 OLD_RESULT_TRUNCATE = 500       # Aggressive truncation for tool results from old rounds
 PROVIDER_THROTTLE_MAX_WAIT_SECONDS = 60  # cap one provider backoff at ~1 Azure 429 window
-# Tranche 7: thinking/visible contract — hard gate. Retry ONCE when
-# the final visible output is <= thinking tokens. The stream-layer
-# remediation prompt is below.
-MAX_THINKING_VISIBLE_RETRIES = 1
-_THINKING_VISIBLE_REMEDIATION = (
-    "Your visible response was shorter than your thinking. The user can "
-    "only see the visible response, not the thinking. Rewrite your "
-    "visible response to include every analytical step, number, "
-    "finding, and insight from your thinking block. Target at least 2x "
-    "the thinking block in visible length. Do not truncate your "
-    "conclusions; do not hedge. If your thinking arrived at a number "
-    "or a recommendation, state it plainly in the visible response."
-)
-
-
 def _truncate_tool_result(content: str, max_chars: int = TOOL_RESULT_MAX_CHARS) -> str:
     """Cap a single tool result to prevent context window bloat.
 
@@ -139,12 +124,11 @@ async def _sleep_with_keepalive(
 
 # T12.P1 — turn-level compact projection. Given a successful tool
 # result's ``.data`` dict, return a list of per-row compact
-# dictionaries keyed by a stable join identifier. Downstream tools
-# look these up to enrich their output (create_artifact joins
-# web_search / web_fetch_url metadata onto ArtifactProvenanceRow
-# rows by url_hash). Per D8 the projection is thin — ~5-7 fields
+# dictionaries keyed by a stable join identifier. Professional production
+# uses them to retain evidence metadata across Assistant rounds. The projection
+# is thin — ~5-7 fields
 # per row with title / snippet capped at 200 chars — so the turn's
-# ctx stays under the 80KB budget even on deep research workflows.
+# ctx stays under the 80KB budget during large evidence reviews.
 def _compact_tool_result_for_turn_log(
     tool_name: str, data: dict | None,
 ) -> list[dict]:
@@ -160,7 +144,28 @@ def _compact_tool_result_for_turn_log(
     # projection-size test.
     snippet_cap = 200
 
-    if tool_name == "web_search":
+    if tool_name == "market_data" and data.get("items"):
+        for item in data.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            marker = str(item.get("citation_marker") or "")
+            if not marker.startswith("[COSTAR:") or not marker.endswith("]"):
+                continue
+            marker_body = marker[len("[COSTAR:"):-1]
+            resource_id, separator, qualifier = marker_body.rpartition(":")
+            if not separator or not resource_id or not qualifier:
+                continue
+            out.append({
+                "provider": "costar",
+                "resource_id": resource_id,
+                "qualifier": qualifier,
+                "display_name": (item.get("title") or "")[:200],
+                "citation": marker,
+                "url": item.get("url") or "",
+                "snippet": (item.get("snippet") or "")[:snippet_cap],
+                "fallback_reason": data.get("fallback_reason"),
+            })
+    elif tool_name == "market_data" and data.get("results"):
         for row in data.get("results") or []:
             if not isinstance(row, dict):
                 continue
@@ -171,7 +176,7 @@ def _compact_tool_result_for_turn_log(
             from cyrenza.tools.artifact_synthesis.provenance import (
                 compute_url_hash,
             )
-            out.append({
+            projected = {
                 "url_hash": compute_url_hash(url),
                 "url": url,
                 "title": (row.get("title") or "")[:200],
@@ -179,8 +184,25 @@ def _compact_tool_result_for_turn_log(
                 "published_at": row.get("date") or row.get("published_at"),
                 "domain": row.get("domain") or "",
                 "trust_tier": row.get("trust_tier"),
-            })
-    elif tool_name == "web_fetch_url":
+            }
+            fact_marker = str(row.get("fact_marker") or "")
+            if fact_marker.startswith("[FACT:") and fact_marker.endswith("]"):
+                fact_parts = fact_marker[len("[FACT:"):-1].split(":", 2)
+                if len(fact_parts) == 3 and all(fact_parts):
+                    projected.update({
+                        "fact_id": fact_parts[0],
+                        "source_id": fact_parts[1],
+                        "kind": fact_parts[2],
+                        "fact_text": (
+                            row.get("snippet") or row.get("title") or ""
+                        )[:snippet_cap],
+                        "source_url": url,
+                        "retrieved_at": (
+                            row.get("date") or row.get("published_at")
+                        ),
+                    })
+            out.append(projected)
+    elif tool_name == "market_data" and data.get("url"):
         url = data.get("url") or ""
         if url:
             from cyrenza.tools.artifact_synthesis.provenance import (
@@ -194,15 +216,9 @@ def _compact_tool_result_for_turn_log(
                 "published_at": data.get("published_at"),
                 "domain": data.get("domain") or "",
             })
-    # 2026-05-19 — vault projections. Pre-2026-05-19 only web tools
-    # projected to the turn log, so PROV citation orphan detection
-    # found ZERO vault chunk_ids and flagged every vault citation as
-    # orphan. The projections below give the orphan detector real
-    # chunk_ids and also carry the metadata (filename, page,
-    # section_path, preview) that the citation_delta enrichment
-    # step in pipeline/_finalization.py uses to render footnotes
-    # without an extra API call.
-    elif tool_name == "vault_search":
+    # Vault projections give provenance validation real chunk identifiers and
+    # carry the filename, page, section path and preview needed for citations.
+    elif tool_name == "vault_evidence" and data.get("results"):
         for hit in data.get("results") or []:
             if not isinstance(hit, dict):
                 continue
@@ -217,7 +233,7 @@ def _compact_tool_result_for_turn_log(
                 "section_path": (hit.get("section_path") or "")[:200],
                 "preview": (hit.get("snippet") or "")[:snippet_cap],
             })
-    elif tool_name == "vault_fetch_chunks":
+    elif tool_name == "vault_evidence" and data.get("chunks"):
         file_id = data.get("file_id") or ""
         filename = data.get("filename") or ""
         for ch in data.get("chunks") or []:
@@ -232,15 +248,15 @@ def _compact_tool_result_for_turn_log(
                 "filename": filename[:200],
                 "page": int(ch.get("page") or 0),
                 "section_path": (ch.get("section_path") or "")[:200],
-                "preview": (ch.get("content") or "")[:snippet_cap],
+                "preview": (ch.get("content") or ch.get("text") or "")[:snippet_cap],
             })
-    elif tool_name == "vault_fetch_file":
+    elif tool_name == "vault_evidence":
         # Two modes: ``single_file`` (no per-chunk granularity — synthetic
         # whole-file entry; chunk_id == source_file_id, page 0) and
         # ``indexed_chunks`` (per-chunk entries already embedded as
         # [SRC:chunk_id:file_id:page] tags in the assembled content;
-        # we don't enumerate them here because vault_fetch_chunks /
-        # vault_search are the canonical chunk-level surfaces).
+        # we don't enumerate them here because Vault evidence search and
+        # chunk reads are the canonical claim-level surfaces).
         file_id = data.get("file_id") or ""
         if file_id and data.get("mode") == "single_file":
             content_preview = (data.get("content") or "")
@@ -257,6 +273,13 @@ def _compact_tool_result_for_turn_log(
                 "section_path": "whole document",
                 "preview": content_preview[:snippet_cap],
             })
+    elif tool_name == "firm_intelligence" and data.get("verification_query"):
+        out.append({
+            "verification_query": str(data.get("verification_query"))[:500],
+            "verification_complete": bool(data.get("verification_complete")),
+            "record_count": int(data.get("count") or 0),
+            "prior_artifact_count": int(data.get("prior_artifact_count") or 0),
+        })
     return out
 
 
@@ -268,16 +291,8 @@ def _compact_tool_result_for_turn_log(
 #
 # 2026-05 — the "Picking up where I left off" / "Resuming where I left
 # off" / "Let me pick up" variants were removed. They existed because
-# the prompt's memory section once embedded the literal example
-# "Picking up from where we left this" as a stock opening; the regex
-# was intended to clean that up but actually matched a different
-# phrase ("I left off" vs "we left this"), so it was ineffective AND
-# the prompt was generating filler the cleanup couldn't catch. Both
-# problems were resolved by fixing the prompt to forbid stock opening
-# phrases — see prompt.py RELEVANT MEMORIES section. The remaining
-# entries cover legitimate internal-continuation filler ("Sure, ..."
-# / "Continuing, ...") that the BE asks for via a continue-this-turn
-# system message.
+# The remaining entries cover filler that can appear after an internal
+# max-token continuation.
 _CONTINUATION_PREAMBLE_RE = __import__("re").compile(
     r"^\s*(?:"
     # Polite acknowledgements
@@ -561,11 +576,9 @@ async def run_pipeline(
                     all_vault_file_ids.append(fid)
                     seen.add(fid)
 
-        # Phase A3 — pre-turn intent classification. Runs ONCE before
-        # the agentic loop AND before plan-mode resolution so the
-        # `artifact_expected` signal can drive the "auto" plan-mode
-        # policy. Result also drives tool_choice on round 1 and the
-        # final round (see uses below).
+        # Pre-turn intent classification runs once and may select a required
+        # domain capability on round one. It never creates a separate
+        # planning workflow or locks later conversation turns.
         # Fails open: on classifier outage the pipeline behaves
         # exactly as before (tool_choice=None => provider auto).
         try:
@@ -593,69 +606,6 @@ async def run_pipeline(
             )
             from cyrenza.pipeline.intent_classifier import IntentClassification
             _intent = IntentClassification()
-
-        # Plan-mode derivation needs conversation history; defer the phase until
-        # history is loaded below. Active flag depends on the agent policy
-        # and intent classifier signal, so it can be resolved here.
-        from cyrenza.pipeline.plan_mode import (
-            clamp_tools_for_phase as _clamp_tools_for_phase,
-        )
-        from cyrenza.pipeline.plan_mode import (
-            derive_plan_phase as _derive_plan_phase,
-        )
-        from cyrenza.pipeline.plan_mode import (
-            resolve_plan_mode as _resolve_plan_mode,
-        )
-        # Phase C (2026-05-15) — complexity signals for the auto
-        # trigger. Without these, ``auto`` fires on every artifact-
-        # expected turn including casual one-pagers. With them,
-        # planning only kicks in when there's also a misframing-risk
-        # signal: ≥2 attached files, message ≥200 chars, or routing
-        # confidence below the high-confidence tier.
-        # Inline files initialisation happens further down; read
-        # straight from the request here so the count is correct
-        # without coupling to that initialisation order.
-        _inline_file_count = (
-            len(request.inline_files or [])
-            if getattr(request, "inline_files", None)
-            else len((request.context or {}).get("inline_files", []) or [])
-        )
-        _attached_file_count = len(all_vault_file_ids) + _inline_file_count
-        _message_length_chars = len(
-            getattr(request, "message", "") or ""
-        )
-        _routing_below_high = (
-            (getattr(route_decision, "confidence_tier", "") or "").lower()
-            != "high"
-        )
-        _plan_mode_active = _resolve_plan_mode(
-            request_skip_planning=bool(
-                getattr(request, "skip_planning", False)
-            ),
-            user_pref_skip_planning=bool(
-                (getattr(auth, "preferences", None) or {}).get(
-                    "skip_planning_default", False,
-                )
-            ),
-            agent_policy=getattr(agent, "plan_mode_policy", "auto"),
-            intent_artifact_expected=bool(
-                getattr(_intent, "artifact_expected", False)
-            ),
-            attached_file_count=_attached_file_count,
-            message_length_chars=_message_length_chars,
-            routing_confidence_below_high=_routing_below_high,
-        )
-        # Phase C (2026-05-15) — request "scope is clear" when the
-        # caller supplied at least two attached vault files. Drives the
-        # slim planning prompt block so
-        # well-scoped requests skip the 80–200-word visible reading
-        # framing and jump straight to the structured plan. The
-        # planning prompt block still warns the model to fall back to
-        # the full Part 1 + Part 2 shape if reflection reveals the
-        # request isn't actually clear.
-        _planning_scope_clear = _attached_file_count >= 2
-        # Phase derived after history loads below; default "off" until then.
-        _plan_mode_phase: str = "off"
 
         # 2b. Collect inline files from request (top-level field + context dict fallback)
         inline_files: list[dict] = []
@@ -752,6 +702,8 @@ async def run_pipeline(
                 query=request.message,
                 db=db,
                 top_n=5,
+                entity_type="deal" if request.deal_id else None,
+                entity_id=request.deal_id,
             )
         # rationale: agentic loop — optional feature failures must degrade, not crash the stream
         except Exception as _mem_err:
@@ -795,7 +747,6 @@ async def run_pipeline(
                 memory_context=_t8_memory_context,
                 firm_house_style=_t2_firm_house_style,
                 firm_povs=_t8_firm_positions,
-                planning_scope_clear=_planning_scope_clear,
             ),
             db=db,
             inline_files=inline_files or None,
@@ -848,29 +799,16 @@ async def run_pipeline(
                     ),
                 ).to_sse()
 
-        # Load conversation for persistence reference + build messages.
-        # Loaded BEFORE the final system_prompt assembly so plan-mode
-        # phase derivation can read prior assistant messages.
+        # Load conversation for persistence reference and message history.
         conv, history, last_incomplete = await load_conversation_history(
             request.conversation_id, auth.tenant_id, db
         )
-
-        # Phase G — Plan Mode phase derivation (now that history is loaded).
-        # The phase decides which prompt block (planning vs executing) is
-        # appended to the system prompt and whether write tools get clamped.
-        if _plan_mode_active:
-            _plan_mode_phase = _derive_plan_phase(
-                plan_mode_active=True,
-                conversation_messages=history or [],
-                current_user_message=request.message or "",
-            )
 
         # Vault workspace overview — give the agent a discoverable roadmap of
         # what's in the user's vault. Without this the agent often reports
         # "I don't see any files" because the prompt only surfaces ATTACHED
         # files (and a typical chat prompt has none). Top-level folders +
-        # file counts is enough to let the agent target vault_search /
-        # vault_fetch_folder intelligently.
+        # file counts is enough to let the Assistant target vault_evidence.
         _vault_overview: list[dict[str, Any]] = []
         try:
             from sqlalchemy import func as _vfunc
@@ -904,23 +842,21 @@ async def run_pipeline(
                     "name": _f.name,
                     "file_count": int(_count),
                 })
-        # rationale: vault overview best-effort — agent can still vault_search if missing
+        # rationale: Vault overview is best-effort; vault_evidence remains authoritative
         except Exception as _vo_err:
             logger.debug(
                 "vault_overview_fetch_failed",
                 error=str(_vo_err)[:200],
             )
 
-        # 3. Build system prompt with compiled context + plan-mode block injected.
+        # 3. Build the current capability prompt and authoritative context.
         system_prompt = build_system_prompt(
             agent.spec, [], request.context,
             firm_knowledge_enabled=_t8_firm_knowledge_enabled,
             memory_context=_t8_memory_context,
-            plan_mode_phase=_plan_mode_phase,
             vault_overview=_vault_overview,
             firm_house_style=_t2_firm_house_style,
             firm_povs=_t8_firm_positions,
-            planning_scope_clear=_planning_scope_clear,
         )
         if compiled.system_context:
             # Delimiter shared with cache_control.cacheable_system_blocks
@@ -938,6 +874,8 @@ async def run_pipeline(
                 tenant_id=auth.tenant_id,
                 workspace_id=request.workspace_id,
                 deal_id=request.deal_id,
+                user_id=auth.user_id,
+                tenant_role=getattr(auth, "role", "user") or "user",
             )
 
         # Ensure conversation exists before agentic loop (artifacts need the FK)
@@ -1046,7 +984,7 @@ async def run_pipeline(
         # agent simply answers in prose without a tool, which is
         # acceptable for conversational turns.
         #
-        # Skips: agentic loop multi-round overhead, plan-mode entirely,
+        # Skips: agentic loop multi-round overhead,
         # tool-chip noise, narration_template work. The result IS the
         # response — fastest viable path for "what is X?" style turns.
         _is_fast_path = bool(
@@ -1054,35 +992,16 @@ async def run_pipeline(
             and not getattr(_intent, "artifact_expected", False)
             and not getattr(_intent, "has_required_tools", False)
             and float(getattr(_intent, "confidence", 0.0) or 0.0) >= 0.7
-            # 2026-06-10 (live smoke P0, round 2): don't fast-path inside an
-            # active plan-mode arc. The EXECUTING turn's user message is
-            # typically just "Proceed." — the classifier reads that as chat
-            # and the fast path then strips every tool, caps the loop at one
-            # round, and forces plan mode off, downgrading the heaviest turn
-            # of the arc (the one that owes the deliverable) to a prose reply.
-            and not _plan_mode_active
         )
         _fast_path_max_rounds = 1 if _is_fast_path else MAX_TOOL_ROUNDS
         if _is_fast_path:
             tool_defs = []
-            # Plan mode is meaningless without tools; force it off so
-            # the prompt assembly skips the planning/executing blocks.
-            _plan_mode_active = False
-            _plan_mode_phase = "off"
             logger.info(
                 "fast_path_enabled",
                 intent=_intent.intent,
                 confidence=_intent.confidence,
                 stream_id=stream_id,
             )
-
-        # Phase G — Plan Mode tool clamp. During the PLANNING phase only
-        # read-only tools are exposed to the model, so the agent can't
-        # accidentally start synthesizing while it's supposed to be
-        # producing a plan. The full toolkit is restored automatically
-        # in the EXECUTING phase.
-        if _plan_mode_phase == "planning":
-            tool_defs = _clamp_tools_for_phase(tool_defs, "planning")
 
         # 5. Resolve model + thinking before emitting events
         # Resolve model: request override > agent capability tier > default
@@ -1102,7 +1021,7 @@ async def run_pipeline(
             if active_model_info.supports_adaptive_thinking:
                 # Adaptive thinking (Opus 4.6, Sonnet 4.6): Claude self-allocates
                 # reasoning depth per round. We signal effort level, not token count.
-                # The model skips thinking on trivial rounds (calculator calls) and
+                # The model skips thinking on trivial rounds and
                 # thinks deeply on complex rounds (synthesis, analysis).
                 _thinking_effort = "high"
             else:
@@ -1129,8 +1048,6 @@ async def run_pipeline(
             conversation_id=conv.id,
             thinking_enabled=_thinking_active,
             request_id=request_id,
-            plan_mode=_plan_mode_active,
-            plan_phase=_plan_mode_phase,
             agent_name=public_agent_name(agent),
         ).to_sse()
 
@@ -1168,21 +1085,12 @@ async def run_pipeline(
         from cyrenza.pipeline.tool_circuit import ToolCircuitTracker
         _tool_circuit = ToolCircuitTracker()
         _force_break_tool_loop = False
-        # Tranche 7: number of visible/thinking retries the stream has
-        # already issued this turn. One retry max before we log a
-        # double-violation and ship what we have.
-        _thinking_visible_retries_used = 0
         # Discipline (2026-05): number of announce-without-tool retries
         # already issued this turn. See ``_announce_without_tool.py``.
         # Capped at MAX_ANNOUNCE_REMEDIATION_RETRIES (1) — a model
         # that violates twice has demonstrated it isn't going to self-
         # correct.
         _announce_remediation_retries_used = 0
-        # 2026-05-11 — production-gate retries used this turn. Closes the
-        # gap where an agent that owes a deliverable (produces non-empty +
-        # artifact_expected) ends the turn without calling create_artifact.
-        # See cyrenza/pipeline/_production_gate.py.
-        _production_gate_retries_used = 0
         # 2026-05-11 — past-tense fabrication retries used this turn.
         # Catches "I searched the vault" / "I found three items" claims
         # made in turns with zero tool calls. Mirror of the announce-
@@ -1191,16 +1099,9 @@ async def run_pipeline(
         _past_tense_remediation_retries_used = 0
         # #28 (2026-06-05) — Verification-Before-Denial retries used this
         # turn. Catches a categorical denial of prior firm work made
-        # without a firm_knowledge_check this turn. See
+        # without a Firm Intelligence search this turn. See
         # cyrenza/pipeline/_denial_verification_gate.py.
         _denial_verification_retries_used = 0
-        # #45 (2026-06-05) — production-gate hard-force. When the gate fires
-        # it sets this one-shot flag; the NEXT round pins
-        # tool_choice=create_artifact (the prose nudge alone gets ignored —
-        # proven live: the model just narrates more). The seatbelt, not the
-        # motor — the real fix is prompt craft + the right model so the
-        # model produces the deliverable unforced.
-        _force_create_artifact_next_round = False
         import json as _json
 
         # Fire title generation in parallel for new conversations.
@@ -1248,7 +1149,7 @@ async def run_pipeline(
         # tool execution with a COMPACT projection (url_hash, title,
         # snippet, published_at, domain, trust_tier — ~400 bytes per
         # row). Downstream tools in later rounds read this dict to
-        # enrich their output; create_artifact joins it to populate
+        # enrich professional work products with
         # ArtifactProvenanceRow.provenance_detail with titles + URLs
         # so the rendered Sources appendix can show
         # "reuters.com — Fed Holds Rates Steady (2026-04-18)"
@@ -1298,7 +1199,7 @@ async def run_pipeline(
             # Per-round thinking strategy:
             #
             # ADAPTIVE (4.6 models): effort is consistent across rounds. The model
-            # itself decides to skip thinking on trivial rounds (calculator) and
+            # itself decides to skip thinking on trivial rounds and
             # think deeply on complex rounds (synthesis). Consistent effort also
             # preserves Anthropic prompt caching across rounds.
             #
@@ -1369,83 +1270,6 @@ async def run_pipeline(
                 # rationale: agentic loop — optional feature failures must degrade, not crash the stream
                 except Exception:
                     pass
-
-            # 2026-06-11 (XLSX live proof round 4): LAST-ROUND RESERVATION.
-            # Single-call-per-round models (Azure DeepSeek emits ONE
-            # calculator call per round) can burn the entire round budget
-            # on arithmetic and hit MAX_TOOL_ROUNDS without ever reaching
-            # create_artifact — and the cap exit bypasses the production
-            # gate entirely (the gate only guards the natural toolless
-            # exit). Reserve the FINAL round: when a deliverable is owed
-            # and create_artifact hasn't succeeded yet, pin it now via the
-            # existing #45 force path below.
-            if (
-                _round == _effective_max_rounds - 1
-                and not _force_create_artifact_next_round
-                and _plan_mode_phase != "planning"
-                and (
-                    bool(getattr(_intent, "artifact_expected", False))
-                    or _plan_mode_phase == "executing"
-                )
-                and getattr(agent, "produces", None)
-                and not any(
-                    t.get("name") == "create_artifact"
-                    and not t.get("result_is_error")
-                    for t in all_tool_calls
-                )
-            ):
-                logger.warning(
-                    "last_round_reserved_for_create_artifact",
-                    round=_round,
-                    agent_id=agent.agent_id,
-                )
-                _force_create_artifact_next_round = True
-                # Pinning the tool is not enough — without instruction the
-                # model emits a near-empty call (proven live: a 2-cell
-                # workbook). Tell it to pack the full computed analysis.
-                _primary_type = (getattr(agent, "produces", None) or ["report"])[0]
-                messages.append({
-                    "role": "user",
-                    "content": (
-                        "<system-reminder>FINAL ROUND — produce the deliverable "
-                        "NOW via create_artifact. Pack EVERYTHING you have "
-                        f"computed into a complete {_primary_type}: findings "
-                        "with key_metrics, tables carrying ALL rows you "
-                        "extracted (the full schedule, not a sample), risks, "
-                        "recommendations, data_sources, assumptions. For xlsx "
-                        "output also pass table_data with the full sheets. Do "
-                        "not reply in prose; do not call any other tool."
-                        "</system-reminder>"
-                    ),
-                })
-
-            # #45 — production-gate hard-force. The gate fired last round and
-            # the model ignored the prose nudge (proven live: it narrated
-            # more instead of producing). Compel create_artifact THIS round.
-            # Thinking must be off — providers reject forced tool_choice while
-            # extended thinking is enabled. One-shot: consumed here.
-            if _force_create_artifact_next_round:
-                _force_create_artifact_next_round = False
-                _has_create_artifact = any(
-                    (t.get("name") == "create_artifact") for t in (tool_defs or [])
-                )
-                if _has_create_artifact:
-                    _round_thinking_budget = None
-                    _round_thinking_effort = None
-                    _round_tool_choice = {"type": "tool", "name": "create_artifact"}
-                    try:
-                        from cyrenza.observability.metrics import (
-                            record_tool_choice_forced,
-                        )
-                        record_tool_choice_forced(reason="production_gate")
-                    # rationale: agentic loop — optional metric must not crash the stream
-                    except Exception:
-                        pass
-                    logger.info(
-                        "production_gate_force_create_artifact",
-                        agent_id=agent.agent_id,
-                        round=_round,
-                    )
 
             # Stream with automatic retry + provider fallback.
             # 2026-06-11 (XLSX live proof round 5): this await sits BEFORE
@@ -1709,43 +1533,21 @@ async def run_pipeline(
                             current_tool_name = event.tool_name
                             current_tool_input = ""
                             _in_thinking_block = False
-                            # Phase H.8 follow-up — bake the
-                            # display_label onto content_block_start so
-                            # the FE has the agent-specific bullet the
-                            # MOMENT the tool block opens, not seconds
-                            # later when tool_executing fires (after
-                            # input_json_delta has finished streaming).
-                            # The label here is computed with empty args
-                            # because the input JSON hasn't streamed yet
-                            # — that still produces the correct
-                            # tool-name-only label ("Searching the web",
-                            # "Reading a vault file") and the agent's
-                            # narration_template for tool-name only
-                            # placeholders. ``tool_executing_event``
-                            # later refines the label with the actual
-                            # args.
+                            # Give the frontend a stable domain label as soon as
+                            # the tool block opens; the executing event later
+                            # refines it with the completed input.
                             try:
                                 from cyrenza.pipeline.tool_display import (
                                     make_tool_display_label as _mk_label_cb,
                                 )
-                                _agent_spec_cb = (
-                                    getattr(agent, "spec", None) or {}
-                                )
-                                _ntpl_cb = (
-                                    _agent_spec_cb.get(
-                                        "narration_templates"
-                                    ) or {}
-                                )
-                                _initial_label = _mk_label_cb(
-                                    event.tool_name, {}, _ntpl_cb,
-                                )
+                                _initial_label = _mk_label_cb(event.tool_name, {})
                             # rationale: display label is advisory; failure must not break the stream
                             except Exception:
                                 _initial_label = ""
                             # Silent-tool gate (2026-05-11) — suppress
                             # the user-facing chip SSE for internal
-                            # mechanisms (firm_knowledge_check,
-                            # remember, calculator, delegate_agent, etc.).
+                            # internal mechanisms. The model-facing registry
+                            # contains only authoritative domain actions.
                             # The tool still executes; only the chip
                             # frame is skipped. block_index advances
                             # so downstream blocks keep their indices.
@@ -2091,7 +1893,7 @@ async def run_pipeline(
                 # the continuation join even on the interrupted path —
                 # a provider drop mid-continuation can still leave
                 # duplicated text from the previous round.
-                if continuation_count > 0 or _thinking_visible_retries_used > 0:
+                if continuation_count > 0:
                     from cyrenza.pipeline._continuation import (
                         apply_continuation_join as _apply_join,
                     )
@@ -2108,13 +1910,12 @@ async def run_pipeline(
                     total_thinking_tokens += _estimate_tokens(round_thinking)
                 break
 
-            # Continuation rounds (max_tokens or T7 thinking-visible
-            # retry) sometimes re-emit the last sentence of the prior
+            # Continuation rounds after max_tokens sometimes re-emit the last sentence of the prior
             # round, or open with "Sure, continuing where I left off…".
             # Strip both before persisting. Tool-call multi-rounds use
             # plain concat — the model's NEW analysis after a tool
             # result is genuinely new text.
-            if continuation_count > 0 or _thinking_visible_retries_used > 0:
+            if continuation_count > 0:
                 from cyrenza.pipeline._continuation import (
                     apply_continuation_join as _apply_join,
                 )
@@ -2236,47 +2037,6 @@ async def run_pipeline(
                         accumulated_text_len=len(accumulated_text),
                     )
 
-                # Tranche 7 hard gate: visible > thinking contract.
-                # If we've produced a final visible output that is <=
-                # thinking tokens, inject a remediation user message
-                # and loop once more. The remediation tells the model
-                # exactly what's wrong; we accept whatever comes back.
-                # Max one retry — a degenerate model will happily
-                # violate twice, and we'd rather ship once than loop.
-                if (
-                    _thinking_active
-                    and total_thinking_tokens > 0
-                    and output_tokens_delivered <= total_thinking_tokens
-                    and _thinking_visible_retries_used < MAX_THINKING_VISIBLE_RETRIES
-                    and round_text  # nothing to work with otherwise
-                ):
-                    _thinking_visible_retries_used += 1
-                    logger.warning(
-                        "thinking_visible_contract_retry",
-                        agent_id=agent.agent_id,
-                        retry_num=_thinking_visible_retries_used,
-                        thinking_tokens=total_thinking_tokens,
-                        visible_tokens=output_tokens_delivered,
-                    )
-                    try:
-                        _metrics.record_thinking_visible_retry(
-                            agent_id=agent.agent_id,
-                        )
-                    # rationale: agentic loop — optional feature failures must degrade, not crash the stream
-                    except Exception:
-                        pass
-                    # Append assistant turn + thinking-visible remediation.
-                    from cyrenza.pipeline._continuation import (
-                        build_thinking_visible_retry_messages as _build_retry,
-                    )
-                    messages.extend(_build_retry(
-                        round_thinking=round_thinking,
-                        round_thinking_signature=round_thinking_signature,
-                        round_text=round_text,
-                        remediation_text=_THINKING_VISIBLE_REMEDIATION,
-                    ))
-                    continue  # Loop for the retry turn.
-
                 # Discipline gate (2026-05): announce-without-tool.
                 # If the round's visible text announced a tool call
                 # ("I'll search…" / "let me check…") but this round
@@ -2324,121 +2084,6 @@ async def run_pipeline(
                         round_text=round_text,
                     ))
                     continue
-
-                # 2026-05-11 — Production-gate retry.
-                # Agent declared ``produces`` AND user asked for a
-                # deliverable AND no successful create_artifact call
-                # appeared this turn — force one more round that names
-                # the artifact_type the model owes. Closes the gap
-                # where the never-fail-artifact contract only fires on
-                # synthesis failures, not on the model skipping the
-                # tool call entirely.
-                from cyrenza.pipeline._production_gate import (
-                    MAX_PRODUCTION_GATE_RETRIES,
-                )
-                from cyrenza.pipeline._production_gate import (
-                    DetectionResult as _ProdGateResult,
-                )
-                from cyrenza.pipeline._production_gate import (
-                    build_remediation_messages as _build_prod_retry,
-                )
-                from cyrenza.pipeline._production_gate import (
-                    detect as _detect_prod_gate,
-                )
-                # 2026-06-10 (live smoke, P0/P1): the gate must stand down
-                # during the PLANNING phase. A planning turn is REQUIRED to
-                # end without an artifact, and the clamp has removed
-                # create_artifact from tool_defs — firing the gate here
-                # pinned tool_choice to a tool the provider couldn't see,
-                # burning the forced round into all_providers_failed.
-                if _plan_mode_phase == "planning":
-                    _prod_check = _ProdGateResult(triggered=False)
-                else:
-                    _prod_check = _detect_prod_gate(
-                        agent=agent,
-                        # Arc-aware expectation (2026-06-10): on an EXECUTING
-                        # plan-mode turn the user message is just "Proceed."
-                        # — the intent classifier calls that chat, disarming
-                        # the gate on exactly the turn that owes the
-                        # deliverable. An executing arc on a produces-bearing
-                        # agent expects an artifact by construction.
-                        intent_artifact_expected=bool(
-                            getattr(_intent, "artifact_expected", False)
-                        ) or _plan_mode_phase == "executing",
-                        # 2026-06-10 (6b walk): pass the authoritative per-call
-                        # log. _turn_tool_results is a dict keyed by tool name
-                        # holding COMPACT projections (web tools only) — it can
-                        # never contain a create_artifact row, and iterating it
-                        # yielded string keys, crashing the gate mid-turn.
-                        turn_tool_results=all_tool_calls,
-                        round_had_tool_calls=bool(round_tool_calls),
-                    )
-                if (
-                    _prod_check.triggered
-                    and _production_gate_retries_used
-                    < MAX_PRODUCTION_GATE_RETRIES
-                ):
-                    _production_gate_retries_used += 1
-                    # #45 — the prose nudge alone gets ignored; pin
-                    # tool_choice=create_artifact on the retry round so the
-                    # deliverable actually ships.
-                    _force_create_artifact_next_round = True
-                    logger.warning(
-                        "production_gate_retry",
-                        agent_id=agent.agent_id,
-                        primary_produces=_prod_check.primary_produces,
-                        retry_num=_production_gate_retries_used,
-                    )
-                    try:
-                        _metrics.record_production_gate_retry(
-                            agent_id=agent.agent_id,
-                        )
-                    # rationale: agentic loop — optional metric must not crash the stream
-                    except Exception:
-                        pass
-                    messages.extend(_build_prod_retry(
-                        round_thinking=round_thinking,
-                        round_thinking_signature=round_thinking_signature,
-                        round_text=round_text,
-                        primary_produces=_prod_check.primary_produces,
-                    ))
-                    continue
-                elif _prod_check.triggered:
-                    # Retries exhausted: the forced tool_choice=create_artifact
-                    # round was ignored (a weak / free-tier model ships prose and
-                    # returns 0 output on the forced round — proven live with
-                    # gemini-2.5-flash-lite). Deterministic backstop — render the
-                    # prose the model DID produce into the owed deliverable so the
-                    # turn ships a document, not a chat dump. Fully guarded; never
-                    # breaks the turn.
-                    try:
-                        from cyrenza.pipeline._deliverable_backstop import (
-                            render_owed_deliverable,
-                        )
-                        _bs = await render_owed_deliverable(
-                            accumulated_text=accumulated_text,
-                            artifact_type=_prod_check.primary_produces,
-                            agent=agent,
-                            auth=auth,
-                            request=request,
-                            db=db,
-                            redis=redis,
-                            conv=conv,
-                            message_id=message_id,
-                            registry=registry,
-                        )
-                        if _bs and _bs.get("ok"):
-                            logger.warning(
-                                "deliverable_backstop_shipped",
-                                agent_id=agent.agent_id,
-                                artifact_id=_bs.get("artifact_id"),
-                            )
-                    # rationale: backstop is best-effort; never break the turn
-                    except Exception as _bs_err:
-                        logger.error(
-                            "deliverable_backstop_wire_failed",
-                            error=str(_bs_err)[:200],
-                        )
 
                 # 2026-05-11 — Past-tense fabrication retry.
                 # Mirrors the future-tense announce-without-tool gate
@@ -2491,12 +2136,11 @@ async def run_pipeline(
                 # of prior firm work ("we have not previously advised on
                 # X", "the firm has no prior matters involving Y") AND no
                 # firm-knowledge verification tool fired this turn. One
-                # retry forces the model to run firm_knowledge_check (and
+                # retry forces the model to search Firm Intelligence (and
                 # ground/correct) or soften the categorical denial. The
                 # post-finalize chat reviewer remains the nuanced backstop.
                 from cyrenza.pipeline._denial_verification_gate import (
                     MAX_DENIAL_VERIFICATION_RETRIES,
-                    VERIFICATION_TOOL_NAMES,
                 )
                 from cyrenza.pipeline._denial_verification_gate import (
                     build_remediation_messages as _build_denial_retry,
@@ -2504,11 +2148,13 @@ async def run_pipeline(
                 from cyrenza.pipeline._denial_verification_gate import (
                     detect as _detect_denial,
                 )
+                from cyrenza.pipeline._denial_verification_gate import (
+                    turn_has_completed_verification as _has_fi_verification,
+                )
                 _denial_check = _detect_denial(
                     assistant_text=accumulated_text,
-                    turn_called_verification_tool=any(
-                        name in _turn_tool_results
-                        for name in VERIFICATION_TOOL_NAMES
+                    turn_called_verification_tool=_has_fi_verification(
+                        _turn_tool_results,
                     ),
                 )
                 if (
@@ -2791,7 +2437,7 @@ async def run_pipeline(
         # Gate 9 (2026-05-11) — chat-path reviewer. Inline haiku-tier
         # judge inspects the finalized assistant text for discipline
         # violations the artifact reviewer can't see: tool-result
-        # omission, categorical denials without firm_knowledge_check,
+        # omission, categorical denials without Firm Intelligence verification,
         # unverified factual claims, prose tool announcements.
         # Spawned as a background task via task_manager so the haiku
         # call (~50-200ms) doesn't block the user's perceived
@@ -2825,9 +2471,10 @@ async def run_pipeline(
                         should_skip_review as _should_skip_review,
                     )
                     _artifact_shipped = any(
-                        any(t.get("success") for t in lst)
-                        for name, lst in _turn_tool_results.items()
-                        if name == "create_artifact"
+                        call.get("name") == "professional_production"
+                        and not call.get("result_is_error")
+                        and (call.get("input") or {}).get("action") == "produce"
+                        for call in all_tool_calls
                     )
                     _skip, _skip_reason = _should_skip_review(
                         assistant_text=accumulated_text,
@@ -2997,18 +2644,6 @@ async def run_pipeline(
                 error=str(_cr_err)[:200],
             )
 
-        # Phase G — flag if the agent halted at a `## CHECKPOINT` marker
-        # mid-execution. The FE renders a confirm/redirect affordance so
-        # the user can resume the plan with one click.
-        from cyrenza.pipeline.plan_mode import (
-            has_pending_checkpoint as _has_pending_checkpoint,
-        )
-        _awaiting_checkpoint = bool(
-            _plan_mode_active
-            and _plan_mode_phase == "executing"
-            and _has_pending_checkpoint(accumulated_text)
-        )
-
         # 6. Emit message_delta, title (if not yet emitted), and message_stop.
         # 2026-05-20 — citations crossing the wire are converted to the
         # opaque-handle shape. Raw chunk_id / source_file_id never leave
@@ -3024,7 +2659,6 @@ async def run_pipeline(
             input_tokens=total_input_tokens,
             output_tokens=total_output_tokens,
             citations=_wire_citations,
-            awaiting_checkpoint_confirmation=_awaiting_checkpoint,
             # Real model + provider that served the turn (post-fallback).
             # The FE rebinds the message header to this value so a
             # GPT-5.4 fallback turn doesn't display as claude-opus-4-6.
@@ -3148,25 +2782,12 @@ async def run_pipeline(
         # Emit pipeline metrics (Item 24)
         pipeline_duration = (_time.monotonic() - pipeline_start) * 1000
         ttft = ((first_token_time - pipeline_start) * 1000) if first_token_time else None
-        # Phase 4 — surface the thinking-visible retry count as its
-        # own metric so dashboards can tell "12 rounds" (agentic loop)
-        # apart from "2 retries" (contract re-prompts). Before this
-        # change the retry path did ``continue`` without incrementing
-        # ``_round``, so the round counter silently undercounted the
-        # real provider round-trips.
-        _retry_rounds_used = _thinking_visible_retries_used
-        assert len(round_token_counts) + _retry_rounds_used <= (
-            MAX_TOOL_ROUNDS + MAX_THINKING_VISIBLE_RETRIES
-        ), (
-            "round + retry counters exceeded bound — a new retry path "
-            "is leaking. See pipeline/stream.py Phase 4 comment."
-        )
+        assert len(round_token_counts) <= MAX_TOOL_ROUNDS
         logger.info(
             "pipeline_metrics",
             time_to_first_token_ms=round(ttft, 1) if ttft else None,
             total_stream_duration_ms=round(pipeline_duration, 1),
             total_rounds=len(round_token_counts),
-            thinking_visible_retry_rounds=_retry_rounds_used,
             total_input_tokens=total_input_tokens,
             total_output_tokens_consumed=total_output_tokens,  # What the LLM generated
             output_tokens_delivered=output_tokens_delivered,    # What reached the client (billed)
@@ -3206,57 +2827,6 @@ async def run_pipeline(
             )
         _metrics.stream_ended()
 
-        # Thinking-vs-visible compliance audit. The system prompt
-        # carries a HARD contract: visible response MUST be longer
-        # than the thinking block. When this is violated, the agent
-        # did deep reasoning without surfacing it as work product —
-        # exactly the bug the user raised. Log loudly + record a
-        # metric so we can dashboard + alert on chronic violators.
-        if _thinking_active and total_thinking_tokens > 0:
-            _visible_tokens = output_tokens_delivered or 0
-            _ratio = (
-                round(_visible_tokens / total_thinking_tokens, 3)
-                if total_thinking_tokens else None
-            )
-            _violated = _visible_tokens <= total_thinking_tokens
-            if _violated:
-                # Tranche 7: the hard gate already got one retry.
-                # Landing here with a violation means the retry also
-                # violated — a double-violation. Ship what we have;
-                # don't loop indefinitely.
-                _event = (
-                    "thinking_visible_contract_double_violation"
-                    if _thinking_visible_retries_used > 0
-                    else "thinking_exceeds_visible_contract_violation"
-                )
-                logger.warning(
-                    _event,
-                    agent_id=agent.agent_id,
-                    thinking_tokens=total_thinking_tokens,
-                    visible_tokens=_visible_tokens,
-                    visible_to_thinking_ratio=_ratio,
-                    model=active_model_info.model_id,
-                    retries_used=_thinking_visible_retries_used,
-                )
-            else:
-                logger.info(
-                    "thinking_visible_ratio",
-                    agent_id=agent.agent_id,
-                    thinking_tokens=total_thinking_tokens,
-                    visible_tokens=_visible_tokens,
-                    visible_to_thinking_ratio=_ratio,
-                    retries_used=_thinking_visible_retries_used,
-                )
-            try:
-                _metrics.record_thinking_visible_ratio(
-                    agent_id=agent.agent_id,
-                    ratio=_ratio if _ratio is not None else 0.0,
-                    violated=_violated,
-                )
-            # rationale: agentic loop — optional feature failures must degrade, not crash the stream
-            except Exception:
-                pass
-
         # 7. (Phase 2) Persist happened BEFORE message_stop above — see the
         # "Persist + commit BEFORE message_stop" block. The post-stop slot
         # is reserved for billing + background tasks only, neither of
@@ -3291,48 +2861,6 @@ async def run_pipeline(
             await db.rollback()
             logger.error("usage_recording_failed", error=str(e),
                          conversation_id=conv.id if conv else None)
-
-        # 9. Background tasks (non-critical — fire and forget)
-        try:
-            # Title generation is now inline (before message_stop) — no background task needed.
-
-            # Extract and store memories from this conversation.
-            # Phase 5: no more silent [:4000] truncation. Long assistant
-            # responses are digested via a cheap LLM so mid-response facts
-            # make it into the memory store.
-            if accumulated_text and conv:
-                from cyrenza.memory.store import (
-                    _build_extraction_text,
-                    extract_and_store_memories,
-                )
-
-                async def _extract_with_digest():
-                    try:
-                        conversation_text = await _build_extraction_text(
-                            user_message=request.message,
-                            assistant_text=accumulated_text,
-                        )
-                        await extract_and_store_memories(
-                            conversation_id=conv.id,
-                            tenant_id=auth.tenant_id,
-                            user_id=auth.user_id,
-                            workspace_id=request.workspace_id,
-                            agent_id=agent.agent_id,
-                            conversation_text=conversation_text,
-                        )
-                    # rationale: agentic loop — optional feature failures must degrade, not crash the stream
-                    except Exception as e:
-                        logger.warning("memory_extraction_background_failed", error=str(e))
-
-                from cyrenza.observability.task_manager import spawn as _spawn_task
-                _spawn_task(
-                    f"memory_extract:{request.conversation_id or 'no-conv'}",
-                    _extract_with_digest(),
-                )
-
-        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
-        except Exception as e:
-            logger.warning("background_task_launch_failed", error=str(e))
 
     except TimeoutError:
         logger.error("pipeline_timeout", seconds=settings.streaming_timeout_seconds, stream_id=stream_id)
@@ -3841,9 +3369,7 @@ async def _resolve_agent(
 
     Resolution priority (each step validates tenant membership):
       1. Explicit ``request.agent_id`` — tenant-validated before return
-      2. Conversation continuation lock — tenant re-validated on every turn;
-         bypassable via ``request.override_routing=True``
-      3. Auto-route via route_to_agent — tenant filtering enforced in the
+      2. Auto-route the current request — tenant filtering enforced in the
          router itself (Phase 2 of the cascade)
 
     Returns (agent, routing_decision) so the pipeline can stream routing
@@ -3886,39 +3412,7 @@ async def _resolve_agent(
         )
         return agent, decision
 
-    # 2. Conversation continuation (tenant re-validated; override bypassable)
-    if (
-        request.conversation_id
-        and db
-        and not getattr(request, "override_routing", False)
-    ):
-        from cyrenza.models import ConversationRow
-        try:
-            conv = await db.get(ConversationRow, request.conversation_id)
-        # rationale: agentic loop — optional feature failures must degrade, not crash the stream
-        except Exception:
-            conv = None
-        if (
-            conv
-            and conv.agent_id
-            and conv.tenant_id == auth.tenant_id
-            and _agent_in_allowed_set(conv.agent_id)
-        ):
-            existing_agent = registry.get(conv.agent_id)
-            if existing_agent:
-                decision = RouteDecision(
-                    agent_id=existing_agent.agent_id,
-                    agent_name=existing_agent.name,
-                    industry=existing_agent.industry,
-                    confidence=1.0,
-                    reason="Continuing conversation with same agent",
-                    source="continuation",
-                    confidence_tier="high",
-                )
-                return existing_agent, decision
-
-
-    # 3. Auto-route via the new router (tenant filter enforced inside)
+    # Route every non-explicit turn from its current professional purpose.
     agent, decision = await route_to_agent(
         request.message,
         registry,
@@ -3988,14 +3482,8 @@ def _build_messages(
     user_message: str,
     agent_spec: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    """Assemble the message list: few-shot examples, history, and new input."""
-    messages: list[dict[str, Any]] = []
-
-    few_shot = build_few_shot_messages(agent_spec)
-    messages.extend(few_shot)
-
-    # Conversation history
-    messages.extend(history)
+    """Assemble the current conversation and new input."""
+    messages: list[dict[str, Any]] = list(history)
 
     # New user message
     messages.append({"role": "user", "content": user_message})

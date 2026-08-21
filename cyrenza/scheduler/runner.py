@@ -96,58 +96,12 @@ async def scheduler_loop(interval: int = 60) -> None:
             # indefinitely after Cyrenza has revoked local access.
             await _run_auth0_deprovisioning_drainer()
 
-            # Tier A2 — batch_run recovery drainer (every 60s).
-            # Picks up rows stuck in ``processing`` (pod crash) or
-            # ``retrying`` (deterministic failure backing off) and
-            # resumes them via the orchestrator with per-doc
-            # checkpoint replay.
-            await _run_batch_run_drainer()
-
         except asyncio.CancelledError:
             logger.info("scheduler_stopped")
             break
         # rationale: scheduler best-effort — one job's failure must not kill the tick loop
         except Exception as e:
             logger.error("scheduler_error", error=str(e))
-
-
-async def _run_batch_run_drainer() -> None:
-    """Tier A2 — drain up to 5 recoverable ``batch_runs`` rows per
-    tick. Low cap (5 vs 25 for firm-knowledge) because each row can
-    do 100 LLM calls' worth of work; running more than a handful
-    per tick would saturate the provider limiter.
-
-    Session-per-tick, commit once, swallow any drainer-level error
-    so one tick's bug doesn't kill the scheduler loop.
-
-    The drainer scans ``batch_runs`` across all tenants using the
-    dedicated worker database identity.
-    Per-row processing inside ``drain_batch_runs`` still uses the
-    row's ``tenant_id`` via ``OrchestratorContext`` for all queries,
-    preserving tenant boundaries at the query level.
-    """
-    try:
-        from cyrenza.db import get_redis, get_worker_session
-        from cyrenza.tools.batch.worker import drain_batch_runs
-        redis = get_redis()
-        async for session in get_worker_session():
-            try:
-                processed = await drain_batch_runs(
-                    session, redis, max_batch=5,
-                )
-                if processed:
-                    await session.commit()
-                    logger.debug(
-                        "batch_run_drained", processed=processed,
-                    )
-            finally:
-                await session.close()
-            break
-    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
-    except Exception as e:
-        logger.warning(
-            "batch_run_drainer_failed", error=str(e)[:300],
-        )
 
 
 async def _run_connected_intake_recovery() -> None:

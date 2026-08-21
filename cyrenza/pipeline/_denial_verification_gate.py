@@ -1,35 +1,20 @@
-"""Verification-Before-Denial gate (#28, 2026-06-05).
+"""Verification-Before-Denial gate.
 
-CLAUDE.md core principle #10: an agent must run ``firm_knowledge_check``
+An agent must run ``firm_intelligence``
 before stating that the firm has not previously produced / concluded /
 committed to / worked on X. A categorical denial of prior firm work
 WITHOUT that check is out of bounds.
 
-Until now this was enforced two soft ways only:
-
-  * the system prompt *asks* the model to verify first (guidance), and
-  * the chat reviewer (:mod:`cyrenza.pipeline._chat_reviewer`) fires a
-    ``categorical_denial_without_verification`` issue — but it runs
-    POST-finalize as a fire-and-forget background task, so the
-    unverified denial has already streamed to the user. It produces a
-    badge + a metric, not a correction.
-
-This module closes the gap *in the loop*. It mirrors the established
-remediation-gate pattern in :mod:`cyrenza.pipeline._announce_without_tool`
-and :mod:`cyrenza.pipeline._production_gate`: a cheap regex detector fires
+This module enforces that boundary in the loop. A cheap regex detector fires
 at the agentic loop's natural-exit point (a round that ends with no tool
 calls). When the accumulated visible text contains a categorical denial of
 prior firm work AND no firm-knowledge verification tool was called this
 turn, we inject one remediation user-turn and loop once more. The model
-either (1) calls ``firm_knowledge_check`` and grounds the finding, or
+either (1) calls ``firm_intelligence`` and grounds the finding, or
 (2) softens the categorical denial into a clearly-unverified framing.
 
-Layered design:
-  * THIS gate — zero-latency, in-loop, catches the clear categorical
-    cases before they ship. One retry, then it ships (the reviewer + the
-    user see the second occurrence).
-  * the chat reviewer — Haiku-tier, post-finalize, nuanced backstop +
-    durable badge for what the regex didn't catch.
+The editorial reviewer remains a nuanced post-finalization backstop, while
+this deterministic gate catches clear cases before they ship.
 
 False-positive control is deliberate: the patterns anchor on a
 FIRM/WE subject + a denial of PRIOR WORK or EXISTENCE. A document
@@ -43,14 +28,21 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-# The firm-knowledge verification tools whose presence this turn proves
-# the agent actually checked prior firm work before denying it. Both
-# query firm-generated content: firm_knowledge_check is the canonical
-# Verification-Before-Denial tool; firm_knowledge_corpus_search is the
-# broader firm-corpus query (mode='all_firm'). Either satisfies the gate.
-VERIFICATION_TOOL_NAMES: frozenset[str] = frozenset(
-    {"firm_knowledge_check", "firm_knowledge_corpus_search"}
-)
+# Structured Firm Intelligence is the authoritative verification surface.
+VERIFICATION_TOOL_NAMES: frozenset[str] = frozenset({"firm_intelligence"})
+
+
+def turn_has_completed_verification(
+    turn_tool_results: dict[str, list[dict]],
+) -> bool:
+    """Require a completed, query-scoped combined FI search—not just a call."""
+
+    return any(
+        item.get("verification_complete") is True
+        and bool(item.get("verification_query"))
+        for name in VERIFICATION_TOOL_NAMES
+        for item in turn_tool_results.get(name, [])
+    )
 
 
 # Subject anchor — the denial must be about the FIRM / US, not a third
@@ -124,8 +116,8 @@ def detect(
     Args:
       assistant_text: the full visible text accumulated this turn
         (across every round of the agentic loop).
-      turn_called_verification_tool: True if ``firm_knowledge_check`` or
-        ``firm_knowledge_corpus_search`` fired this turn (success or
+      turn_called_verification_tool: True if ``firm_intelligence`` fired this
+        turn (success or
         failure — the point is the agent *attempted* verification).
 
     Returns:
@@ -150,12 +142,12 @@ def detect(
 DENIAL_VERIFICATION_REMEDIATION_TEXT = (
     "You stated that the firm has not previously done / has no prior "
     "work on / has no record of something — a categorical denial of "
-    "prior firm work — but you did not call firm_knowledge_check this "
+    "prior firm work — but you did not call firm_intelligence this "
     "turn. A categorical denial about the firm's own history without "
     "verifying it is out of bounds: the firm may well have prior work "
     "you didn't check for.\n\n"
     "Choose one and produce the corrected response:\n"
-    " 1. CALL firm_knowledge_check (or firm_knowledge_corpus_search) "
+    " 1. CALL firm_intelligence with action=search "
     "now. If it returns prior work, cite it with a [FIRM:...] marker "
     "and correct the denial. If it genuinely returns nothing, you may "
     "then state the absence — grounded in the check you just ran.\n"
@@ -164,7 +156,7 @@ DENIAL_VERIFICATION_REMEDIATION_TEXT = (
     "far\" — so the user understands you have not verified the firm's "
     "full history.\n\n"
     "Pick one. Do not assert a categorical denial of prior firm work "
-    "in a turn where you ran no firm_knowledge_check."
+    "in a turn where you ran no Firm Intelligence search."
 )
 
 
@@ -210,6 +202,7 @@ __all__ = [
     "DENIAL_VERIFICATION_REMEDIATION_TEXT",
     "MAX_DENIAL_VERIFICATION_RETRIES",
     "VERIFICATION_TOOL_NAMES",
+    "turn_has_completed_verification",
     "DenialGateResult",
     "build_remediation_messages",
     "detect",

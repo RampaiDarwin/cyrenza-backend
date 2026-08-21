@@ -39,6 +39,8 @@ from cyrenza.models import (
     PropertyRow,
     UserRow,
     VaultFileRow,
+    WorkspaceMemberRow,
+    WorkspaceRow,
 )
 
 router = APIRouter(tags=["cre-deals"])
@@ -1145,7 +1147,9 @@ async def create_diligence_issue(
     member = await require_workspace_member(
         deal.workspace_id, auth, session, min_role="editor",
     )
-    await _validate_issue_owner(body.owner_user_id, auth, session)
+    await _validate_issue_owner(
+        body.owner_user_id, deal.workspace_id, auth, session,
+    )
     row = DealDiligenceIssueRow(
         tenant_id=auth.tenant_id,
         workspace_id=deal.workspace_id,
@@ -1262,7 +1266,9 @@ async def update_diligence_issue(
         await require_workspace_member(
             deal.workspace_id, auth, session, min_role="admin",
         )
-    await _validate_issue_owner(changes.get("owner_user_id"), auth, session)
+    await _validate_issue_owner(
+        changes.get("owner_user_id"), deal.workspace_id, auth, session,
+    )
     for field_name, value in changes.items():
         setattr(row, field_name, value)
     if row.status in {"resolved", "dismissed", "accepted_risk"}:
@@ -1573,6 +1579,7 @@ def _serialize_variance(row: DealVarianceRow) -> dict[str, Any]:
 
 async def _validate_issue_owner(
     user_id: str | None,
+    workspace_id: str,
     auth: AuthContext,
     session,
 ) -> None:
@@ -1584,7 +1591,17 @@ async def _validate_issue_owner(
         or user.tenant_id != auth.tenant_id
         or user.status != "active"
     ):
-        raise HTTPException(400, "Issue owner must be active in this tenant")
+        raise HTTPException(400, "Issue owner must be active in this workspace")
+    workspace = await session.get(WorkspaceRow, workspace_id)
+    membership = await session.scalar(select(WorkspaceMemberRow.id).where(
+        WorkspaceMemberRow.tenant_id == auth.tenant_id,
+        WorkspaceMemberRow.workspace_id == workspace_id,
+        WorkspaceMemberRow.user_id == user_id,
+    ))
+    if workspace is None or (
+        workspace.owner_id != user_id and membership is None
+    ):
+        raise HTTPException(400, "Issue owner must be active in this workspace")
 
 
 def _serialize_issue(

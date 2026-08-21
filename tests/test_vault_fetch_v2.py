@@ -1,8 +1,7 @@
-"""Tests for the three split vault-fetch tools (Tranche 7).
+"""Tests for the internal Vault evidence readers.
 
-Covers ``vault_fetch_file`` (single-file / indexed-chunks / tabular),
-``vault_fetch_chunks`` (query-scoped), and ``vault_fetch_folder``
-(fan-out + soft/hard redirect behaviour).
+Covers single-file, indexed-chunk and tabular evidence reads used by the
+``vault_evidence`` domain action.
 
 The Weaviate + storage-backend dependencies are mocked — these tests
 exercise dispatch logic, response shape, and the routing-redirect
@@ -12,16 +11,14 @@ the tabular unit tests.
 
 from __future__ import annotations
 
-import uuid
 from unittest.mock import AsyncMock
 
 import pytest
 
-from cyrenza.models import VaultFileRow, VaultFolderRow
+from cyrenza.models import VaultFileRow
 from cyrenza.tools.base import ToolContext
 from cyrenza.tools.vault_fetch_chunks import VaultFetchChunksTool
 from cyrenza.tools.vault_fetch_file import VaultFetchFileTool
-from cyrenza.tools.vault_fetch_folder import VaultFetchFolderTool
 
 TENANT = "t-fetch"
 WORKSPACE = "ws-fetch"
@@ -43,17 +40,6 @@ async def _seed_file(
     db_session.add(f)
     await db_session.flush()
     return f
-
-
-async def _seed_folder(db_session, *, name="Target", fid=None):
-    folder = VaultFolderRow(
-        id=fid or str(uuid.uuid4()),
-        tenant_id=TENANT, workspace_id=WORKSPACE, parent_id=None,
-        name=name, path=name, owner_id=USER,
-    )
-    db_session.add(folder)
-    await db_session.flush()
-    return folder
 
 
 def _ctx(db_session):
@@ -234,99 +220,7 @@ async def test_chunks_rejects_unindexed_file(db_session, monkeypatch):
     )
     assert result.is_error
     assert "not indexed" in (result.error_message or "").lower()
-    assert "vault_fetch_file" in (result.error_message or "")
-
-
-# ---------------------------------------------------------------
-# vault_fetch_folder
-# ---------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_folder_missing_folder_id_400(db_session, monkeypatch):
-    monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation",
-                        AsyncMock(return_value=None))
-    tool = VaultFetchFolderTool()
-    result = await tool.execute({}, _ctx(db_session))
-    assert result.is_error
-    assert "folder_id is required" in (result.error_message or "")
-
-
-@pytest.mark.asyncio
-async def test_folder_small_folder(db_session, monkeypatch):
-    folder = await _seed_folder(db_session, name="Small", fid="fld-small")
-    for i in range(5):
-        await _seed_file(db_session, fid=f"sm-{i}", folder_id=folder.id,
-                         doc_type="pdf", indexed=False)
-    monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation",
-                        AsyncMock(return_value=None))
-    tool = VaultFetchFolderTool()
-    result = await tool.execute({"folder_id": folder.id}, _ctx(db_session))
-    assert not result.is_error
-    assert result.data["mode"] == "folder_fanout"
-    assert result.data["file_count"] == 5
-    assert result.data.get("routing_redirected") is False
-
-
-@pytest.mark.asyncio
-async def test_folder_mid_folder_soft_redirect(db_session, monkeypatch):
-    """21-100 files → fan-out + suggested_next_action hint."""
-    folder = await _seed_folder(db_session, name="Mid", fid="fld-mid")
-    for i in range(30):
-        await _seed_file(db_session, fid=f"md-{i}", folder_id=folder.id,
-                         doc_type="pdf", indexed=False)
-    monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation",
-                        AsyncMock(return_value=None))
-    tool = VaultFetchFolderTool()
-    result = await tool.execute({"folder_id": folder.id}, _ctx(db_session))
-    assert not result.is_error
-    assert result.data["file_count"] == 30
-    assert result.data.get("suggested_next_action")
-    assert result.data["suggested_next_action"]["tool"] == "batch_process"
-    assert len(result.data["files"]) == 20
-    assert result.data["truncated_files"] == 10
-
-
-@pytest.mark.asyncio
-async def test_folder_big_folder_hard_refuse(db_session, monkeypatch):
-    """>100 files → ToolResult.error with routing redirect."""
-    folder = await _seed_folder(db_session, name="Big", fid="fld-big")
-    for i in range(120):
-        await _seed_file(db_session, fid=f"bg-{i}", folder_id=folder.id,
-                         doc_type="pdf", indexed=False)
-    monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation",
-                        AsyncMock(return_value=None))
-    tool = VaultFetchFolderTool()
-    result = await tool.execute({"folder_id": folder.id}, _ctx(db_session))
-    assert result.is_error
-    assert "batch_process" in (result.error_message or "").lower()
-
-
-@pytest.mark.asyncio
-async def test_folder_not_found(db_session, monkeypatch):
-    monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation",
-                        AsyncMock(return_value=None))
-    tool = VaultFetchFolderTool()
-    result = await tool.execute({"folder_id": "no-such-folder"}, _ctx(db_session))
-    assert result.is_error
-    assert "not found" in (result.error_message or "").lower()
-
-
-@pytest.mark.asyncio
-async def test_folder_routing_response_shape_is_structured(db_session, monkeypatch):
-    """Soft-redirect hint contains ``tool`` + ``reason`` +
-    ``recommended_input`` keys so the agent can act mechanically."""
-    folder = await _seed_folder(db_session, name="Hint", fid="fld-hint")
-    for i in range(25):
-        await _seed_file(db_session, fid=f"h-{i}", folder_id=folder.id,
-                         doc_type="pdf", indexed=False)
-    monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation",
-                        AsyncMock(return_value=None))
-    tool = VaultFetchFolderTool()
-    result = await tool.execute({"folder_id": folder.id}, _ctx(db_session))
-    sna = result.data["suggested_next_action"]
-    assert set(sna.keys()) >= {"tool", "reason", "recommended_input"}
-    assert sna["tool"] == "batch_process"
+    assert "canonical file" in (result.error_message or "")
 
 
 # ---------------------------------------------------------------

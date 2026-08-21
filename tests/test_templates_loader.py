@@ -43,7 +43,6 @@ def test_registry_retains_cre_baseline_types():
         "cre_investment_memo", "due_diligence", "credit_analysis",
         "credit_memo", "cre_valuation", "valuation", "lease_abstract",
         "underwriting_memo", "rfp_response", "estoppel_certificate_review",
-        "corpus_analysis",
     }
     missing = original - set(TEMPLATES.keys())
     assert not missing, f"original templates dropped: {missing}"
@@ -152,7 +151,7 @@ def test_type_guidance_populated_for_every_domain_template():
     domain_types = {
         "cre_investment_memo", "due_diligence", "credit_analysis",
         "credit_memo", "cre_valuation", "lease_abstract", "underwriting_memo",
-        "rfp_response", "estoppel_certificate_review", "corpus_analysis",
+        "rfp_response", "estoppel_certificate_review",
         "valuation",
     }
     for t in domain_types:
@@ -207,7 +206,6 @@ EXPECTED_SECTION_COUNTS = {
     "underwriting_memo": 9,
     "rfp_response": 7,
     "estoppel_certificate_review": 7,
-    "corpus_analysis": 7,
 }
 
 

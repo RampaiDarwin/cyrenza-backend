@@ -47,7 +47,7 @@ def test_enum_contains_a_sample_of_cre_domain_templates():
         "cre_investment_memo", "lease_abstract", "credit_memo",
         "underwriting_memo", "rent_roll_analysis", "rfp_response",
         "estoppel_certificate_review", "zoning_and_entitlements_memo",
-        "corpus_analysis", "cre_valuation",
+        "cre_valuation",
     }
     missing = expected_samples - enum
     assert not missing, f"{len(missing)} CRE types missing from enum: {missing}"
@@ -75,7 +75,7 @@ def test_helper_returns_list():
     out = _artifact_type_enum()
     assert isinstance(out, list)
     assert all(isinstance(t, str) for t in out)
-    assert len(out) >= 47
+    assert len(out) >= 46
 
 
 def test_description_calls_out_auto_generation():

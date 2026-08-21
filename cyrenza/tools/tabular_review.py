@@ -2,46 +2,92 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 
+from cyrenza.cre.native_tables import (
+    NativeReviewTableConflictError,
+    NativeReviewTableNotFoundError,
+    fetch_native_rows,
+    load_native_row,
+    review_native_row,
+    sync_native_document_review_status,
+)
+from cyrenza.cre.review_schemas import review_schema
+from cyrenza.cre.tables import (
+    CreTableTargetNotFoundError,
+    fetch_table_rows,
+    load_table_row,
+    mark_row_reviewed,
+    sync_document_review_status,
+)
 from cyrenza.cre.tabular import (
     execute_run,
     fail_run,
+    mark_dependents_stale,
+    promote_cell,
     record_activity,
     referenced_columns,
+    utcnow,
     validate_column_definition,
 )
 from cyrenza.models import (
+    DealDiligenceIssueRow,
     DealDocumentRow,
+    DealReviewTableRow,
     DealRow,
+    DealTabularCellRevisionRow,
     DealTabularCellRow,
     DealTabularColumnRow,
+    DealTabularCommentRow,
     DealTabularReviewRow,
     DealTabularRowSourceRow,
     DealTabularRunRow,
     DealTabularSubjectRow,
+    DealVarianceRow,
+    FirmTabularTemplateRow,
+    PropertyRow,
     VaultFileRow,
 )
+from cyrenza.tools.authorization import resolve_actor_workspace_role
 from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
 
-class TabularReviewTool(BaseTool):
+class DealReviewTool(BaseTool):
     """Operate saved reviews without making conversational state authoritative."""
 
     user_visible = True
 
+    def authorization_requirement(self, args: dict[str, Any]):
+        from cyrenza.tools.authorization import ToolAuthorizationRequirement
+
+        action = str(args.get("action") or "")
+        if action in {
+            "review_schema", "get_table", "list_variances", "list_diligence",
+            "list", "summarize", "get_grid", "propose_promotion",
+            "list_templates", "export_ready",
+        }:
+            return ToolAuthorizationRequirement("viewer", "read")
+        if action == "update_diligence" and args.get("status") == "accepted_risk":
+            return ToolAuthorizationRequirement("admin", "review")
+        if action == "save_template":
+            return ToolAuthorizationRequirement("admin", "manage_firm_templates")
+        return ToolAuthorizationRequirement("editor", "review")
+
     @property
     def name(self) -> str:
-        return "tabular_review"
+        return "deal_review"
 
     @property
     def description(self) -> str:
         return (
-            "Create, configure, run, inspect, or propose promotion from a saved "
-            "Tabular Review inside the active CRE Deal. A Deal can have several "
+            "Operate the evidence-review environment of the active CRE Deal. "
+            "Inspect the Deal-specific CRE review schema and schedules, govern "
+            "review status, reconcile conflicting evidence, maintain the diligence "
+            "register, and create or run saved Tabular Reviews. A Deal can have several "
             "Reviews. Rows represent CRE evidence or subjects and columns represent "
             "typed extraction, analysis, classification, manual input, conditional "
             "work, or deterministic calculation. Never invent a Deal ID. Custom "
@@ -57,11 +103,36 @@ class TabularReviewTool(BaseTool):
                 "action": {
                     "type": "string",
                     "enum": [
+                        "review_schema", "get_table", "review_rows",
+                        "list_variances", "resolve_variance",
+                        "list_diligence", "create_diligence", "update_diligence",
                         "list", "create", "add_column", "add_row", "add_source", "run",
-                        "summarize", "propose_promotion",
+                        "summarize", "get_grid", "update_cell", "review_cells",
+                        "add_comment", "resolve_comment", "propose_promotion",
+                        "promote", "list_templates", "save_template",
+                        "export_ready", "sync_diligence",
                     ],
                 },
                 "review_id": {"type": "string"},
+                "table_name": {"type": "string"},
+                "status": {"type": ["string", "null"]},
+                "materiality": {"type": ["string", "null"]},
+                "category": {"type": ["string", "null"]},
+                "severity": {"type": ["string", "null"]},
+                "query": {"type": ["string", "null"]},
+                "sort": {"type": "string"},
+                "order": {"type": "string", "enum": ["asc", "desc"]},
+                "offset": {"type": "integer", "minimum": 0},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 500},
+                "variance_id": {"type": "string"},
+                "issue_id": {"type": "string"},
+                "description": {"type": "string"},
+                "impact": {"type": ["string", "null"]},
+                "recommendation": {"type": ["string", "null"]},
+                "resolution": {"type": ["string", "null"]},
+                "evidence": {"type": "array", "items": {"type": "object"}},
+                "owner_user_id": {"type": ["string", "null"]},
+                "due_date": {"type": ["string", "null"], "format": "date"},
                 "title": {"type": "string"},
                 "purpose": {"type": "string"},
                 "row_subject_type": {"type": "string"},
@@ -77,6 +148,28 @@ class TabularReviewTool(BaseTool):
                 "idempotency_key": {"type": "string"},
                 "cell_id": {"type": "string"},
                 "canonical_key": {"type": "string"},
+                "expected_revision": {"type": "integer", "minimum": 0},
+                "value": {},
+                "display_value": {"type": "string"},
+                "reason": {"type": "string"},
+                "review_status": {"type": "string"},
+                "is_locked": {"type": "boolean"},
+                "flag": {"type": ["string", "null"]},
+                "assigned_user_id": {"type": ["string", "null"]},
+                "cell_ids": {"type": "array", "items": {"type": "string"}},
+                "bulk_action": {
+                    "type": "string",
+                    "enum": ["review", "verify", "reject", "lock", "unlock", "assign", "flag", "clear_flag"],
+                },
+                "comment_id": {"type": "string"},
+                "comment": {"type": "string"},
+                "column_id": {"type": "string"},
+                "scope_type": {"type": "string"},
+                "scope_id": {"type": ["string", "null"]},
+                "data_type": {"type": "string"},
+                "unit": {"type": ["string", "null"]},
+                "currency": {"type": ["string", "null"]},
+                "template_name": {"type": "string"},
             },
             "required": ["action"],
         }
@@ -107,6 +200,40 @@ class TabularReviewTool(BaseTool):
                 code=ErrorCode.VALIDATION,
             )
         action = str(args.get("action") or "")
+        if action == "review_schema":
+            property_row = (
+                await ctx.db.get(PropertyRow, deal.property_id)
+                if deal.property_id else None
+            )
+            return ToolResult.success({
+                "deal_id": deal.id,
+                **review_schema(
+                    property_row.asset_class if property_row else None,
+                    deal.deal_type,
+                ),
+            })
+
+        if action == "get_table":
+            return await self._get_cre_table(args, ctx, deal)
+
+        if action == "review_rows":
+            return await self._review_cre_rows(args, ctx, deal)
+
+        if action == "list_variances":
+            return await self._list_variances(args, ctx, deal)
+
+        if action == "resolve_variance":
+            return await self._resolve_variance(args, ctx, deal)
+
+        if action == "list_diligence":
+            return await self._list_diligence(args, ctx, deal)
+
+        if action == "create_diligence":
+            return await self._create_diligence(args, ctx, deal)
+
+        if action == "update_diligence":
+            return await self._update_diligence(args, ctx, deal)
+
         if action == "list":
             reviews = list((await ctx.db.scalars(select(DealTabularReviewRow).where(
                 DealTabularReviewRow.deal_id == deal.id,
@@ -120,6 +247,18 @@ class TabularReviewTool(BaseTool):
                     "status": item.status, "version": item.version,
                 } for item in reviews],
             }, preview_text=f"{len(reviews)} saved Tabular Reviews")
+
+        if action == "sync_diligence":
+            from cyrenza.cre.diligence import sync_material_variance_issues
+
+            changed = await sync_material_variance_issues(
+                ctx.db, deal=deal, created_by_user_id=ctx.user_id,
+            )
+            await ctx.db.commit()
+            return ToolResult.success(
+                {"deal_id": deal.id, "changed": changed},
+                preview_text=f"Diligence register synchronized: {changed} changes",
+            )
 
         if action == "create":
             title = str(args.get("title") or "").strip()
@@ -155,6 +294,295 @@ class TabularReviewTool(BaseTool):
         review = await self._review(ctx, deal, review_id)
         if review is None:
             return ToolResult.error("Tabular Review not found.", code=ErrorCode.NOT_FOUND)
+
+        if action == "get_grid":
+            columns = list((await ctx.db.scalars(select(DealTabularColumnRow).where(
+                DealTabularColumnRow.review_id == review.id,
+            ).order_by(DealTabularColumnRow.position))).all())
+            rows = list((await ctx.db.scalars(select(DealTabularSubjectRow).where(
+                DealTabularSubjectRow.review_id == review.id,
+            ).order_by(DealTabularSubjectRow.position).limit(500))).all())
+            cells = list((await ctx.db.scalars(select(DealTabularCellRow).where(
+                DealTabularCellRow.review_id == review.id,
+            ))).all())
+            return ToolResult.success({
+                "review_id": review.id,
+                "columns": [_column_payload(row) for row in columns],
+                "rows": [_row_payload(row) for row in rows],
+                "cells": [_cell_payload(row) for row in cells],
+            })
+
+        if action == "update_cell":
+            cell = await ctx.db.scalar(select(DealTabularCellRow).where(
+                DealTabularCellRow.id == str(args.get("cell_id") or ""),
+                DealTabularCellRow.review_id == review.id,
+            ).with_for_update())
+            if cell is None:
+                return ToolResult.error("Tabular cell not found.", code=ErrorCode.NOT_FOUND)
+            expected = int(args.get("expected_revision") if args.get("expected_revision") is not None else cell.revision_number)
+            if cell.revision_number != expected:
+                return ToolResult.error("Cell changed; reload before saving.", code=ErrorCode.VALIDATION)
+            requested_status = args.get("review_status")
+            has_value = "value" in args
+            has_display = "display_value" in args
+            value_changed = (
+                (has_value and args.get("value") != cell.value)
+                or (has_display and args.get("display_value") != cell.display_value)
+            )
+            if cell.is_locked and (value_changed or args.get("is_locked") is not False):
+                return ToolResult.error("Unlock this verified cell before changing it.", code=ErrorCode.VALIDATION)
+            # Validate the complete transition before mutating the ORM row. A
+            # validation error must not leave pending changes in the shared
+            # Assistant database session.
+            if requested_status == "verified" and (
+                value_changed
+                or cell.review_status != "reviewed"
+                or cell.reviewed_by_user_id == ctx.user_id
+            ):
+                return ToolResult.error(
+                    "Verification requires an independently reviewed, unchanged cell.",
+                    code=ErrorCode.VALIDATION,
+                )
+            if requested_status not in {None, "reviewed", "verified", "rejected"}:
+                return ToolResult.error("Unsupported cell review status.", code=ErrorCode.VALIDATION)
+            resulting_status = requested_status or ("reviewed" if value_changed else cell.review_status)
+            if args.get("is_locked") is True and resulting_status != "verified":
+                return ToolResult.error("Only verified cells can be locked.", code=ErrorCode.VALIDATION)
+            if "assigned_user_id" in args and args.get("assigned_user_id"):
+                if not await _is_workspace_user(ctx, args["assigned_user_id"]):
+                    return ToolResult.error(
+                        "Assignee must belong to the Deal workspace.",
+                        code=ErrorCode.VALIDATION,
+                    )
+            if value_changed:
+                reason = str(args.get("reason") or "").strip()
+                if not reason:
+                    return ToolResult.error("A professional correction reason is required.", code=ErrorCode.VALIDATION)
+                next_value = args.get("value") if has_value else cell.value
+                ctx.db.add(DealTabularCellRevisionRow(
+                    tenant_id=cell.tenant_id, workspace_id=cell.workspace_id,
+                    deal_id=cell.deal_id, review_id=cell.review_id, cell_id=cell.id,
+                    revision_number=cell.revision_number + 1,
+                    previous_value=cell.value, value=next_value, reason=reason,
+                    changed_by_user_id=ctx.user_id,
+                ))
+                cell.value = next_value
+                if has_display:
+                    cell.display_value = args.get("display_value")
+                cell.revision_number += 1
+                cell.execution_status = "completed"
+                cell.error = None
+                cell.is_stale = False
+                cell.promoted_field_id = None
+                cell.review_status = "reviewed"
+                cell.reviewed_by_user_id = ctx.user_id
+                cell.reviewed_at = utcnow()
+                await mark_dependents_stale(
+                    ctx.db, review_id=review.id,
+                    source_column_id=cell.column_id, row_id=cell.row_id,
+                )
+            if requested_status == "verified":
+                cell.review_status = "verified"
+                cell.verified_by_user_id = ctx.user_id
+                cell.verified_at = utcnow()
+            elif requested_status in {"reviewed", "rejected"}:
+                cell.review_status = requested_status
+                cell.reviewed_by_user_id = ctx.user_id
+                cell.reviewed_at = utcnow()
+            if "is_locked" in args:
+                cell.is_locked = bool(args.get("is_locked"))
+            if "flag" in args:
+                cell.flag = args.get("flag")
+            if "assigned_user_id" in args:
+                cell.assigned_user_id = args.get("assigned_user_id")
+            record_activity(
+                ctx.db, review, activity_type="cell_updated",
+                actor_user_id=ctx.user_id, target_type="cell", target_id=cell.id,
+                summary=str(args.get("reason") or "Cell professional state updated"),
+                metadata={"value_changed": value_changed, "review_status": cell.review_status},
+            )
+            await ctx.db.commit()
+            return ToolResult.success(_cell_payload(cell), preview_text="Tabular cell updated")
+
+        if action == "review_cells":
+            cell_ids = list(dict.fromkeys(args.get("cell_ids") or []))
+            cells = list((await ctx.db.scalars(select(DealTabularCellRow).where(
+                DealTabularCellRow.review_id == review.id,
+                DealTabularCellRow.id.in_(cell_ids or ["-"]),
+            ))).all())
+            if len(cells) != len(cell_ids):
+                return ToolResult.error("Every cell must belong to this Review.", code=ErrorCode.VALIDATION)
+            bulk_action = str(args.get("bulk_action") or "")
+            if bulk_action == "assign" and args.get("assigned_user_id") and not await _is_workspace_user(ctx, args["assigned_user_id"]):
+                return ToolResult.error("Assignee must belong to the Deal workspace.", code=ErrorCode.VALIDATION)
+            if bulk_action not in {
+                "review", "verify", "reject", "lock", "unlock",
+                "assign", "flag", "clear_flag",
+            }:
+                return ToolResult.error("Unsupported cell review action.", code=ErrorCode.VALIDATION)
+            if bulk_action == "verify" and any(
+                cell.review_status != "reviewed" or cell.reviewed_by_user_id == ctx.user_id
+                for cell in cells
+            ):
+                return ToolResult.error(
+                    "Verification requires every cell to have been reviewed by a different reviewer.",
+                    code=ErrorCode.VALIDATION,
+                )
+            if bulk_action == "lock" and any(
+                cell.review_status != "verified" for cell in cells
+            ):
+                return ToolResult.error(
+                    "Only verified cells can be locked.", code=ErrorCode.VALIDATION,
+                )
+            for cell in cells:
+                if bulk_action == "review":
+                    cell.review_status = "reviewed"
+                    cell.reviewed_by_user_id = ctx.user_id
+                    cell.reviewed_at = utcnow()
+                elif bulk_action == "verify":
+                    cell.review_status = "verified"
+                    cell.verified_by_user_id = ctx.user_id
+                    cell.verified_at = utcnow()
+                elif bulk_action == "reject":
+                    cell.review_status = "rejected"
+                    cell.reviewed_by_user_id = ctx.user_id
+                    cell.reviewed_at = utcnow()
+                elif bulk_action == "lock":
+                    cell.is_locked = True
+                elif bulk_action == "unlock":
+                    cell.is_locked = False
+                elif bulk_action == "assign":
+                    cell.assigned_user_id = args.get("assigned_user_id")
+                elif bulk_action == "flag":
+                    cell.flag = args.get("flag") or "attention"
+                elif bulk_action == "clear_flag":
+                    cell.flag = None
+            record_activity(
+                ctx.db, review, activity_type=f"cells_{bulk_action}",
+                actor_user_id=ctx.user_id, target_type="review", target_id=review.id,
+                summary=f"Applied {bulk_action} to {len(cells)} cells",
+                metadata={"cell_ids": cell_ids, "note": args.get("reason")},
+            )
+            await ctx.db.commit()
+            return ToolResult.success({"updated": len(cells), "action": bulk_action})
+
+        if action == "add_comment":
+            body = str(args.get("comment") or "").strip()
+            if not body:
+                return ToolResult.error("Comment text is required.", code=ErrorCode.VALIDATION)
+            target_ids = {
+                "row_id": (DealTabularSubjectRow, args.get("row_id")),
+                "column_id": (DealTabularColumnRow, args.get("column_id")),
+                "cell_id": (DealTabularCellRow, args.get("cell_id")),
+            }
+            for _, (model, identifier) in target_ids.items():
+                if identifier and await ctx.db.scalar(select(model.id).where(
+                    model.id == identifier, model.review_id == review.id,
+                )) is None:
+                    return ToolResult.error("Comment target does not belong to this Review.", code=ErrorCode.VALIDATION)
+            comment = DealTabularCommentRow(
+                tenant_id=ctx.tenant_id, workspace_id=ctx.workspace_id,
+                deal_id=deal.id, review_id=review.id,
+                row_id=args.get("row_id"), column_id=args.get("column_id"),
+                cell_id=args.get("cell_id"), body=body,
+                created_by_user_id=ctx.user_id,
+            )
+            ctx.db.add(comment)
+            await ctx.db.commit()
+            return ToolResult.success(_comment_payload(comment))
+
+        if action == "resolve_comment":
+            comment = await ctx.db.scalar(select(DealTabularCommentRow).where(
+                DealTabularCommentRow.id == str(args.get("comment_id") or ""),
+                DealTabularCommentRow.review_id == review.id,
+            ))
+            if comment is None:
+                return ToolResult.error("Tabular comment not found.", code=ErrorCode.NOT_FOUND)
+            comment.status = "resolved"
+            comment.resolved_by_user_id = ctx.user_id
+            comment.resolved_at = utcnow()
+            await ctx.db.commit()
+            return ToolResult.success(_comment_payload(comment))
+
+        if action == "promote":
+            cell = await ctx.db.scalar(select(DealTabularCellRow).where(
+                DealTabularCellRow.id == str(args.get("cell_id") or ""),
+                DealTabularCellRow.review_id == review.id,
+            ))
+            if cell is None:
+                return ToolResult.error("Tabular cell not found.", code=ErrorCode.NOT_FOUND)
+            try:
+                field = await promote_cell(
+                    ctx.db, cell, canonical_key=str(args.get("canonical_key") or ""),
+                    scope_type=str(args.get("scope_type") or "deal"),
+                    scope_id=args.get("scope_id"), data_type=str(args.get("data_type") or "text"),
+                    unit=args.get("unit"), currency=args.get("currency"), user_id=ctx.user_id,
+                )
+            except ValueError as exc:
+                return ToolResult.error(str(exc), code=ErrorCode.VALIDATION)
+            record_activity(
+                ctx.db, review, activity_type="cell_promoted",
+                actor_user_id=ctx.user_id, target_type="cell", target_id=cell.id,
+                summary=f"Promoted verified value to {field.canonical_key}",
+                metadata={"extracted_field_id": field.id},
+            )
+            await ctx.db.commit()
+            return ToolResult.success({
+                "cell_id": cell.id, "extracted_field_id": field.id,
+                "canonical_key": field.canonical_key, "promoted": True,
+            })
+
+        if action == "list_templates":
+            templates = list((await ctx.db.scalars(select(FirmTabularTemplateRow).where(
+                FirmTabularTemplateRow.tenant_id == ctx.tenant_id,
+                FirmTabularTemplateRow.workspace_id == ctx.workspace_id,
+                FirmTabularTemplateRow.is_active.is_(True),
+            ).order_by(FirmTabularTemplateRow.name))).all())
+            return ToolResult.success({"templates": [_template_payload(row) for row in templates]})
+
+        if action == "save_template":
+            name = str(args.get("template_name") or review.title).strip()
+            columns = list((await ctx.db.scalars(select(DealTabularColumnRow).where(
+                DealTabularColumnRow.review_id == review.id,
+            ).order_by(DealTabularColumnRow.position))).all())
+            key_by_id = {row.id: row.key for row in columns}
+            definitions = []
+            for row in columns:
+                definitions.append({
+                    "key": row.key, "label": row.label, "instruction": row.instruction,
+                    "data_type": row.data_type, "mode": row.mode,
+                    "is_required": row.is_required, "format_config": row.format_config or {},
+                    "dependency_column_keys": [key_by_id[item] for item in row.dependency_column_ids or []],
+                    "calculation": _replace_column_ids(row.calculation or {}, key_by_id),
+                    "conditions": _replace_column_ids(row.conditions or [], key_by_id),
+                })
+            version = int((await ctx.db.scalar(select(func.coalesce(
+                func.max(FirmTabularTemplateRow.version), 0,
+            )).where(
+                FirmTabularTemplateRow.workspace_id == ctx.workspace_id,
+                FirmTabularTemplateRow.name == name,
+            ))) or 0) + 1
+            template = FirmTabularTemplateRow(
+                tenant_id=ctx.tenant_id, workspace_id=ctx.workspace_id,
+                name=name, purpose=review.purpose, row_subject_type=review.row_subject_type,
+                instructions=review.instructions, source_strategy=review.source_strategy,
+                column_definitions=definitions, version=version,
+                created_by_user_id=ctx.user_id,
+            )
+            ctx.db.add(template)
+            await ctx.db.commit()
+            return ToolResult.success(_template_payload(template), preview_text=f"Saved firm template: {name}")
+
+        if action == "export_ready":
+            cells = list((await ctx.db.scalars(select(DealTabularCellRow).where(
+                DealTabularCellRow.review_id == review.id,
+            ))).all())
+            return ToolResult.success({
+                "review_id": review.id,
+                "export_path": f"/api/backend/v1/deals/{deal.id}/tabular-reviews/{review.id}/export",
+                "ready": bool(cells) and not any(cell.execution_status in {"queued", "running"} for cell in cells),
+                "includes": ["displayed values", "corrections", "review state", "source references", "comments", "review metadata"],
+            })
 
         if action == "add_column":
             definition = dict(args.get("column") or {})
@@ -470,3 +898,588 @@ class TabularReviewTool(BaseTool):
                 },
             }, preview_text="Prepared authoritative Deal-value promotion proposal")
         return ToolResult.error("Unsupported Tabular action.", code=ErrorCode.VALIDATION)
+
+    async def _get_cre_table(
+        self, args: dict[str, Any], ctx: ToolContext, deal: DealRow,
+    ) -> ToolResult:
+        table_name = str(args.get("table_name") or "").strip()
+        available = await _available_table_names(ctx, deal)
+        if table_name not in available:
+            return ToolResult.error(
+                "That CRE schedule is not available for this Deal type and asset class.",
+                code=ErrorCode.VALIDATION,
+            )
+        offset, limit = _page(args)
+        order = str(args.get("order") or "asc")
+        query = str(args.get("query") or "").strip() or None
+        review_status = str(args.get("status") or "").strip() or None
+        document_id = str(args.get("deal_document_id") or "").strip() or None
+        core_name = _CORE_TABLES.get(table_name)
+        try:
+            if core_name:
+                sort = str(args.get("sort") or _CORE_DEFAULT_SORT[core_name])
+                total, rows = await fetch_table_rows(
+                    ctx.db,
+                    tenant_id=ctx.tenant_id,
+                    deal_id=deal.id,
+                    table_name=core_name,
+                    deal_document_id=document_id,
+                    review_status=review_status,
+                    q=query,
+                    sort=sort,
+                    order=order,
+                    offset=offset,
+                    limit=limit,
+                )
+                payloads = [_core_row_payload(row) for row in rows]
+            else:
+                sort = str(args.get("sort") or "record_key")
+                total, rows = await fetch_native_rows(
+                    ctx.db,
+                    deal=deal,
+                    table_name=table_name,
+                    deal_document_id=document_id,
+                    review_status=review_status,
+                    q=query,
+                    sort=sort,
+                    order=order,
+                    offset=offset,
+                    limit=limit,
+                )
+                payloads = [_native_row_payload(row) for row in rows]
+        except (
+            KeyError,
+            CreTableTargetNotFoundError,
+            NativeReviewTableConflictError,
+            NativeReviewTableNotFoundError,
+        ) as exc:
+            return ToolResult.error(str(exc), code=ErrorCode.VALIDATION)
+        return ToolResult.success({
+            "deal_id": deal.id,
+            "table_name": table_name,
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "has_more": offset + len(payloads) < total,
+            "rows": payloads,
+        }, preview_text=f"{len(payloads)} of {total} {table_name} rows")
+
+    async def _review_cre_rows(
+        self, args: dict[str, Any], ctx: ToolContext, deal: DealRow,
+    ) -> ToolResult:
+        table_name = str(args.get("table_name") or "").strip()
+        status = str(args.get("review_status") or args.get("status") or "").strip()
+        row_ids = list(dict.fromkeys(args.get("row_ids") or []))
+        if table_name not in await _available_table_names(ctx, deal):
+            return ToolResult.error(
+                "That CRE schedule is not available for this Deal.",
+                code=ErrorCode.VALIDATION,
+            )
+        if status not in {"approved", "rejected"} or not row_ids:
+            return ToolResult.error(
+                "review_rows requires row_ids and review_status approved or rejected.",
+                code=ErrorCode.VALIDATION,
+            )
+        core_name = _CORE_TABLES.get(table_name)
+        rows: list[Any] = []
+        try:
+            for row_id in row_ids:
+                if core_name:
+                    row = await load_table_row(
+                        ctx.db,
+                        tenant_id=ctx.tenant_id,
+                        deal_id=deal.id,
+                        table_name=core_name,
+                        row_id=str(row_id),
+                    )
+                    mark_row_reviewed(row, user_id=ctx.user_id, review_status=status)
+                else:
+                    row = await load_native_row(
+                        ctx.db,
+                        deal=deal,
+                        table_name=table_name,
+                        row_id=str(row_id),
+                    )
+                    review_native_row(
+                        row,
+                        table_name=table_name,
+                        review_status=status,
+                        values=None,
+                        user_id=ctx.user_id,
+                    )
+                rows.append(row)
+            await ctx.db.flush()
+            document_ids = {
+                row.deal_document_id for row in rows if row.deal_document_id
+            }
+            for document_id in document_ids:
+                if core_name:
+                    await sync_document_review_status(
+                        ctx.db,
+                        tenant_id=ctx.tenant_id,
+                        table_name=core_name,
+                        deal_document_id=document_id,
+                    )
+                else:
+                    await sync_native_document_review_status(
+                        ctx.db,
+                        tenant_id=ctx.tenant_id,
+                        deal_document_id=document_id,
+                    )
+        except (
+            CreTableTargetNotFoundError,
+            NativeReviewTableConflictError,
+            NativeReviewTableNotFoundError,
+        ) as exc:
+            await ctx.db.rollback()
+            return ToolResult.error(str(exc), code=ErrorCode.VALIDATION)
+        await ctx.db.commit()
+        return ToolResult.success({
+            "deal_id": deal.id,
+            "table_name": table_name,
+            "review_status": status,
+            "row_count": len(rows),
+        }, preview_text=f"{len(rows)} {table_name} rows {status}")
+
+    async def _list_variances(
+        self, args: dict[str, Any], ctx: ToolContext, deal: DealRow,
+    ) -> ToolResult:
+        offset, limit = _page(args)
+        stmt = select(DealVarianceRow).where(
+            DealVarianceRow.tenant_id == ctx.tenant_id,
+            DealVarianceRow.deal_id == deal.id,
+        )
+        status = args.get("status", "open")
+        if status:
+            stmt = stmt.where(DealVarianceRow.status == str(status))
+        if args.get("materiality"):
+            stmt = stmt.where(DealVarianceRow.materiality == str(args["materiality"]))
+        if args.get("category"):
+            stmt = stmt.where(DealVarianceRow.category == str(args["category"]))
+        if args.get("query"):
+            search = f"%{str(args['query']).strip()}%"
+            stmt = stmt.where(or_(
+                DealVarianceRow.canonical_key.ilike(search),
+                DealVarianceRow.left_label.ilike(search),
+                DealVarianceRow.right_label.ilike(search),
+                DealVarianceRow.resolution.ilike(search),
+            ))
+        total = int(await ctx.db.scalar(
+            select(func.count()).select_from(stmt.order_by(None).subquery()),
+        ) or 0)
+        rows = list((await ctx.db.scalars(
+            stmt.order_by(DealVarianceRow.created_at.desc())
+            .offset(offset).limit(limit)
+        )).all())
+        return ToolResult.success({
+            "deal_id": deal.id,
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "has_more": offset + len(rows) < total,
+            "variances": [_variance_payload(row) for row in rows],
+        })
+
+    async def _resolve_variance(
+        self, args: dict[str, Any], ctx: ToolContext, deal: DealRow,
+    ) -> ToolResult:
+        variance_id = str(args.get("variance_id") or "")
+        status = str(args.get("status") or "")
+        resolution = str(args.get("resolution") or args.get("reason") or "").strip()
+        if status not in {"resolved", "dismissed"} or not resolution:
+            return ToolResult.error(
+                "status resolved or dismissed and a resolution are required.",
+                code=ErrorCode.VALIDATION,
+            )
+        row = await ctx.db.scalar(select(DealVarianceRow).where(
+            DealVarianceRow.id == variance_id,
+            DealVarianceRow.tenant_id == ctx.tenant_id,
+            DealVarianceRow.deal_id == deal.id,
+        ))
+        if row is None:
+            return ToolResult.error("Deal variance not found.", code=ErrorCode.NOT_FOUND)
+        row.status = status
+        row.resolution = resolution
+        row.resolved_by_user_id = ctx.user_id
+        row.resolved_at = datetime.now(UTC)
+        from cyrenza.cre.diligence import sync_material_variance_issues
+
+        await sync_material_variance_issues(
+            ctx.db, deal=deal, created_by_user_id=ctx.user_id,
+        )
+        await ctx.db.commit()
+        await ctx.db.refresh(row)
+        return ToolResult.success(
+            {"variance": _variance_payload(row)},
+            preview_text=f"Variance {status}",
+        )
+
+    async def _list_diligence(
+        self, args: dict[str, Any], ctx: ToolContext, deal: DealRow,
+    ) -> ToolResult:
+        offset, limit = _page(args)
+        stmt = select(DealDiligenceIssueRow).where(
+            DealDiligenceIssueRow.tenant_id == ctx.tenant_id,
+            DealDiligenceIssueRow.deal_id == deal.id,
+        )
+        for field_name in ("status", "severity", "category", "owner_user_id"):
+            if args.get(field_name):
+                stmt = stmt.where(
+                    getattr(DealDiligenceIssueRow, field_name) == str(args[field_name]),
+                )
+        if args.get("query"):
+            search = f"%{str(args['query']).strip()}%"
+            stmt = stmt.where(or_(
+                DealDiligenceIssueRow.title.ilike(search),
+                DealDiligenceIssueRow.description.ilike(search),
+                DealDiligenceIssueRow.impact.ilike(search),
+                DealDiligenceIssueRow.recommendation.ilike(search),
+            ))
+        total = int(await ctx.db.scalar(
+            select(func.count()).select_from(stmt.order_by(None).subquery()),
+        ) or 0)
+        rows = list((await ctx.db.scalars(
+            stmt.order_by(
+                DealDiligenceIssueRow.status,
+                DealDiligenceIssueRow.created_at.desc(),
+            ).offset(offset).limit(limit)
+        )).all())
+        return ToolResult.success({
+            "deal_id": deal.id,
+            "total": total,
+            "offset": offset,
+            "limit": limit,
+            "has_more": offset + len(rows) < total,
+            "issues": [_issue_payload(row) for row in rows],
+        })
+
+    async def _create_diligence(
+        self, args: dict[str, Any], ctx: ToolContext, deal: DealRow,
+    ) -> ToolResult:
+        title = str(args.get("title") or "").strip()
+        description = str(args.get("description") or "").strip()
+        category = str(args.get("category") or "")
+        severity = str(args.get("severity") or "")
+        if not title or not description or category not in _ISSUE_CATEGORIES or severity not in _ISSUE_SEVERITIES:
+            return ToolResult.error(
+                "title, description, a CRE diligence category, and severity are required.",
+                code=ErrorCode.VALIDATION,
+            )
+        owner_id = args.get("owner_user_id")
+        if owner_id and not await _is_workspace_user(ctx, str(owner_id)):
+            return ToolResult.error(
+                "Issue owner must belong to the Deal workspace.",
+                code=ErrorCode.VALIDATION,
+            )
+        try:
+            due_date = _parse_date(args.get("due_date"))
+        except ValueError as exc:
+            return ToolResult.error(str(exc), code=ErrorCode.VALIDATION)
+        issue = DealDiligenceIssueRow(
+            tenant_id=ctx.tenant_id,
+            workspace_id=ctx.workspace_id,
+            deal_id=deal.id,
+            title=title,
+            category=category,
+            severity=severity,
+            description=description,
+            impact=args.get("impact"),
+            recommendation=args.get("recommendation"),
+            evidence=list(args.get("evidence") or []),
+            owner_user_id=owner_id,
+            due_date=due_date,
+            created_by_user_id=ctx.user_id,
+        )
+        ctx.db.add(issue)
+        await ctx.db.commit()
+        return ToolResult.success(
+            {"issue": _issue_payload(issue)},
+            preview_text=f"Diligence issue created: {title}",
+        )
+
+    async def _update_diligence(
+        self, args: dict[str, Any], ctx: ToolContext, deal: DealRow,
+    ) -> ToolResult:
+        issue = await ctx.db.scalar(select(DealDiligenceIssueRow).where(
+            DealDiligenceIssueRow.id == str(args.get("issue_id") or ""),
+            DealDiligenceIssueRow.tenant_id == ctx.tenant_id,
+            DealDiligenceIssueRow.deal_id == deal.id,
+        ))
+        if issue is None:
+            return ToolResult.error("Diligence issue not found.", code=ErrorCode.NOT_FOUND)
+        changes = {
+            key: args[key]
+            for key in (
+                "title", "severity", "status", "description", "impact",
+                "recommendation", "evidence", "owner_user_id", "due_date",
+                "resolution",
+            )
+            if key in args
+        }
+        if "severity" in changes and changes["severity"] not in _ISSUE_SEVERITIES:
+            return ToolResult.error("Unsupported issue severity.", code=ErrorCode.VALIDATION)
+        if "status" in changes and changes["status"] not in _ISSUE_STATUSES:
+            return ToolResult.error("Unsupported issue status.", code=ErrorCode.VALIDATION)
+        if changes.get("owner_user_id") and not await _is_workspace_user(
+            ctx, str(changes["owner_user_id"]),
+        ):
+            return ToolResult.error(
+                "Issue owner must belong to the Deal workspace.",
+                code=ErrorCode.VALIDATION,
+            )
+        try:
+            if "due_date" in changes:
+                changes["due_date"] = _parse_date(changes["due_date"])
+        except ValueError as exc:
+            return ToolResult.error(str(exc), code=ErrorCode.VALIDATION)
+        status = str(changes.get("status") or issue.status)
+        resolution = str(changes.get("resolution") or issue.resolution or "").strip()
+        if status in _CLOSED_ISSUE_STATUSES and not resolution:
+            return ToolResult.error(
+                "A resolution is required to close a diligence issue.",
+                code=ErrorCode.VALIDATION,
+            )
+        for field_name, value in changes.items():
+            setattr(issue, field_name, value)
+        if status in _CLOSED_ISSUE_STATUSES:
+            issue.resolution = resolution
+            issue.resolved_by_user_id = ctx.user_id
+            issue.resolved_at = datetime.now(UTC)
+        elif "status" in changes:
+            issue.resolution = None
+            issue.resolved_by_user_id = None
+            issue.resolved_at = None
+        await ctx.db.commit()
+        await ctx.db.refresh(issue)
+        return ToolResult.success(
+            {"issue": _issue_payload(issue)},
+            preview_text=f"Diligence issue {issue.status}",
+        )
+
+
+async def _is_workspace_user(ctx: ToolContext, user_id: str) -> bool:
+    try:
+        await resolve_actor_workspace_role(
+            ctx.db, tenant_id=ctx.tenant_id, workspace_id=ctx.workspace_id,
+            user_id=str(user_id), tenant_role="user",
+        )
+        return True
+    except PermissionError:
+        return False
+
+
+def _column_payload(row: DealTabularColumnRow) -> dict[str, Any]:
+    return {
+        "column_id": row.id, "key": row.key, "label": row.label,
+        "mode": row.mode, "data_type": row.data_type, "position": row.position,
+        "instruction": row.instruction,
+        "dependency_column_ids": row.dependency_column_ids or [],
+    }
+
+
+def _row_payload(row: DealTabularSubjectRow) -> dict[str, Any]:
+    return {
+        "row_id": row.id, "record_key": row.record_key, "label": row.label,
+        "subject_type": row.subject_type, "subject_id": row.subject_id,
+        "review_status": row.review_status, "is_locked": row.is_locked,
+        "flag": row.flag, "assigned_user_id": row.assigned_user_id,
+    }
+
+
+def _cell_payload(row: DealTabularCellRow) -> dict[str, Any]:
+    return {
+        "cell_id": row.id, "row_id": row.row_id, "column_id": row.column_id,
+        "value": row.value, "display_value": row.display_value,
+        "execution_status": row.execution_status, "review_status": row.review_status,
+        "confidence": row.confidence, "basis": row.basis, "error": row.error,
+        "is_stale": row.is_stale, "is_locked": row.is_locked,
+        "flag": row.flag, "assigned_user_id": row.assigned_user_id,
+        "reviewed_by_user_id": row.reviewed_by_user_id,
+        "verified_by_user_id": row.verified_by_user_id,
+        "revision_number": row.revision_number,
+        "promoted_field_id": row.promoted_field_id,
+    }
+
+
+def _comment_payload(row: DealTabularCommentRow) -> dict[str, Any]:
+    return {
+        "comment_id": row.id, "row_id": row.row_id, "column_id": row.column_id,
+        "cell_id": row.cell_id, "body": row.body, "status": row.status,
+        "created_by_user_id": row.created_by_user_id,
+        "resolved_by_user_id": row.resolved_by_user_id,
+        "resolved_at": row.resolved_at,
+    }
+
+
+def _template_payload(row: FirmTabularTemplateRow) -> dict[str, Any]:
+    return {
+        "template_id": row.id, "name": row.name, "purpose": row.purpose,
+        "row_subject_type": row.row_subject_type, "instructions": row.instructions,
+        "source_strategy": row.source_strategy,
+        "columns": row.column_definitions or [], "version": row.version,
+    }
+
+
+def _replace_column_ids(value: Any, key_by_id: dict[str, str]) -> Any:
+    if isinstance(value, list):
+        return [_replace_column_ids(item, key_by_id) for item in value]
+    if isinstance(value, dict):
+        result: dict[str, Any] = {}
+        for key, item in value.items():
+            output_key = "column_key" if key == "column_id" else key
+            if key == "column_id" and isinstance(item, str):
+                result[output_key] = key_by_id.get(item, item)
+            else:
+                result[output_key] = _replace_column_ids(item, key_by_id)
+        return result
+    return value
+
+
+_CORE_TABLES = {
+    "rent-roll": "rent_roll",
+    "operating-statement": "operating_statement",
+    "leases": "lease",
+}
+_CORE_DEFAULT_SORT = {
+    "rent_roll": "tenant_name",
+    "operating_statement": "line_item",
+    "lease": "tenant_name",
+}
+_ISSUE_CATEGORIES = {
+    "lease", "title", "environmental", "physical", "financial",
+    "tenant_credit", "zoning", "tax", "insurance", "legal",
+    "data_reconciliation", "other",
+}
+_ISSUE_SEVERITIES = {"critical", "high", "medium", "low"}
+_ISSUE_STATUSES = {
+    "open", "in_review", "resolved", "dismissed", "accepted_risk",
+}
+_CLOSED_ISSUE_STATUSES = {"resolved", "dismissed", "accepted_risk"}
+
+
+async def _available_table_names(ctx: ToolContext, deal: DealRow) -> set[str]:
+    property_row = (
+        await ctx.db.get(PropertyRow, deal.property_id)
+        if deal.property_id else None
+    )
+    schema = review_schema(
+        property_row.asset_class if property_row else None,
+        deal.deal_type,
+    )
+    return {
+        str(view["id"])
+        for view in schema.get("views", [])
+        if view.get("kind") == "table"
+    }
+
+
+def _page(args: dict[str, Any]) -> tuple[int, int]:
+    try:
+        offset = max(0, int(args.get("offset", 0)))
+        limit = min(500, max(1, int(args.get("limit", 100))))
+    except (TypeError, ValueError):
+        return 0, 100
+    return offset, limit
+
+
+def _core_row_payload(row: Any) -> dict[str, Any]:
+    structural = {
+        "id", "tenant_id", "deal_id", "deal_document_id", "record_key",
+        "source_locator", "raw_values", "confidence", "review_status",
+        "reviewed_by_user_id", "reviewed_at", "created_at", "updated_at",
+    }
+    values = {
+        column.name: getattr(
+            row, column.name if column.name != "metadata" else "metadata_",
+        )
+        for column in row.__table__.columns
+        if column.name not in structural
+    }
+    return {
+        "row_id": row.id,
+        "deal_document_id": row.deal_document_id,
+        "record_key": row.record_key,
+        "values": values,
+        "source_locator": row.source_locator or {},
+        "raw_values": row.raw_values or {},
+        "confidence": row.confidence,
+        "review_status": row.review_status,
+        "reviewed_by_user_id": row.reviewed_by_user_id,
+        "reviewed_at": row.reviewed_at,
+        "updated_at": row.updated_at,
+    }
+
+
+def _native_row_payload(row: DealReviewTableRow) -> dict[str, Any]:
+    return {
+        "row_id": row.id,
+        "deal_document_id": row.deal_document_id,
+        "record_key": row.record_key,
+        "values": row.values or {},
+        "source_locator": row.source_locator or {},
+        "raw_values": row.raw_values or {},
+        "confidence": row.confidence,
+        "review_status": row.review_status,
+        "reviewed_by_user_id": row.reviewed_by_user_id,
+        "reviewed_at": row.reviewed_at,
+        "updated_at": row.updated_at,
+    }
+
+
+def _variance_payload(row: DealVarianceRow) -> dict[str, Any]:
+    return {
+        "variance_id": row.id,
+        "source_document_id": row.source_document_id,
+        "category": row.category,
+        "canonical_key": row.canonical_key,
+        "left": {"label": row.left_label, "value": row.left_value},
+        "right": {"label": row.right_label, "value": row.right_value},
+        "difference_amount": row.difference_amount,
+        "difference_percent": row.difference_percent,
+        "financial_impact": row.financial_impact,
+        "currency": row.currency,
+        "materiality": row.materiality,
+        "status": row.status,
+        "resolution": row.resolution,
+        "resolved_by_user_id": row.resolved_by_user_id,
+        "resolved_at": row.resolved_at,
+        "created_at": row.created_at,
+        "updated_at": row.updated_at,
+    }
+
+
+def _issue_payload(row: DealDiligenceIssueRow) -> dict[str, Any]:
+    return {
+        "issue_id": row.id,
+        "source_variance_id": row.source_variance_id,
+        "title": row.title,
+        "category": row.category,
+        "severity": row.severity,
+        "status": row.status,
+        "description": row.description,
+        "impact": row.impact,
+        "recommendation": row.recommendation,
+        "evidence": row.evidence or [],
+        "owner_user_id": row.owner_user_id,
+        "due_date": row.due_date,
+        "resolution": row.resolution,
+        "resolved_by_user_id": row.resolved_by_user_id,
+        "resolved_at": row.resolved_at,
+        "created_by_user_id": row.created_by_user_id,
+        "created_at": row.created_at,
+        "updated_at": row.updated_at,
+    }
+
+
+def _parse_date(value: Any) -> date | None:
+    if value in {None, ""}:
+        return None
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value))
+    except ValueError as exc:
+        raise ValueError("due_date must be an ISO date (YYYY-MM-DD).") from exc
+
+
+__all__ = ["DealReviewTool"]

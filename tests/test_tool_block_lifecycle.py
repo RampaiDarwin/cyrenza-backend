@@ -98,7 +98,7 @@ async def test_executor_emits_exactly_one_close_per_tool_block() -> None:
     yielded: list[bytes] = []
     async for ev in execute_round_tool_calls(
         round_tool_calls=[{
-            "id": "tu1", "name": "web_search", "input": {"query": "x"},
+            "id": "tu1", "name": "market_data", "input": {"action": "search", "query": "x"},
         }],
         tool_registry=_SuccessRegistry(),
         **_stub_args(),
@@ -122,7 +122,7 @@ async def test_tool_close_carries_metadata() -> None:
     yielded: list[bytes] = []
     async for ev in execute_round_tool_calls(
         round_tool_calls=[{
-            "id": "tu2", "name": "vault_search", "input": {"query": "x"},
+            "id": "tu2", "name": "vault_evidence", "input": {"action": "search", "query": "x"},
         }],
         tool_registry=_SuccessRegistry(),
         **_stub_args(),
@@ -137,7 +137,7 @@ async def test_tool_close_carries_metadata() -> None:
     ]
     assert len(stops) == 1
     meta = stops[0].get("metadata", {})
-    assert meta.get("tool_name") == "vault_search"
+    assert meta.get("tool_name") == "vault_evidence"
     assert meta.get("success") is True
     assert meta.get("execution_time_ms") == 12.3
 
@@ -150,7 +150,7 @@ async def test_tool_failure_emits_close_with_success_false() -> None:
     yielded: list[bytes] = []
     async for ev in execute_round_tool_calls(
         round_tool_calls=[{
-            "id": "tu3", "name": "vault_search", "input": {"query": "x"},
+            "id": "tu3", "name": "vault_evidence", "input": {"action": "search", "query": "x"},
         }],
         tool_registry=_ErrorRegistry(),
         **_stub_args(),
@@ -175,7 +175,7 @@ async def test_tool_events_precede_block_close() -> None:
     yielded: list[bytes] = []
     async for ev in execute_round_tool_calls(
         round_tool_calls=[{
-            "id": "tu4", "name": "vault_search", "input": {"query": "x"},
+            "id": "tu4", "name": "vault_evidence", "input": {"action": "search", "query": "x"},
         }],
         tool_registry=_SuccessRegistry(),
         **_stub_args(),
@@ -204,8 +204,8 @@ async def test_two_tool_calls_each_get_one_close() -> None:
     yielded: list[bytes] = []
     async for ev in execute_round_tool_calls(
         round_tool_calls=[
-            {"id": "tu5", "name": "web_search", "input": {"query": "a"}},
-            {"id": "tu6", "name": "vault_search", "input": {"query": "b"}},
+            {"id": "tu5", "name": "market_data", "input": {"action": "search", "query": "a"}},
+            {"id": "tu6", "name": "vault_evidence", "input": {"action": "search", "query": "b"}},
         ],
         tool_registry=_SuccessRegistry(),
         **_stub_args(),
@@ -221,5 +221,5 @@ async def test_two_tool_calls_each_get_one_close() -> None:
     assert len(stops) == 2, (
         f"two tool calls must produce two content_block_stops; got {len(stops)}"
     )
-    assert stops[0]["metadata"]["tool_name"] == "web_search"
-    assert stops[1]["metadata"]["tool_name"] == "vault_search"
+    assert stops[0]["metadata"]["tool_name"] == "market_data"
+    assert stops[1]["metadata"]["tool_name"] == "vault_evidence"

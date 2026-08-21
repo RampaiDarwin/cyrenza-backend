@@ -1,0 +1,176 @@
+"""One Assistant boundary for canonical Vault evidence."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import HTTPException
+from sqlalchemy import select
+
+from cyrenza.models import VaultFileRow, VaultFolderRow
+from cyrenza.tools.authorization import ToolAuthorizationRequirement
+from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
+from cyrenza.tools.vault_entity_search import VaultEntitySearchTool
+from cyrenza.tools.vault_fetch_chunks import VaultFetchChunksTool
+from cyrenza.tools.vault_fetch_file import VaultFetchFileTool
+from cyrenza.tools.vault_search import VaultSearchTool
+
+
+class VaultEvidenceTool(BaseTool):
+    """Find and read evidence without exposing retrieval plumbing."""
+
+    @property
+    def name(self) -> str:
+        return "vault_evidence"
+
+    @property
+    def description(self) -> str:
+        return (
+            "Search, list and read canonical evidence in the current workspace's "
+            "Vault. Use filenames and source-linked content to ground work. This "
+            "tool does not create parallel document analyses or professional "
+            "outputs; put structured evidence work into deal_review."
+        )
+
+    @property
+    def parameters(self) -> dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["search", "read_file", "list_folder", "find_entity"],
+                },
+                "query": {"type": "string"},
+                "file_id": {"type": "string"},
+                "folder_id": {"type": "string"},
+                "pages": {"type": "string"},
+                "top_k": {"type": "integer", "minimum": 1, "maximum": 20},
+                "offset": {"type": "integer", "minimum": 0},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 200},
+                "document_type": {"type": "string"},
+                "semantic": {"type": "boolean"},
+                "entity": {"type": "string"},
+                "entity_type": {"type": "string"},
+                "related_to_document_id": {"type": "string"},
+            },
+            "required": ["action"],
+        }
+
+    def authorization_requirement(self, args: dict[str, Any]):
+        return ToolAuthorizationRequirement("viewer", "read")
+
+    async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+        action = str(args.get("action") or "")
+        if action == "search":
+            if not str(args.get("query") or "").strip():
+                return ToolResult.error("query is required.", code=ErrorCode.VALIDATION)
+            return await VaultSearchTool().safe_execute({
+                "query": args["query"],
+                "document_type": args.get("document_type"),
+                "scope_folder_id": args.get("folder_id"),
+                "semantic": bool(args.get("semantic", False)),
+                "limit": min(int(args.get("limit") or 20), 50),
+            }, ctx)
+        if action == "read_file":
+            if not args.get("file_id"):
+                return ToolResult.error("file_id is required.", code=ErrorCode.VALIDATION)
+            if str(args.get("query") or "").strip():
+                return await VaultFetchChunksTool().safe_execute({
+                    "file_id": args["file_id"],
+                    "query": args["query"],
+                    "top_k": min(int(args.get("top_k") or 5), 20),
+                }, ctx)
+            return await VaultFetchFileTool().safe_execute({
+                "file_id": args["file_id"],
+                "pages": args.get("pages"),
+                "offset": int(args.get("offset") or 0),
+                "max_chars": 50_000,
+            }, ctx)
+        if action == "list_folder":
+            return await _browse_folder(
+                ctx,
+                folder_id=str(args.get("folder_id") or "") or None,
+                limit=min(int(args.get("limit") or 100), 200),
+            )
+        if action == "find_entity":
+            return await VaultEntitySearchTool().safe_execute({
+                "entity": args.get("entity"),
+                "entity_type": args.get("entity_type"),
+                "related_to_document_id": args.get("related_to_document_id"),
+                "limit": min(int(args.get("limit") or 50), 200),
+            }, ctx)
+        return ToolResult.error("Unsupported Vault evidence action.", code=ErrorCode.VALIDATION)
+
+
+__all__ = ["VaultEvidenceTool"]
+
+
+async def _browse_folder(
+    ctx: ToolContext,
+    *,
+    folder_id: str | None,
+    limit: int,
+) -> ToolResult:
+    """Return one folder level: folders first, then canonical files."""
+    from cyrenza.vault.folders import get_folder_or_none, list_children
+
+    try:
+        current = await get_folder_or_none(
+            folder_id,
+            ctx.tenant_id,
+            ctx.workspace_id,
+            ctx.db,
+        )
+    except HTTPException:
+        return ToolResult.error("Vault folder not found.", code=ErrorCode.NOT_FOUND)
+
+    children = await list_children(
+        workspace_id=ctx.workspace_id,
+        tenant_id=ctx.tenant_id,
+        parent_id=folder_id,
+        db=ctx.db,
+    )
+    children = [folder for folder in children if _folder_visible(folder, ctx)]
+
+    from cyrenza.vault.acl import apply_vault_acl_with_walls
+
+    stmt = select(VaultFileRow).where(
+        VaultFileRow.folder_id == folder_id,
+        VaultFileRow.is_latest.is_(True),
+    ).order_by(VaultFileRow.filename).limit(limit)
+    stmt, allowed = await apply_vault_acl_with_walls(stmt, ctx, ctx.db)
+    files = [row for row in (await ctx.db.scalars(stmt)).all() if allowed(row)]
+    return ToolResult.success({
+        "folder": {
+            "folder_id": current.id if current else None,
+            "name": current.name if current else "Vault",
+            "path": current.path if current else "/",
+        },
+        "folders": [{
+            "folder_id": row.id,
+            "name": row.name,
+            "path": row.path,
+            "parent_id": row.parent_id,
+        } for row in children[:limit]],
+        "files": [{
+            "file_id": row.id,
+            "filename": row.filename,
+            "document_type": row.document_type,
+            "indexing_status": row.indexing_status,
+            "version": row.version,
+            "updated_at": row.updated_at,
+        } for row in files],
+        "truncated": len(children) > limit or len(files) >= limit,
+    })
+
+
+def _folder_visible(folder: VaultFolderRow, ctx: ToolContext) -> bool:
+    role = ctx.workspace_role or ctx.tenant_role
+    if role in {"admin", "owner"}:
+        return True
+    if folder.access_level in {None, "workspace"}:
+        return True
+    if folder.owner_id == ctx.user_id:
+        return True
+    return folder.access_level == "restricted" and ctx.user_id in (folder.allowed_users or [])

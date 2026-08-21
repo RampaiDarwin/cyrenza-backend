@@ -63,15 +63,15 @@ async def test_tool_execute_emits_span_with_expected_attributes(in_memory_tracer
     registry = ToolRegistry()
 
     fake_tool = MagicMock()
-    fake_tool.name = "calculator"
+    fake_tool.name = "deal_analysis"
     fake_tool.safe_execute = AsyncMock(return_value=ToolResult.success({"out": "42"}))
     # MOCK ROT (2026-07): ToolRegistry.register now runs
     # _validate_anthropic_tool_schema, which calls tool.to_anthropic_tool()
     # and rejects a non-dict. A bare MagicMock returns a MagicMock and trips
     # ToolSchemaError, so give the fake tool a valid Anthropic tool schema.
     fake_tool.to_anthropic_tool = MagicMock(return_value={
-        "name": "calculator",
-        "description": "Evaluate an arithmetic expression.",
+        "name": "deal_analysis",
+        "description": "Run deterministic CRE Deal analysis.",
         "input_schema": {
             "type": "object",
             "properties": {"expr": {"type": "string"}},
@@ -81,7 +81,7 @@ async def test_tool_execute_emits_span_with_expected_attributes(in_memory_tracer
     registry.register(fake_tool)
 
     await registry.execute(
-        tool_id="calculator",
+        tool_id="deal_analysis",
         args={"expr": "1+1"},
         tenant_id="tenant-otel",
         user_id="user-otel",
@@ -94,7 +94,7 @@ async def test_tool_execute_emits_span_with_expected_attributes(in_memory_tracer
     tool_spans = [s for s in finished if s.name == "tool.execute"]
     assert tool_spans, f"Expected tool.execute span; got {[s.name for s in finished]}"
     span = tool_spans[0]
-    assert span.attributes.get("cyrenza.tool_name") == "calculator"
+    assert span.attributes.get("cyrenza.tool_name") == "deal_analysis"
     assert span.attributes.get("cyrenza.tenant_id") == "tenant-otel"
     assert span.attributes.get("cyrenza.workspace_id") == "ws-otel"
 

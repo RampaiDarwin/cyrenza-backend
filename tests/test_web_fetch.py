@@ -172,15 +172,13 @@ class TestToolShape:
         assert "[WEB:" in desc
 
     def test_registered_in_registry(self):
-        """Regression guard against forgetting the registry edit
-        when adding new tools."""
+        """Public-source fetching is internal to market_data."""
         from cyrenza.tools.registry import init_tool_registry
         init_tool_registry()
         from cyrenza.tools.registry import get_tool_registry
         reg = get_tool_registry()
-        tool = reg.get("web_fetch_url")
-        assert tool is not None
-        assert isinstance(tool, WebFetchTool)
+        assert reg.get("web_fetch_url") is None
+        assert reg.get("market_data") is not None
 
 
 class TestAsyncExecuteShape:

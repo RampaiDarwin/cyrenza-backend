@@ -1,19 +1,16 @@
 """Canonical CRE entity-type vocabulary.
 
-CRE work has first-class entities such as a deal, asset, property, or
-project. The platform models these as an ``entity_type`` that scopes memories,
-vault files, and RAG queries so work on one deal does not leak into another.
+CRE work has first-class entities such as a Deal, asset, Property, or project.
+The platform models these as an ``entity_type`` that scopes explicit Assistant
+corrections, Vault files, and RAG queries so work cannot leak between matters.
 
-This module is the single source of truth for which entity types
-are valid per industry. Both :mod:`cyrenza.memory.store` and
-:mod:`cyrenza.vault.acl` import from here. New entity types are
+This module is the source of truth for valid CRE entity types. Both explicit
+correction storage and :mod:`cyrenza.vault.acl` import it. New entity types are
 added by appending to a vertical's tuple.
 
 Callers may pass either a canonical string (listed below) or any
 string — the validator returns the string unchanged when recognised,
-and logs a debug-level warning when an unknown type is used. The
-permissive behaviour matches the existing memory-type vocabulary
-pattern (``MEMORY_TYPES`` in :mod:`cyrenza.memory.store`).
+and logs a debug-level warning when an unknown type is used.
 """
 from __future__ import annotations
 

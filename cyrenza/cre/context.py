@@ -5,17 +5,25 @@ import json
 
 from sqlalchemy import func, select
 
+from cyrenza.cre.jurisdictions import resolve_jurisdiction_pack
 from cyrenza.models import (
     DealDecisionPackageRow,
     DealDiligenceIssueRow,
     DealDocumentRow,
     DealInvestmentDecisionRow,
+    DealPolicyEvaluationRow,
+    DealProductionDeliverableRow,
     DealRow,
+    DealTabularReviewRow,
     DealUnderwritingRunRow,
     DealVarianceRow,
+    FirmIntelligenceRecordRow,
     LeaseRecordRow,
     OperatingStatementLineRow,
+    PropertyCovenantResultRow,
+    PropertyPerformancePeriodRow,
     PropertyRow,
+    PropertySurveillanceReviewRow,
     RentRollEntryRow,
 )
 
@@ -30,6 +38,8 @@ async def build_deal_context(
     tenant_id: str,
     workspace_id: str,
     deal_id: str,
+    user_id: str | None = None,
+    tenant_role: str = "user",
 ) -> str:
     """Return a bounded, authoritative deal snapshot for the system prompt."""
     deal = await session.get(DealRow, deal_id)
@@ -100,6 +110,97 @@ async def build_deal_context(
         .order_by(DealInvestmentDecisionRow.decided_at.desc())
         .limit(1)
     )
+    tabular_reviews = list((await session.scalars(
+        select(DealTabularReviewRow)
+        .where(
+            DealTabularReviewRow.tenant_id == tenant_id,
+            DealTabularReviewRow.deal_id == deal_id,
+            DealTabularReviewRow.status != "archived",
+        )
+        .order_by(DealTabularReviewRow.updated_at.desc())
+        .limit(20)
+    )).all())
+    policy_evaluations = list((await session.scalars(
+        select(DealPolicyEvaluationRow)
+        .where(
+            DealPolicyEvaluationRow.tenant_id == tenant_id,
+            DealPolicyEvaluationRow.deal_id == deal_id,
+        )
+        .order_by(DealPolicyEvaluationRow.evaluated_at.desc())
+        .limit(20)
+    )).all())
+    production_deliverables = list((await session.scalars(
+        select(DealProductionDeliverableRow)
+        .where(
+            DealProductionDeliverableRow.tenant_id == tenant_id,
+            DealProductionDeliverableRow.deal_id == deal_id,
+        )
+        .order_by(DealProductionDeliverableRow.updated_at.desc())
+        .limit(20)
+    )).all())
+    firm_records = list((await session.scalars(
+        select(FirmIntelligenceRecordRow)
+        .where(
+            FirmIntelligenceRecordRow.tenant_id == tenant_id,
+            FirmIntelligenceRecordRow.deal_id == deal_id,
+        )
+        .order_by(FirmIntelligenceRecordRow.effective_at.desc().nullslast())
+        .limit(10)
+    )).all())
+
+    latest_performance = None
+    latest_surveillance = None
+    covenant_results: list[PropertyCovenantResultRow] = []
+    if property_row is not None:
+        latest_performance = await session.scalar(
+            select(PropertyPerformancePeriodRow)
+            .where(
+                PropertyPerformancePeriodRow.tenant_id == tenant_id,
+                PropertyPerformancePeriodRow.property_id == property_row.id,
+            )
+            .order_by(PropertyPerformancePeriodRow.period_end.desc())
+            .limit(1)
+        )
+        latest_surveillance = await session.scalar(
+            select(PropertySurveillanceReviewRow)
+            .where(
+                PropertySurveillanceReviewRow.tenant_id == tenant_id,
+                PropertySurveillanceReviewRow.property_id == property_row.id,
+            )
+            .order_by(PropertySurveillanceReviewRow.created_at.desc())
+            .limit(1)
+        )
+        covenant_results = list((await session.scalars(
+            select(PropertyCovenantResultRow)
+            .where(
+                PropertyCovenantResultRow.tenant_id == tenant_id,
+                PropertyCovenantResultRow.property_id == property_row.id,
+            )
+            .order_by(PropertyCovenantResultRow.tested_at.desc())
+            .limit(10)
+        )).all())
+
+    authority = None
+    if user_id:
+        try:
+            from cyrenza.tools.authorization import (
+                ROLE_CAPABILITIES,
+                resolve_actor_workspace_role,
+            )
+
+            workspace_role = await resolve_actor_workspace_role(
+                session,
+                tenant_id=tenant_id,
+                workspace_id=workspace_id,
+                user_id=user_id,
+                tenant_role=tenant_role,
+            )
+            authority = {
+                "workspace_role": workspace_role,
+                "capabilities": sorted(ROLE_CAPABILITIES[workspace_role]),
+            }
+        except PermissionError:
+            authority = {"workspace_role": "none", "capabilities": []}
 
     table_counts = {}
     for name, model in (
@@ -148,6 +249,9 @@ async def build_deal_context(
             }
             if property_row else None
         ),
+        "jurisdiction": resolve_jurisdiction_pack(
+            property_row.country_code if property_row else None,
+        ).to_dict(),
         "documents": {
             "count": len(documents),
             "by_kind": document_counts,
@@ -160,6 +264,17 @@ async def build_deal_context(
             ),
         },
         "tables": table_counts,
+        "tabular_reviews": [
+            {
+                "review_id": row.id,
+                "title": row.title,
+                "review_type": row.review_type,
+                "native_table_name": row.native_table_name,
+                "status": row.status,
+                "version": row.version,
+            }
+            for row in tabular_reviews
+        ],
         "open_reconciliation_variances": [
             {
                 "id": row.id,
@@ -215,6 +330,74 @@ async def build_deal_context(
             }
             if latest_decision else None
         ),
+        "firm_policy": {
+            "latest_evaluations": [
+                {
+                    "evaluation_id": row.id,
+                    "policy_version_id": row.policy_version_id,
+                    "status": row.status,
+                    "underwriting_run_id": row.underwriting_run_id,
+                    "decision_package_id": row.decision_package_id,
+                }
+                for row in policy_evaluations
+            ],
+            "blocking_count": sum(
+                row.status != "passed" for row in policy_evaluations
+            ),
+        },
+        "professional_production": [
+            {
+                "deliverable_id": row.id,
+                "type": row.deliverable_type,
+                "title": row.title,
+                "status": row.status,
+                "responsible_user_id": row.responsible_user_id,
+            }
+            for row in production_deliverables
+        ],
+        "property_performance": (
+            {
+                "performance_period_id": latest_performance.id,
+                "period_start": _json_value(latest_performance.period_start),
+                "period_end": _json_value(latest_performance.period_end),
+                "status": latest_performance.status,
+                "actual_metrics": latest_performance.actual_metrics,
+                "budget_metrics": latest_performance.budget_metrics,
+            }
+            if latest_performance else None
+        ),
+        "covenants": [
+            {
+                "result_id": row.id,
+                "status": row.status,
+                "actual_value": _json_value(row.actual_value),
+                "threshold": _json_value(row.threshold),
+                "operator": row.operator,
+                "headroom": _json_value(row.headroom),
+            }
+            for row in covenant_results
+        ],
+        "surveillance": (
+            {
+                "review_id": latest_surveillance.id,
+                "status": latest_surveillance.status,
+                "requires_reunderwriting": latest_surveillance.requires_reunderwriting,
+                "recommended_deal_type": latest_surveillance.recommended_deal_type,
+                "triggered_deal_id": latest_surveillance.triggered_deal_id,
+            }
+            if latest_surveillance else None
+        ),
+        "firm_intelligence": [
+            {
+                "record_id": row.id,
+                "record_type": row.record_type,
+                "title": row.title,
+                "summary": row.summary,
+                "effective_at": _json_value(row.effective_at),
+            }
+            for row in firm_records
+        ],
+        "current_user_authority": authority,
     }
     return (
         "## ACTIVE DEAL\n"

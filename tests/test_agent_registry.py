@@ -172,20 +172,20 @@ class TestInactiveAgentsExcluded:
 class TestArchetypeDefaults:
     def test_archetype_defaults_merge(self, tmp_path):
         _write_agent_yaml(tmp_path, "a.yaml", _base_agent(
-            agent_id="research-agent", archetype="research",
+            agent_id="underwriting-agent", archetype="underwriting",
         ))
         reg = AgentRegistry(str(tmp_path))
         reg.load()
 
-        agent = reg.get("research-agent")
+        agent = reg.get("underwriting-agent")
         assert agent is not None
-        assert agent.temperature == ARCHETYPE_DEFAULTS["research"]["temperature"]
-        assert agent.max_tokens == ARCHETYPE_DEFAULTS["research"]["max_tokens"]
+        assert agent.temperature == ARCHETYPE_DEFAULTS["underwriting"]["temperature"]
+        assert agent.max_tokens == ARCHETYPE_DEFAULTS["underwriting"]["max_tokens"]
 
     def test_yaml_values_override_archetype(self, tmp_path):
         _write_agent_yaml(tmp_path, "a.yaml", _base_agent(
             agent_id="custom-agent",
-            archetype="research",
+            archetype="underwriting",
             model={"temperature": 0.9, "max_tokens": 4000},
         ))
         reg = AgentRegistry(str(tmp_path))

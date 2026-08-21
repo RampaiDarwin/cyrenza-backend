@@ -1,18 +1,4 @@
-"""Vault fetch: single file (Tranche 7 split).
-
-Replaces one mode of the old four-mode ``vault_fetch`` tool. This
-tool has exactly one job — return the full (or paginated) content of
-ONE file referenced by ``file_id``. csv/xlsx files auto-dispatch to
-tabular mode for structured output.
-
-Sibling tools:
-* ``vault_fetch_chunks`` — file_id + query → top-K semantic chunks.
-* ``vault_fetch_folder`` — folder_id → per-file overview (fan-out).
-
-Routing guardrails (Tranche 6) continue to apply: the stream-layer
-loop detector counts single-file fetches on this tool (not on the
-chunks/folder variants) and nudges/refuses past the threshold.
-"""
+"""Internal canonical Vault file reader used by ``vault_evidence``."""
 
 from __future__ import annotations
 
@@ -39,13 +25,8 @@ class VaultFetchFileTool(BaseTool):
             "USE FOR: 'read file_id abc', 'extract all clauses from this "
             "contract'. "
             "\n"
-            "DO NOT USE FOR: semantic scoped reads of large PDFs → use "
-            "vault_fetch_chunks; folder-wide overviews → use "
-            "vault_fetch_folder; multi-file analysis → use batch_process "
-            "or vault_analyze_folder. "
-            "\n"
-            "NEVER loop this over many file_ids — the system will refuse "
-            "at the 11th call."
+            "For semantic scoped reads of indexed PDFs, the Vault evidence "
+            "domain action dispatches to the internal chunk reader."
         )
 
     @property

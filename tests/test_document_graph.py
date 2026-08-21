@@ -470,4 +470,5 @@ class TestVaultEntitySearchTool:
 def test_vault_entity_search_is_registered():
     from cyrenza.tools.registry import init_tool_registry
     registry = init_tool_registry()
-    assert registry.get("vault_entity_search") is not None
+    assert registry.get("vault_entity_search") is None
+    assert registry.get("vault_evidence") is not None

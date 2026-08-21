@@ -200,7 +200,7 @@ async def persist_artifact(
         # T11.P5 — structured facts from Serper knowledgeGraph /
         # answerBox / aggregations. The fact_id + source_id + kind
         # triple already identifies the fact; provenance_detail
-        # holds those plus any joined text from this turn's web_search
+        # holds those plus any joined text from this turn's market evidence
         # results when the fact_id matches.
         fact_join = _build_fact_join_map(ctx)
         for fact_rec in pmap.fact_records:
@@ -256,7 +256,7 @@ async def persist_artifact(
 
         # --- FIRM (Phase B) --------------------------------------------
         # Verification-Before-Denial — citations to prior firm-generated
-        # artifacts retrieved via firm_knowledge_check. The cited
+        # artifacts retrieved via Firm Intelligence. The cited
         # artifact_id maps to an ArtifactRow within the same tenant.
         firm_join = await _build_firm_join_map(ctx, pmap.firm_records)
         for firm_rec in pmap.firm_records:
@@ -372,10 +372,7 @@ def _build_web_detail(
         "trust_tier": trust_tier,
     }
     try:
-        join_rows = (
-            ctx.tool_results_this_turn.get("web_search", [])
-            + ctx.tool_results_this_turn.get("web_fetch_url", [])
-        )
+        join_rows = ctx.tool_results_this_turn.get("market_data", [])
         for row in join_rows:
             if (row.get("url_hash") or "") != web_rec.url_hash:
                 continue
@@ -400,8 +397,8 @@ def _build_web_detail(
 def _build_fact_join_map(ctx) -> dict[str, dict[str, Any]]:
     """Phase B — fact_id → enrichment dict join.
 
-    Walks ``ctx.tool_results_this_turn['web_search']`` for any
-    knowledgeGraph / answerBox entries that carry a ``fact_id``. The
+    Walks ``ctx.tool_results_this_turn['market_data']`` for structured
+    knowledge-graph or answer-box evidence carrying a ``fact_id``. The
     fact_id is computed from the canonical fact text at search time
     (see :func:`compute_fact_id`) so the marker's fact_id matches.
 
@@ -410,7 +407,7 @@ def _build_fact_join_map(ctx) -> dict[str, dict[str, Any]]:
     """
     out: dict[str, dict[str, Any]] = {}
     try:
-        rows = (ctx.tool_results_this_turn or {}).get("web_search", [])
+        rows = (ctx.tool_results_this_turn or {}).get("market_data", [])
         for row in rows:
             if not isinstance(row, dict):
                 continue
@@ -543,14 +540,14 @@ async def _build_firm_join_map(
 def _build_domain_join_map(ctx) -> dict[tuple[str, str], dict[str, Any]]:
     """Phase B — (provider, resource_id) → tool-result enrichment.
 
-    Walks ``ctx.tool_results_this_turn`` for costar_query results and
+    Walks ``ctx.tool_results_this_turn`` for market-data results and
     indexes them by (provider, resource_id) so a COSTAR marker can pull
     property metadata from the original tool result.
     """
     out: dict[tuple[str, str], dict[str, Any]] = {}
     try:
         tool_results = ctx.tool_results_this_turn or {}
-        _providers = (("costar", "costar_query"),)
+        _providers = (("costar", "market_data"),)
         for provider, tool_name in _providers:
             for row in tool_results.get(tool_name, []) or []:
                 if not isinstance(row, dict):

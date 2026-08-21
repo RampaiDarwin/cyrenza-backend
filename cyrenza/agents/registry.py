@@ -40,24 +40,12 @@ def public_agent_name(agent: Any) -> str:
 
 # Archetype defaults
 ARCHETYPE_DEFAULTS: dict[str, dict[str, Any]] = {
-    "research":     {"temperature": 0.2,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 10_000},
-    "analysis":     {"temperature": 0.15, "max_tokens": 16000, "thinking": True,  "thinking_budget": 15_000},
     "drafting":     {"temperature": 0.4,  "max_tokens": 16384, "thinking": True,  "thinking_budget": 10_000},
     "review":       {"temperature": 0.15, "max_tokens": 16000, "thinking": True,  "thinking_budget": 15_000},
     "intelligence": {"temperature": 0.2,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 12_000},
-    "planning":     {"temperature": 0.3,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 12_000},
     "valuation":    {"temperature": 0.1,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 15_000},
-    "advisory":     {"temperature": 0.3,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 10_000},
-    "risk_analyst": {"temperature": 0.1,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 12_000},
     "underwriting": {"temperature": 0.1,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 12_000},
-    "analyst":      {"temperature": 0.15, "max_tokens": 16000, "thinking": True,  "thinking_budget": 12_000},
-    "compliance":   {"temperature": 0.1,  "max_tokens": 12000, "thinking": True,  "thinking_budget": 10_000},
-    "investigator": {"temperature": 0.15, "max_tokens": 16000, "thinking": True,  "thinking_budget": 12_000},
-    "workflow":     {"temperature": 0.1,  "max_tokens": 12000, "thinking": False},
-    "qa":           {"temperature": 0.1,  "max_tokens": 12000, "thinking": False},
     "operations":   {"temperature": 0.15, "max_tokens": 14000, "thinking": False},
-    "support":      {"temperature": 0.2,  "max_tokens": 12000, "thinking": False},
-    "hybrid":       {"temperature": 0.2,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 10_000},
 }
 
 
@@ -88,37 +76,6 @@ class LoadedAgent:
         if "max_tokens" in model:
             return model["max_tokens"]
         return ARCHETYPE_DEFAULTS.get(self.archetype, {}).get("max_tokens", 16000)
-
-    @property
-    def plan_mode_policy(self) -> str:
-        """Phase G — per-agent Plan Mode policy: auto / always / never.
-
-        "auto" defers to the intent classifier and workflow deliverable_type;
-        "always" forces every plan-worthy turn through clarification +
-        planning + checkpointed execution; "never" disables plan-mode.
-        """
-        raw = (self.spec.get("plan_mode_policy") or "auto").strip().lower()
-        if raw not in ("auto", "always", "never"):
-            return "auto"
-        return raw
-
-    @property
-    def produces(self) -> list[str]:
-        """The artifact_type values this agent ships (from the YAML).
-
-        CRITICAL (2026-06-05): the production gate
-        (:mod:`cyrenza.pipeline._production_gate`) reads ``agent.produces``
-        to decide whether to force a deliverable when the model narrates
-        instead of calling ``create_artifact``. ``produces`` lives in the
-        spec dict but was never promoted to a ``LoadedAgent`` attribute,
-        so ``getattr(agent, "produces", None)`` always returned None and
-        the gate NEVER fired for any agent — the fleet-wide "sometimes
-        there isn't even a deliverable" failure. This property closes it.
-        """
-        raw = self.spec.get("produces") or []
-        if not isinstance(raw, list):
-            return []
-        return [str(x) for x in raw if x]
 
     @property
     def is_cre_skill(self) -> bool:

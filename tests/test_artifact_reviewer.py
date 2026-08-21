@@ -43,7 +43,7 @@ def test_registry_has_no_reviewer_agents():
     from cyrenza.agents.registry import AgentRegistry
     r = AgentRegistry("cyrenza/agents/definitions")
     r.load()
-    assert r.count == 19
+    assert r.count == 7
     assert all(a.industry == "commercial_real_estate" for a in r.list_all())
 
 
