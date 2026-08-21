@@ -10,12 +10,14 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
-from cyrenza.app_utils import require_workspace_member
+from cyrenza.app_utils import list_user_visible_workspace_ids, require_workspace_member
 from cyrenza.cre.firm_policy import (
     FirmPolicyConflictError,
     activate_policy_version,
     decide_policy_exception,
     evaluate_active_policies,
+    get_firm_standard_row,
+    list_firm_standard_rows,
     request_policy_exception,
     validate_rule_definition,
 )
@@ -29,6 +31,7 @@ from cyrenza.models import (
     FirmPolicySetRow,
     FirmPolicyVersionRow,
     ProductionDeliverableVersionRow,
+    WorkspaceRow,
 )
 
 router = APIRouter(tags=["cre-firm-policy"])
@@ -58,6 +61,7 @@ class PolicyRuleCreate(_StrictModel):
         "prohibited_condition",
         "escalation_trigger",
         "required_approval",
+        "decision_authority",
     ]
     severity: Literal["information", "warning", "blocking"]
     title: str = Field(..., min_length=3, max_length=255)
@@ -142,6 +146,38 @@ class PolicyVersionDetailResponse(BaseModel):
     rules: list[PolicyRuleResponse]
 
 
+class FirmStandardSummaryResponse(BaseModel):
+    policy_set_id: str
+    policy_version_id: str
+    workspace_id: str
+    workspace_name: str
+    name: str
+    description: str | None = None
+    version: int
+    status: str
+    scope: dict[str, Any]
+    effective_from: datetime | None = None
+    effective_to: datetime | None = None
+    change_summary: str | None = None
+    rule_count: int
+    authority_rule_count: int
+    activated_by_user_id: str | None = None
+    activated_at: datetime | None = None
+
+
+class FirmStandardDetailResponse(FirmStandardSummaryResponse):
+    rules: list[PolicyRuleResponse]
+
+
+class FirmStandardListResponse(BaseModel):
+    count: int
+    total: int
+    offset: int
+    limit: int
+    has_more: bool
+    standards: list[FirmStandardSummaryResponse]
+
+
 class PolicyEvaluationResponse(BaseModel):
     policy_evaluation_id: str
     deal_id: str
@@ -167,6 +203,104 @@ class PolicyExceptionResponse(BaseModel):
     decision_note: str | None
     decided_at: datetime | None
     created_at: datetime
+
+
+@router.get(
+    "/firm-intelligence/standards",
+    response_model=FirmStandardListResponse,
+)
+async def list_firm_standards(
+    workspace_id: str | None = Query(None, max_length=36),
+    status: Literal["active", "retired"] = Query("active"),
+    deal_type: str | None = Query(None, max_length=40),
+    asset_class: str | None = Query(None, max_length=40),
+    country_code: str | None = Query(None, min_length=2, max_length=2),
+    q: str | None = Query(None, min_length=2, max_length=120),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    visible_ids = await _visible_workspace_ids(auth, session)
+    if workspace_id:
+        await require_workspace_member(workspace_id, auth, session)
+        visible_ids = [workspace_id]
+    if not visible_ids:
+        return {
+            "count": 0,
+            "total": 0,
+            "offset": offset,
+            "limit": limit,
+            "has_more": False,
+            "standards": [],
+        }
+    rows = await list_firm_standard_rows(
+        session,
+        tenant_id=auth.tenant_id,
+        workspace_ids=visible_ids,
+        status=status,
+        query=q,
+    )
+    country = country_code.upper() if country_code else None
+    rows = [
+        row for row in rows
+        if _standard_scope_matches(
+            row[0].scope or {},
+            deal_type=deal_type,
+            asset_class=asset_class,
+            country_code=country,
+        )
+    ]
+    total = len(rows)
+    page = rows[offset:offset + limit]
+    counts = await _standard_rule_counts(
+        session,
+        [version.id for version, _policy_set, _workspace in page],
+    )
+    return {
+        "count": len(page),
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "has_more": offset + len(page) < total,
+        "standards": [
+            _serialize_standard(version, policy_set, workspace, counts)
+            for version, policy_set, workspace in page
+        ],
+    }
+
+
+@router.get(
+    "/firm-intelligence/standards/{policy_version_id}",
+    response_model=FirmStandardDetailResponse,
+)
+async def get_firm_standard(
+    policy_version_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    row = await get_firm_standard_row(
+        session,
+        tenant_id=auth.tenant_id,
+        policy_version_id=policy_version_id,
+    )
+    if row is None:
+        raise HTTPException(404, "Firm Standard not found")
+    version, policy_set, workspace = row
+    await require_workspace_member(version.workspace_id, auth, session)
+    rules = await _rules(session, version.id)
+    counts = {
+        version.id: {
+            "total": len(rules),
+            "authority": sum(
+                rule.rule_type == "decision_authority" for rule in rules
+            ),
+        }
+    }
+    return {
+        **_serialize_standard(version, policy_set, workspace, counts),
+        "rules": [_serialize_rule(rule) for rule in rules],
+    }
 
 
 @router.post(
@@ -580,6 +714,82 @@ async def _rules(session, version_id):
             )
         ).all()
     )
+
+
+async def _visible_workspace_ids(auth, session) -> list[str]:
+    if auth.role in {"owner", "admin", "super_admin"}:
+        return list((await session.scalars(
+            select(WorkspaceRow.id).where(
+                WorkspaceRow.tenant_id == auth.tenant_id,
+            )
+        )).all())
+    return await list_user_visible_workspace_ids(
+        tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
+        session=session,
+    )
+
+
+def _standard_scope_matches(
+    scope: dict[str, Any],
+    *,
+    deal_type: str | None,
+    asset_class: str | None,
+    country_code: str | None,
+) -> bool:
+    filters = {
+        "deal_types": deal_type,
+        "asset_classes": asset_class,
+        "countries": country_code,
+    }
+    return all(
+        value is None or not scope.get(key) or value in scope[key]
+        for key, value in filters.items()
+    )
+
+
+async def _standard_rule_counts(
+    session,
+    version_ids: list[str],
+) -> dict[str, dict[str, int]]:
+    if not version_ids:
+        return {}
+    rows = list((await session.scalars(
+        select(FirmPolicyRuleRow).where(
+            FirmPolicyRuleRow.policy_version_id.in_(version_ids),
+        )
+    )).all())
+    counts = {
+        version_id: {"total": 0, "authority": 0}
+        for version_id in version_ids
+    }
+    for row in rows:
+        counts[row.policy_version_id]["total"] += 1
+        if row.rule_type == "decision_authority":
+            counts[row.policy_version_id]["authority"] += 1
+    return counts
+
+
+def _serialize_standard(version, policy_set, workspace, counts):
+    count = counts.get(version.id, {"total": 0, "authority": 0})
+    return {
+        "policy_set_id": policy_set.id,
+        "policy_version_id": version.id,
+        "workspace_id": workspace.id,
+        "workspace_name": workspace.name,
+        "name": policy_set.name,
+        "description": policy_set.description,
+        "version": version.version,
+        "status": version.status,
+        "scope": version.scope or {},
+        "effective_from": version.effective_from,
+        "effective_to": version.effective_to,
+        "change_summary": version.change_summary,
+        "rule_count": count["total"],
+        "authority_rule_count": count["authority"],
+        "activated_by_user_id": version.activated_by_user_id,
+        "activated_at": version.activated_at,
+    }
 
 
 def _serialize_set(row):

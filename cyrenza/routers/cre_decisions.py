@@ -11,6 +11,10 @@ from sqlalchemy import select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
+from cyrenza.cre.decision_authority import (
+    DecisionAuthorityConflictError,
+    resolve_decision_authority,
+)
 from cyrenza.cre.decision_packages import (
     DecisionPackageConflictError,
     create_decision_package,
@@ -18,7 +22,11 @@ from cyrenza.cre.decision_packages import (
     record_checkpoint_decision,
     update_package_approval_status,
 )
-from cyrenza.cre.firm_policy import evaluate_active_policies
+from cyrenza.cre.firm_policy import (
+    FirmPolicyConflictError,
+    evaluate_active_policies,
+    evaluate_pinned_decision_policies,
+)
 from cyrenza.cre.production import (
     accept_final_decision_deliverable,
     produce_decision_deliverable,
@@ -48,23 +56,27 @@ class RiskInput(_StrictModel):
 
 
 class CheckpointInput(_StrictModel):
+    authority_checkpoint_code: str | None = Field(None, min_length=1, max_length=80)
     name: str = Field(..., min_length=2, max_length=160)
     required_role: str | None = Field(None, max_length=80)
     assigned_user_id: str = Field(..., min_length=1, max_length=36)
 
 
 class DecisionPackageCreate(_StrictModel):
-    underwriting_run_id: str = Field(..., min_length=1, max_length=36)
+    underwriting_run_id: str | None = Field(None, min_length=1, max_length=36)
+    decision_gate_type: str = Field("final", min_length=1, max_length=40)
+    supporting_deal_document_ids: list[str] = Field(default_factory=list, max_length=200)
+    supporting_deliverable_ids: list[str] = Field(default_factory=list, max_length=100)
     recommendation: Literal["approve", "decline", "conditional"]
     executive_summary: str | None = Field(None, min_length=50, max_length=10000)
     investment_thesis: list[str] = Field(default_factory=list, max_length=12)
     key_risks: list[RiskInput] = Field(default_factory=list, max_length=20)
     conditions: list[str] = Field(default_factory=list, max_length=20)
-    checkpoints: list[CheckpointInput] = Field(..., min_length=1, max_length=12)
+    checkpoints: list[CheckpointInput] = Field(default_factory=list, max_length=24)
 
 
 class CheckpointDecision(_StrictModel):
-    decision: Literal["approved", "declined", "conditional"]
+    decision: Literal["approved", "declined", "conditional", "abstained", "recused"]
     note: str = Field(..., min_length=3, max_length=4000)
     conditions: list[str] = Field(default_factory=list, max_length=20)
 
@@ -90,7 +102,13 @@ class FinalDecision(_StrictModel):
 class DecisionPackageResponse(BaseModel):
     package_id: str
     deal_id: str
-    underwriting_run_id: str
+    underwriting_run_id: str | None = None
+    decision_gate_type: str
+    supporting_deal_document_ids: list[str] = Field(default_factory=list)
+    supporting_deliverable_ids: list[str] = Field(default_factory=list)
+    authority_policy_version_id: str | None = None
+    authority_rule_id: str | None = None
+    authority: dict[str, Any]
     status: str
     recommendation: Literal["approve", "decline", "conditional"]
     executive_summary: str
@@ -113,10 +131,11 @@ class DecisionPackageResponse(BaseModel):
 class ApprovalCheckpointResponse(BaseModel):
     checkpoint_id: str
     sequence: int
+    authority_checkpoint_code: str | None = None
     name: str
     required_role: str | None = None
     assigned_user_id: str | None = None
-    status: Literal["pending", "approved", "declined", "conditional"]
+    status: Literal["pending", "approved", "declined", "conditional", "abstained", "recused"]
     decision_note: str | None = None
     conditions: list[str]
     decided_by_user_id: str | None = None
@@ -126,7 +145,14 @@ class ApprovalCheckpointResponse(BaseModel):
 class InvestmentDecisionResponse(BaseModel):
     decision_id: str
     decision_package_id: str
-    underwriting_run_id: str
+    underwriting_run_id: str | None = None
+    decision_gate_type: str
+    authority_policy_version_id: str | None = None
+    authority_rule_id: str | None = None
+    authority_mode: str | None = None
+    authority: dict[str, Any]
+    authority_participant_user_ids: list[str]
+    recorded_by_user_id: str | None = None
     decision: Literal["approved", "declined", "conditional"]
     rationale: str
     conditions: list[str]
@@ -188,6 +214,40 @@ class FinalDecisionResponse(BaseModel):
     policy_evaluations: list[DecisionPolicyEvaluationResponse] = Field(default_factory=list)
 
 
+class DecisionAuthorityResponse(BaseModel):
+    configured: bool
+    status: str
+    policy_version_id: str | None = None
+    policy_rule_id: str | None = None
+    rule_code: str | None = None
+    title: str
+    mode: str | None = None
+    requirements: dict[str, Any]
+    reason: str
+
+
+@router.get(
+    "/deals/{deal_id}/decision-authority",
+    response_model=DecisionAuthorityResponse,
+)
+async def get_decision_authority(
+    deal_id: str,
+    decision_gate_type: str = Query("final", min_length=1, max_length=40),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    deal = await _load_deal(deal_id, auth, session)
+    try:
+        resolution = await resolve_decision_authority(
+            session,
+            deal=deal,
+            decision_gate_type=decision_gate_type,
+        )
+    except (ValueError, DecisionAuthorityConflictError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return resolution.snapshot()
+
+
 @router.post(
     "/deals/{deal_id}/decision-packages",
     status_code=201,
@@ -200,9 +260,11 @@ async def submit_decision_package(
     session=Depends(get_session),
 ) -> dict[str, Any]:
     deal = await _load_deal(deal_id, auth, session, min_role="editor")
-    run = await session.get(DealUnderwritingRunRow, body.underwriting_run_id)
-    if run is None or run.tenant_id != auth.tenant_id or run.deal_id != deal.id:
-        raise HTTPException(404, "Underwriting run not found")
+    run = None
+    if body.underwriting_run_id:
+        run = await session.get(DealUnderwritingRunRow, body.underwriting_run_id)
+        if run is None or run.tenant_id != auth.tenant_id or run.deal_id != deal.id:
+            raise HTTPException(404, "Analysis run not found")
     assigned_ids = {item.assigned_user_id for item in body.checkpoints}
     for assigned_id in assigned_ids:
         user = await session.get(UserRow, assigned_id)
@@ -249,7 +311,10 @@ async def submit_decision_package(
         "checkpoints": [_serialize_checkpoint(row) for row in result.checkpoints],
         "decision": None,
         "artifact": _serialize_artifact(result.artifact),
-        "underwriting_memo_artifact": _serialize_artifact(result.underwriting_memo_artifact),
+        "underwriting_memo_artifact": (
+            _serialize_artifact(result.underwriting_memo_artifact)
+            if result.underwriting_memo_artifact else None
+        ),
         "capabilities": _decision_capabilities(
             member=member,
             user_id=auth.user_id,
@@ -403,17 +468,29 @@ async def finalize_decision_package(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
-    deal = await _load_deal(deal_id, auth, session, min_role="admin")
-    package = await _load_package(package_id, deal, auth, session)
-    run = await session.get(DealUnderwritingRunRow, package.underwriting_run_id)
-    policy_evaluations = await evaluate_active_policies(
+    deal = await _load_deal(deal_id, auth, session, min_role="viewer")
+    member = await require_workspace_member(
+        deal.workspace_id,
+        auth,
         session,
-        deal=deal,
-        user_id=auth.user_id,
-        underwriting_run=run,
-        decision_package=package,
-        evaluation_phase="decision",
+        min_role="viewer",
     )
+    package = await _load_package(package_id, deal, auth, session)
+    run = (
+        await session.get(DealUnderwritingRunRow, package.underwriting_run_id)
+        if package.underwriting_run_id else None
+    )
+    try:
+        policy_evaluations = await evaluate_pinned_decision_policies(
+            session,
+            deal=deal,
+            user_id=auth.user_id,
+            underwriting_run=run,
+            decision_package=package,
+            deliverable_version_id=package.production_version_id,
+        )
+    except FirmPolicyConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
     await session.commit()
     blockers = [row for row in policy_evaluations if row.status != "passed"]
     if blockers:
@@ -430,6 +507,7 @@ async def finalize_decision_package(
             deal=deal,
             package=package,
             user_id=auth.user_id,
+            recorder_workspace_role=str(getattr(member, "role", None) or "owner"),
             decision=body.decision,
             rationale=body.rationale,
             conditions=body.conditions,
@@ -447,12 +525,6 @@ async def finalize_decision_package(
     await session.commit()
     await session.refresh(package)
     checkpoints = await _checkpoints(session, package.id)
-    member = await require_workspace_member(
-        deal.workspace_id,
-        auth,
-        session,
-        min_role="admin",
-    )
     return {
         "package": _serialize_package(package),
         "decision": _serialize_decision(decision),
@@ -514,18 +586,37 @@ def _decision_capabilities(
     checkpoints,
     decision,
 ) -> dict[str, bool]:
-    role = str(getattr(member, "role", None) or "viewer").lower()
+    # ``require_workspace_member`` returns None for a workspace owner or a
+    # tenant-admin bypass; both resolve as owner-level workspace authority.
+    role = str(getattr(member, "role", None) or "owner").lower()
     rank = {"viewer": 1, "editor": 2, "admin": 3, "owner": 4}.get(
         role,
         1,
     )
     pending_for_user = any(row.status == "pending" and row.assigned_user_id == user_id for row in checkpoints)
     final_exists = decision is not None
+    authority = dict(package.authority_snapshot or {})
+    requirements = dict(authority.get("requirements") or {})
+    permitted_roles = set(requirements.get("permitted_recorder_workspace_roles") or [])
+    permitted_users = set(requirements.get("permitted_recorder_user_ids") or [])
+    policy_can_record = (
+        authority.get("configured") is True
+        and role in permitted_roles
+        and (not permitted_users or user_id in permitted_users)
+        and (
+            requirements.get("allow_preparer_to_record") is True
+            or user_id != package.submitted_by_user_id
+        )
+    )
     return {
         "can_edit_package": rank >= 2 and package.status == "draft",
         "can_submit": rank >= 2 and package.status == "draft",
         "can_decide_checkpoint": rank >= 2 and pending_for_user,
-        "can_finalize": (rank >= 3 and package.status == "ready_for_decision" and not final_exists),
+        "can_finalize": (
+            policy_can_record
+            and package.status == "ready_for_decision"
+            and not final_exists
+        ),
         "can_record_outcome": rank >= 2 and final_exists,
     }
 
@@ -535,6 +626,12 @@ def _serialize_package(row):
         "package_id": row.id,
         "deal_id": row.deal_id,
         "underwriting_run_id": row.underwriting_run_id,
+        "decision_gate_type": row.decision_gate_type,
+        "supporting_deal_document_ids": row.supporting_deal_document_ids or [],
+        "supporting_deliverable_ids": row.supporting_deliverable_ids or [],
+        "authority_policy_version_id": row.authority_policy_version_id,
+        "authority_rule_id": row.authority_rule_id,
+        "authority": row.authority_snapshot or {},
         "status": row.status,
         "recommendation": row.recommendation,
         "executive_summary": row.executive_summary,
@@ -559,6 +656,7 @@ def _serialize_checkpoint(row):
     return {
         "checkpoint_id": row.id,
         "sequence": row.sequence,
+        "authority_checkpoint_code": row.authority_checkpoint_code,
         "name": row.name,
         "required_role": row.required_role,
         "assigned_user_id": row.assigned_user_id,
@@ -575,6 +673,13 @@ def _serialize_decision(row):
         "decision_id": row.id,
         "decision_package_id": row.decision_package_id,
         "underwriting_run_id": row.underwriting_run_id,
+        "decision_gate_type": row.decision_gate_type,
+        "authority_policy_version_id": row.authority_policy_version_id,
+        "authority_rule_id": row.authority_rule_id,
+        "authority_mode": row.authority_mode,
+        "authority": row.authority_snapshot or {},
+        "authority_participant_user_ids": row.authority_participant_user_ids or [],
+        "recorded_by_user_id": row.recorded_by_user_id,
         "decision": row.decision,
         "rationale": row.rationale,
         "conditions": row.conditions or [],

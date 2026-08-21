@@ -1035,9 +1035,9 @@ async def produce_decision_deliverable(
     *,
     deal: DealRow,
     package: DealDecisionPackageRow,
-    underwriting_run: DealUnderwritingRunRow,
+    underwriting_run: DealUnderwritingRunRow | None,
     decision_artifact: ArtifactRow,
-    underwriting_memo_artifact: ArtifactRow,
+    underwriting_memo_artifact: ArtifactRow | None,
     user_id: str,
     policy_evaluations: list[Any],
 ) -> ProductionDeliverableVersionRow:
@@ -1054,12 +1054,14 @@ async def produce_decision_deliverable(
         title=f"{deal.name} — Decision Package",
         scope={
             "decision_package_id": package.id,
-            "underwriting_run_id": underwriting_run.id,
+            "underwriting_run_id": underwriting_run.id if underwriting_run else None,
+            "supporting_deal_document_ids": package.supporting_deal_document_ids,
+            "supporting_deliverable_ids": package.supporting_deliverable_ids,
             "recommendation": package.recommendation,
         },
         exclusions=[],
         responsibility_boundary={
-            "cyrenza": "assemble the evidence, approved Analysis, risks, and decision materials",
+            "cyrenza": "assemble the selected evidence, professional work, risks, and decision materials",
             "institution": "retain final investment, credit, and capital authority",
         },
         acceptance_requirements=[
@@ -1079,8 +1081,10 @@ async def produce_decision_deliverable(
         artifact=decision_artifact,
         output_context={
             "decision_package_id": package.id,
-            "underwriting_run_id": underwriting_run.id,
-            "underwriting_memo_artifact_id": underwriting_memo_artifact.id,
+            "underwriting_run_id": underwriting_run.id if underwriting_run else None,
+            "underwriting_memo_artifact_id": (
+                underwriting_memo_artifact.id if underwriting_memo_artifact else None
+            ),
             "recommendation": package.recommendation,
             "conditions": package.conditions,
         },
@@ -1088,7 +1092,9 @@ async def produce_decision_deliverable(
         production_metadata={
             "policy_evaluation_ids": [row.id for row in policy_evaluations],
             "decision_memo_artifact_id": decision_artifact.id,
-            "underwriting_memo_artifact_id": underwriting_memo_artifact.id,
+            "underwriting_memo_artifact_id": (
+                underwriting_memo_artifact.id if underwriting_memo_artifact else None
+            ),
         },
         change_summary="Initial Decision package production",
         produced_by="cyrenza",
@@ -1097,16 +1103,26 @@ async def produce_decision_deliverable(
         (
             "source_integrity",
             "passed",
-            "The Decision package is pinned to the approved Analysis and Deal evidence.",
-            {"underwriting_run_id": underwriting_run.id},
+            "The Decision package is pinned to its selected Analysis, professional work, and Deal evidence.",
+            {
+                "underwriting_run_id": underwriting_run.id if underwriting_run else None,
+                "supporting_deal_document_ids": package.supporting_deal_document_ids,
+                "supporting_deliverable_ids": package.supporting_deliverable_ids,
+            },
         ),
         (
             "deliverable_consistency",
             "passed",
-            "The Decision memo and underwriting memo were generated from the same package state.",
+            (
+                "The Decision memo and supporting Analysis memo were generated from the same package state."
+                if underwriting_memo_artifact is not None
+                else "The Decision memo was generated from the package's pinned supporting state."
+            ),
             {
                 "decision_memo_artifact_id": decision_artifact.id,
-                "underwriting_memo_artifact_id": underwriting_memo_artifact.id,
+                "underwriting_memo_artifact_id": (
+                    underwriting_memo_artifact.id if underwriting_memo_artifact else None
+                ),
             },
         ),
         (

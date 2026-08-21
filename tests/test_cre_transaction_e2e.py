@@ -1,7 +1,7 @@
 """One complete CRE acquisition flow across Vault, Deals, and Firm Intelligence."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from unittest.mock import AsyncMock
 
 import pytest
@@ -19,6 +19,9 @@ async def test_acquisition_from_documents_to_firm_intelligence(
     from cyrenza.models import (
         DealDocumentRow,
         DealRow,
+        FirmPolicyRuleRow,
+        FirmPolicySetRow,
+        FirmPolicyVersionRow,
         PropertyRow,
         UserRow,
         VaultFileRow,
@@ -133,10 +136,69 @@ async def test_acquisition_from_documents_to_firm_intelligence(
             user_id=approver.id,
             role="admin",
         )
+        policy_set = FirmPolicySetRow(
+            id="policy-set-transaction-e2e",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            name="Transaction E2E Decision Authority",
+            created_by_user_id="test-user-123",
+        )
+        policy_version = FirmPolicyVersionRow(
+            id="policy-version-transaction-e2e",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            policy_set_id=policy_set.id,
+            version=1,
+            status="active",
+            scope={"deal_types": ["acquisition"]},
+            effective_from=datetime.now(UTC),
+            created_by_user_id="test-user-123",
+            activated_by_user_id="test-user-123",
+            activated_at=datetime.now(UTC),
+        )
+        authority_rule = FirmPolicyRuleRow(
+            id="policy-rule-transaction-e2e",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            policy_version_id=policy_version.id,
+            rule_code="E2E-AUTH-001",
+            category="decision_authority",
+            rule_type="decision_authority",
+            severity="blocking",
+            title="Independent investment approval",
+            description="The package preparer records an independent committee decision.",
+            definition={
+                "mode": "independent_approver",
+                "decision_gate_types": ["final"],
+                "allow_preparer_to_record": True,
+                "finalizer_must_be_approved_checkpoint": False,
+                "all_assigned_must_decide": True,
+                "decline_is_veto": True,
+                "conditional_votes_require_final_conditions": True,
+                "abstentions_count_for_quorum": False,
+                "allow_additional_checkpoints": False,
+                "permitted_recorder_workspace_roles": ["admin", "owner"],
+                "permitted_recorder_user_ids": [],
+                "minimum_assigned_approvers": 1,
+                "minimum_independent_approvers": 1,
+                "quorum": 1,
+                "minimum_affirmative_votes": 1,
+                "required_checkpoints": [{
+                    "code": "investment_committee",
+                    "name": "Investment Committee",
+                    "required_role": "Committee Member",
+                    "minimum_assignments": 1,
+                    "minimum_affirmative": 1,
+                    "independent_of_preparer": True,
+                }],
+            },
+            failure_message="Independent investment approval is incomplete.",
+        )
         session.add_all([
             property_row, deal, rent_file, statement_file, lease_file,
             rent_document, statement_document, lease_document,
             approver, approver_membership,
+            policy_set, policy_version, authority_rule,
         ])
         await session.commit()
 
@@ -374,6 +436,4 @@ async def test_acquisition_from_documents_to_firm_intelligence(
             "limit": 100,
         }, assistant_ctx)
         assert intelligence.is_error is False, intelligence.error_message
-        assert {"decision", "assumption", "benchmark", "risk", "criteria"}.issubset(
-            {record["record_type"] for record in intelligence.data["records"]}
-        )
+        assert intelligence.data["records"] == []

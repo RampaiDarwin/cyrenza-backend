@@ -1472,7 +1472,7 @@ class DealUnderwritingScenarioRow(Base):
 
 
 class DealDecisionPackageRow(Base):
-    """An IC package grounded in one completed underwriting run."""
+    """A governed Deal decision package pinned to its authority policy."""
     __tablename__ = "deal_decision_packages"
 
     id: Mapped[str] = mapped_column(
@@ -1487,8 +1487,29 @@ class DealDecisionPackageRow(Base):
     deal_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
     )
-    underwriting_run_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("deal_underwriting_runs.id"), nullable=False,
+    underwriting_run_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("deal_underwriting_runs.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    decision_gate_type: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="final", server_default="final",
+    )
+    authority_policy_version_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("firm_policy_versions.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    authority_rule_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("firm_policy_rules.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    authority_snapshot: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict,
+    )
+    supporting_deal_document_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list,
+    )
+    supporting_deliverable_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list,
     )
     status: Mapped[str] = mapped_column(
         String(32), nullable=False,
@@ -1536,8 +1557,8 @@ class DealDecisionPackageRow(Base):
 
     __table_args__ = (
         UniqueConstraint(
-            "deal_id", "underwriting_run_id",
-            name="uq_decision_package_underwriting_run",
+            "deal_id", "underwriting_run_id", "decision_gate_type",
+            name="uq_decision_package_run_gate",
         ),
         Index("ix_decision_packages_deal_created", "deal_id", "created_at"),
         Index("ix_decision_packages_tenant_status", "tenant_id", "status"),
@@ -1565,6 +1586,9 @@ class DealApprovalCheckpointRow(Base):
         nullable=False,
     )
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    authority_checkpoint_code: Mapped[str | None] = mapped_column(
+        String(80), nullable=True,
+    )
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     required_role: Mapped[str | None] = mapped_column(String(80), nullable=True)
     assigned_user_id: Mapped[str | None] = mapped_column(
@@ -1619,8 +1643,30 @@ class DealInvestmentDecisionRow(Base):
         String(36), ForeignKey("deal_decision_packages.id", ondelete="CASCADE"),
         nullable=False, unique=True,
     )
-    underwriting_run_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("deal_underwriting_runs.id"), nullable=False,
+    underwriting_run_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("deal_underwriting_runs.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    decision_gate_type: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="final", server_default="final",
+    )
+    authority_policy_version_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("firm_policy_versions.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    authority_rule_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("firm_policy_rules.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    authority_mode: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    authority_snapshot: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict,
+    )
+    authority_participant_user_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list,
+    )
+    recorded_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
     )
     decision: Mapped[str] = mapped_column(String(24), nullable=False)
     rationale: Mapped[str] = mapped_column(Text, nullable=False)

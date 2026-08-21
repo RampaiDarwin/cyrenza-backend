@@ -33,8 +33,9 @@ async def create_underwriting_precedent(
         )
     )).all())
     scenario_by_name = {row.scenario_name: row for row in scenarios}
-    if set(scenario_by_name) != {"base", "downside", "upside"}:
-        raise ValueError("A complete scenario set is required for precedent capture")
+    if not scenario_by_name:
+        raise ValueError("At least one persisted scenario is required for precedent capture")
+    primary_name = "base" if "base" in scenario_by_name else sorted(scenario_by_name)[0]
     property_row = (
         await session.get(PropertyRow, deal.property_id)
         if deal.property_id else None
@@ -71,9 +72,13 @@ async def create_underwriting_precedent(
         investment_thesis=list(package.investment_thesis or []),
         key_risks=list(package.key_risks or []),
         assumptions=dict(run.assumptions or {}),
-        base_metrics=dict(scenario_by_name["base"].metrics or {}),
-        downside_metrics=dict(scenario_by_name["downside"].metrics or {}),
-        upside_metrics=dict(scenario_by_name["upside"].metrics or {}),
+        base_metrics=dict(scenario_by_name[primary_name].metrics or {}),
+        downside_metrics=dict(
+            scenario_by_name["downside"].metrics or {}
+        ) if "downside" in scenario_by_name else {},
+        upside_metrics=dict(
+            scenario_by_name["upside"].metrics or {}
+        ) if "upside" in scenario_by_name else {},
         source_snapshot=dict(run.source_snapshot or {}),
         decided_at=decision.decided_at,
     )

@@ -308,8 +308,8 @@ class DealCapabilitiesResponse(BaseModel):
     can_run_analysis: bool
     can_review_analysis: bool
     can_prepare_decision: bool
-    can_decide_checkpoint: bool
-    can_finalize_decision: bool
+    can_decide_checkpoint: bool | None
+    can_finalize_decision: bool | None
     can_record_outcome: bool
     underwriting_engine: Literal[
         "acquisition", "refinance", "debt_placement", "development",
@@ -446,8 +446,26 @@ class DealEvidenceReadinessResponse(BaseModel):
 class DealNextActionResponse(BaseModel):
     code: str
     label: str
-    environment: Literal["review", "analysis", "decision"]
+    surface: Literal[
+        "deal_room", "work", "tabular", "analysis", "decision", "deliverable",
+    ]
+    target_id: str | None = None
     blocking: bool
+
+
+class DealProfessionalWorkResponse(BaseModel):
+    work_id: str
+    kind: Literal["tabular_review", "analysis", "decision", "deliverable"]
+    work_type: str
+    title: str
+    purpose: str | None = None
+    surface: Literal["tabular", "analysis", "decision", "deliverable"]
+    status: str
+    review_status: str | None = None
+    owner_user_id: str | None = None
+    due_at: datetime | None = None
+    links: dict[str, Any]
+    updated_at: datetime
 
 
 class DealBriefResponse(BaseModel):
@@ -459,6 +477,7 @@ class DealBriefResponse(BaseModel):
     unresolved_assumptions: list[Any]
     current_recommendation: str | None = None
     approval_position: dict[str, Any]
+    professional_work: list[DealProfessionalWorkResponse]
     next_actions: list[DealNextActionResponse]
 
 
@@ -1490,7 +1509,6 @@ def _serialize_deal_capabilities(
         role = "viewer"
     role_rank = {"viewer": 1, "editor": 2, "admin": 3, "owner": 4}[role]
     can_edit = role_rank >= 2
-    can_administer_decision = role_rank >= 3
     supported_engines = {
         "acquisition", "refinance", "debt_placement", "development",
         "lease_transaction", "disposition", "workout", "asset_review",
@@ -1517,8 +1535,11 @@ def _serialize_deal_capabilities(
         "can_prepare_decision": can_edit and (
             deal_type is None or underwriting_engine is not None
         ),
-        "can_decide_checkpoint": can_edit,
-        "can_finalize_decision": can_administer_decision,
+        # These two capabilities depend on a named checkpoint assignment and
+        # the package's pinned Decision Authority rule. Deal-level workspace
+        # role alone cannot answer them truthfully.
+        "can_decide_checkpoint": None,
+        "can_finalize_decision": None,
         "can_record_outcome": can_edit,
         "underwriting_engine": underwriting_engine,
         "underwriting_unavailable_reason": underwriting_unavailable_reason,

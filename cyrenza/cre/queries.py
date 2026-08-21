@@ -4,14 +4,16 @@ from __future__ import annotations
 from sqlalchemy import case, func, or_, select, update
 
 from cyrenza.cre.review_schemas import review_schema
-from cyrenza.cre.taxonomy import DEAL_ANALYSIS_TITLES
+from cyrenza.cre.taxonomy import DEAL_ANALYSIS_TITLES, DEAL_DECISION_LABELS
 from cyrenza.models import (
     DealDecisionPackageRow,
     DealDiligenceIssueRow,
     DealDocumentRow,
     DealInvestmentDecisionRow,
+    DealProductionDeliverableRow,
     DealReviewTableRow,
     DealRow,
+    DealTabularReviewRow,
     DealUnderwritingRunRow,
     DealVarianceRow,
     LeaseRecordRow,
@@ -693,13 +695,16 @@ async def deal_brief_read_model(
     approval_position = _approval_position(
         latest_underwriting, latest_package, latest_decision,
     )
+    professional_work = await deal_professional_work_read_model(
+        session,
+        tenant_id=tenant_id,
+        deal=deal,
+    )
     next_actions = _deal_next_actions(
         deal=deal,
         summary=summary,
         missing_evidence=missing_evidence,
-        latest_underwriting=latest_underwriting,
-        latest_package=latest_package,
-        latest_decision=latest_decision,
+        professional_work=professional_work,
     )
     return {
         "headline_metrics": headline_metrics,
@@ -737,8 +742,124 @@ async def deal_brief_read_model(
             latest_package.recommendation if latest_package else None
         ),
         "approval_position": approval_position,
+        "professional_work": professional_work,
         "next_actions": next_actions,
     }
+
+
+async def deal_professional_work_read_model(
+    session,
+    *,
+    tenant_id: str,
+    deal: DealRow,
+) -> list[dict]:
+    """Return actual named CRE work without imposing a universal workflow."""
+    tabular_reviews = list((await session.scalars(
+        select(DealTabularReviewRow).where(
+            DealTabularReviewRow.tenant_id == tenant_id,
+            DealTabularReviewRow.deal_id == deal.id,
+        )
+    )).all())
+    analyses = list((await session.scalars(
+        select(DealUnderwritingRunRow).where(
+            DealUnderwritingRunRow.tenant_id == tenant_id,
+            DealUnderwritingRunRow.deal_id == deal.id,
+        )
+    )).all())
+    decisions = list((await session.scalars(
+        select(DealDecisionPackageRow).where(
+            DealDecisionPackageRow.tenant_id == tenant_id,
+            DealDecisionPackageRow.deal_id == deal.id,
+        )
+    )).all())
+    deliverables = list((await session.scalars(
+        select(DealProductionDeliverableRow).where(
+            DealProductionDeliverableRow.tenant_id == tenant_id,
+            DealProductionDeliverableRow.deal_id == deal.id,
+        )
+    )).all())
+    embedded_deliverable_ids = {
+        row.production_deliverable_id for row in analyses
+        if row.production_deliverable_id
+    } | {
+        row.production_deliverable_id for row in decisions
+        if row.production_deliverable_id
+    }
+    items: list[dict] = []
+    for row in tabular_reviews:
+        items.append({
+            "work_id": row.id,
+            "kind": "tabular_review",
+            "work_type": row.review_type,
+            "title": row.title,
+            "purpose": row.purpose,
+            "surface": "tabular",
+            "status": row.status,
+            "review_status": None,
+            "owner_user_id": row.owner_user_id,
+            "due_at": None,
+            "links": {"tabular_review_id": row.id},
+            "updated_at": row.updated_at,
+        })
+    analysis_title = DEAL_ANALYSIS_TITLES.get(deal.deal_type, "Deal analysis")
+    for row in analyses:
+        items.append({
+            "work_id": row.id,
+            "kind": "analysis",
+            "work_type": deal.deal_type,
+            "title": analysis_title,
+            "purpose": None,
+            "surface": "analysis",
+            "status": row.status,
+            "review_status": row.review_status,
+            "owner_user_id": row.created_by_user_id,
+            "due_at": None,
+            "links": {
+                "analysis_run_id": row.id,
+                "deliverable_id": row.production_deliverable_id,
+            },
+            "updated_at": row.completed_at or row.created_at,
+        })
+    decision_title = DEAL_DECISION_LABELS.get(deal.deal_type, "Deal decision")
+    for row in decisions:
+        gate_label = row.decision_gate_type.replace("_", " ").title()
+        items.append({
+            "work_id": row.id,
+            "kind": "decision",
+            "work_type": row.decision_gate_type,
+            "title": f"{gate_label} — {decision_title}",
+            "purpose": None,
+            "surface": "decision",
+            "status": row.status,
+            "review_status": None,
+            "owner_user_id": row.submitted_by_user_id,
+            "due_at": None,
+            "links": {
+                "decision_package_id": row.id,
+                "analysis_run_id": row.underwriting_run_id,
+                "deliverable_id": row.production_deliverable_id,
+            },
+            "updated_at": row.updated_at,
+        })
+    for row in deliverables:
+        if row.id in embedded_deliverable_ids:
+            continue
+        items.append({
+            "work_id": row.id,
+            "kind": "deliverable",
+            "work_type": row.deliverable_type,
+            "title": row.title,
+            "purpose": (row.scope or {}).get("purpose"),
+            "surface": "deliverable",
+            "status": row.status,
+            "review_status": None,
+            "owner_user_id": row.responsible_user_id,
+            "due_at": row.due_at,
+            "links": {"deliverable_id": row.id},
+            "updated_at": row.updated_at,
+        })
+    items.sort(key=lambda item: item["updated_at"], reverse=True)
+    return items
 
 
 def _primary_document(documents, kind):
@@ -791,76 +912,91 @@ def _approval_position(underwriting, package, decision):
 
 
 def _deal_next_actions(
-    *, deal, summary, missing_evidence, latest_underwriting,
-    latest_package, latest_decision,
+    *, deal, summary, missing_evidence, professional_work,
 ):
     actions = []
     if missing_evidence:
         actions.append({
             "code": "add_missing_evidence",
             "label": "Add missing Deal evidence",
-            "environment": "review",
+            "surface": "deal_room",
+            "target_id": None,
             "blocking": True,
         })
     if summary["documents_pending_extraction"]:
         actions.append({
             "code": "wait_for_extraction",
             "label": "Complete document extraction",
-            "environment": "review",
+            "surface": "deal_room",
+            "target_id": None,
             "blocking": True,
         })
     if summary["documents_pending_review"]:
         actions.append({
             "code": "review_sources",
             "label": "Review extracted source data",
-            "environment": "review",
+            "surface": "deal_room",
+            "target_id": None,
             "blocking": True,
         })
     if summary["open_material_variance_count"]:
         actions.append({
             "code": "resolve_material_variances",
             "label": "Resolve material source variances",
-            "environment": "review",
+            "surface": "deal_room",
+            "target_id": None,
             "blocking": True,
         })
     if summary["open_blocking_issue_count"]:
         actions.append({
             "code": "resolve_blocking_diligence",
             "label": "Resolve blocking diligence issues",
-            "environment": "review",
+            "surface": "deal_room",
+            "target_id": None,
             "blocking": True,
         })
-    if not latest_underwriting:
+    for work in professional_work:
+        if work["kind"] == "analysis" and work["review_status"] == "pending":
+            actions.append({
+                "code": "review_analysis",
+                "label": f"Review {work['title']}",
+                "surface": "analysis",
+                "target_id": work["work_id"],
+                "blocking": True,
+            })
+        elif work["kind"] == "decision" and work["status"] == "pending_approval":
+            actions.append({
+                "code": "complete_authority",
+                "label": f"Complete {work['title']}",
+                "surface": "decision",
+                "target_id": work["work_id"],
+                "blocking": True,
+            })
+        elif work["kind"] == "decision" and work["status"] == "ready_for_decision":
+            actions.append({
+                "code": "record_gate_decision",
+                "label": f"Record {work['title']}",
+                "surface": "decision",
+                "target_id": work["work_id"],
+                "blocking": True,
+            })
+        elif work["kind"] == "deliverable" and work["status"] in {
+            "in_review", "ready_for_acceptance", "returned",
+        }:
+            actions.append({
+                "code": "continue_deliverable",
+                "label": f"Continue {work['title']}",
+                "surface": "deliverable",
+                "target_id": work["work_id"],
+                "blocking": work["status"] == "returned",
+            })
+    if not professional_work:
         actions.append({
-            "code": "run_analysis",
-            "label": f"Run {DEAL_ANALYSIS_TITLES.get(deal.deal_type, 'Deal analysis')}",
-            "environment": "analysis",
+            "code": "start_professional_work",
+            "label": "Start CRE work",
+            "surface": "work",
+            "target_id": None,
             "blocking": False,
-        })
-    elif latest_underwriting and latest_underwriting.review_status == "pending":
-        actions.append({
-            "code": "review_analysis",
-            "label": "Review completed analysis",
-            "environment": "analysis",
-            "blocking": True,
-        })
-    if (
-        latest_underwriting
-        and latest_underwriting.review_status == "approved"
-        and not latest_package
-    ):
-        actions.append({
-            "code": "prepare_decision_package",
-            "label": "Prepare the decision package",
-            "environment": "decision",
-            "blocking": False,
-        })
-    if latest_package and not latest_decision:
-        actions.append({
-            "code": "complete_approvals",
-            "label": "Complete the required approvals",
-            "environment": "decision",
-            "blocking": True,
         })
     return actions[:6]
 

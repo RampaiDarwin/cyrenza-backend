@@ -112,8 +112,9 @@ async def test_property_and_deal_workspace_lifecycle(test_client) -> None:
         "rent_roll", "operating_statement",
     ]
     assert [action["code"] for action in brief["next_actions"]] == [
-        "add_missing_evidence", "run_analysis",
+        "add_missing_evidence", "start_professional_work",
     ]
+    assert brief["professional_work"] == []
     focused_brief = await test_client.get(
         f"/v1/deals/{deal['deal_id']}/brief", headers=auth_headers(),
     )
@@ -122,7 +123,7 @@ async def test_property_and_deal_workspace_lifecycle(test_client) -> None:
     capabilities = detail.json()["capabilities"]
     assert capabilities["workspace_role"] == "owner"
     assert capabilities["can_review_tables"] is True
-    assert capabilities["can_finalize_decision"] is True
+    assert capabilities["can_finalize_decision"] is None
 
     updated = await test_client.patch(
         f"/v1/deals/{deal['deal_id']}",

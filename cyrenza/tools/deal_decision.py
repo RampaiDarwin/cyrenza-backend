@@ -13,7 +13,11 @@ from cyrenza.cre.decision_packages import (
     record_checkpoint_decision,
     update_package_approval_status,
 )
-from cyrenza.cre.firm_policy import evaluate_active_policies
+from cyrenza.cre.firm_policy import (
+    FirmPolicyConflictError,
+    evaluate_active_policies,
+    evaluate_pinned_decision_policies,
+)
 from cyrenza.cre.production import (
     accept_final_decision_deliverable,
     produce_decision_deliverable,
@@ -34,7 +38,7 @@ from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
 
 class DealDecisionTool(BaseTool):
-    """Prepare a package; preserve independent human capital authority."""
+    """Prepare a package and execute the firm's resolved human authority."""
 
     @property
     def name(self) -> str:
@@ -43,8 +47,8 @@ class DealDecisionTool(BaseTool):
     @property
     def description(self) -> str:
         return (
-            "Prepare and inspect the active Deal's investment or credit decision "
-            "package from an approved analysis, record only the current user's "
+            "Prepare and inspect the active Deal's policy-governed Decision gates "
+            "from selected evidence, professional work, and optional approved Analysis; record only the current user's "
             "assigned approval checkpoint, and finalize only with authorized human "
             "authority. Final decisions automatically create firm precedent and "
             "professional-production acceptance records."
@@ -60,6 +64,13 @@ class DealDecisionTool(BaseTool):
                 },
                 "package_id": {"type": "string"},
                 "underwriting_run_id": {"type": "string"},
+                "decision_gate_type": {"type": "string"},
+                "supporting_deal_document_ids": {
+                    "type": "array", "items": {"type": "string"},
+                },
+                "supporting_deliverable_ids": {
+                    "type": "array", "items": {"type": "string"},
+                },
                 "recommendation": {"type": "string", "enum": ["approve", "decline", "conditional"]},
                 "executive_summary": {"type": "string"},
                 "investment_thesis": {"type": "array", "items": {"type": "string"}},
@@ -67,7 +78,10 @@ class DealDecisionTool(BaseTool):
                 "conditions": {"type": "array", "items": {"type": "string"}},
                 "checkpoints": {"type": "array", "items": {"type": "object"}},
                 "checkpoint_id": {"type": "string"},
-                "decision": {"type": "string", "enum": ["approved", "declined", "conditional"]},
+                "decision": {
+                    "type": "string",
+                    "enum": ["approved", "declined", "conditional", "abstained", "recused"],
+                },
                 "note": {"type": "string"},
                 "rationale": {"type": "string"},
             },
@@ -79,7 +93,9 @@ class DealDecisionTool(BaseTool):
         if action in {"list", "get"}:
             return ToolAuthorizationRequirement("viewer", "read")
         if action == "finalize":
-            return ToolAuthorizationRequirement("admin", "finalize_decision")
+            # The versioned Decision Authority policy, not a universal Cyrenza
+            # workspace-role assumption, determines who may record the decision.
+            return ToolAuthorizationRequirement("viewer", "read")
         return ToolAuthorizationRequirement("editor", "prepare_decision")
 
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
@@ -93,19 +109,24 @@ class DealDecisionTool(BaseTool):
             ).order_by(DealDecisionPackageRow.created_at.desc()).limit(100))).all())
             return ToolResult.success({"packages": [_package(row) for row in rows]})
         if action == "prepare":
-            run = await ctx.db.get(DealUnderwritingRunRow, str(args.get("underwriting_run_id") or ""))
-            if run is None or run.tenant_id != ctx.tenant_id or run.deal_id != deal.id:
-                return ToolResult.error("Approved Deal analysis not found.", code=ErrorCode.NOT_FOUND)
-            existing = await ctx.db.scalar(select(DealDecisionPackageRow).where(
-                DealDecisionPackageRow.tenant_id == ctx.tenant_id,
-                DealDecisionPackageRow.deal_id == deal.id,
-                DealDecisionPackageRow.underwriting_run_id == run.id,
-            ).order_by(DealDecisionPackageRow.created_at.desc()))
-            if existing is not None:
-                return ToolResult.success(
-                    await _detail(ctx, existing),
-                    preview_text="Existing decision package returned",
-                )
+            run = None
+            run_id = str(args.get("underwriting_run_id") or "").strip()
+            if run_id:
+                run = await ctx.db.get(DealUnderwritingRunRow, run_id)
+                if run is None or run.tenant_id != ctx.tenant_id or run.deal_id != deal.id:
+                    return ToolResult.error("Approved Deal analysis not found.", code=ErrorCode.NOT_FOUND)
+                existing = await ctx.db.scalar(select(DealDecisionPackageRow).where(
+                    DealDecisionPackageRow.tenant_id == ctx.tenant_id,
+                    DealDecisionPackageRow.deal_id == deal.id,
+                    DealDecisionPackageRow.underwriting_run_id == run.id,
+                    DealDecisionPackageRow.decision_gate_type
+                    == str(args.get("decision_gate_type") or "final"),
+                ).order_by(DealDecisionPackageRow.created_at.desc()))
+                if existing is not None:
+                    return ToolResult.success(
+                        await _detail(ctx, existing),
+                        preview_text="Existing decision package returned",
+                    )
             recommendation = str(args.get("recommendation") or "")
             if recommendation not in {"approve", "decline", "conditional"}:
                 return ToolResult.error(
@@ -113,14 +134,13 @@ class DealDecisionTool(BaseTool):
                     code=ErrorCode.VALIDATION,
                 )
             checkpoints = list(args.get("checkpoints") or [])
-            if not checkpoints or len(checkpoints) > 20:
-                return ToolResult.error("At least one real approval checkpoint is required.", code=ErrorCode.VALIDATION)
+            if len(checkpoints) > 24:
+                return ToolResult.error("No more than 24 approval assignments are supported.", code=ErrorCode.VALIDATION)
             if any(not isinstance(item, dict) for item in checkpoints):
                 return ToolResult.error(
                     "Every approval checkpoint must be a structured assignment.",
                     code=ErrorCode.VALIDATION,
                 )
-            assigned_ids: list[str] = []
             for item in checkpoints:
                 if not str(item.get("name") or "").strip():
                     return ToolResult.error(
@@ -143,14 +163,14 @@ class DealDecisionTool(BaseTool):
                     )
                 except PermissionError:
                     return ToolResult.error("Every checkpoint assignee must belong to the Deal workspace.", code=ErrorCode.VALIDATION)
-                assigned_ids.append(user_id)
-            if not any(user_id != ctx.user_id for user_id in assigned_ids):
-                return ToolResult.error(
-                    "Decision governance requires at least one independent approver; "
-                    "the preparer cannot be the only approval authority.",
-                    code=ErrorCode.VALIDATION,
-                )
             payload = {
+                "decision_gate_type": str(args.get("decision_gate_type") or "final"),
+                "supporting_deal_document_ids": list(
+                    args.get("supporting_deal_document_ids") or []
+                ),
+                "supporting_deliverable_ids": list(
+                    args.get("supporting_deliverable_ids") or []
+                ),
                 "recommendation": recommendation,
                 "executive_summary": args.get("executive_summary"),
                 "investment_thesis": list(args.get("investment_thesis") or []),
@@ -189,7 +209,6 @@ class DealDecisionTool(BaseTool):
                     if failed_package is not None:
                         failed_package.status = "generation_failed"
                         failed_package.error = str(exc)[:1000]
-                        deal.stage = "underwriting"
                         await ctx.db.commit()
                 return ToolResult.error(
                     f"Decision package production failed: {exc}",
@@ -207,9 +226,11 @@ class DealDecisionTool(BaseTool):
                 return ToolResult.error("Approval checkpoint not found.", code=ErrorCode.NOT_FOUND)
             checkpoint_decision = str(args.get("decision") or "")
             checkpoint_conditions = list(args.get("conditions") or [])
-            if checkpoint_decision not in {"approved", "declined", "conditional"}:
+            if checkpoint_decision not in {
+                "approved", "declined", "conditional", "abstained", "recused",
+            }:
                 return ToolResult.error(
-                    "Checkpoint decision must be approved, declined, or conditional.",
+                    "Checkpoint decision is not supported by Decision Authority.",
                     code=ErrorCode.VALIDATION,
                 )
             if checkpoint_decision == "conditional" and not checkpoint_conditions:
@@ -254,19 +275,37 @@ class DealDecisionTool(BaseTool):
                     "A conditional final decision requires conditions.",
                     code=ErrorCode.VALIDATION,
                 )
-            run = await ctx.db.get(DealUnderwritingRunRow, package.underwriting_run_id)
-            policy = await evaluate_active_policies(
-                ctx.db, deal=deal, user_id=ctx.user_id, underwriting_run=run,
-                decision_package=package, evaluation_phase="decision",
+            run = (
+                await ctx.db.get(DealUnderwritingRunRow, package.underwriting_run_id)
+                if package.underwriting_run_id else None
             )
+            try:
+                policy = await evaluate_pinned_decision_policies(
+                    ctx.db,
+                    deal=deal,
+                    user_id=ctx.user_id,
+                    underwriting_run=run,
+                    decision_package=package,
+                    deliverable_version_id=package.production_version_id,
+                )
+            except FirmPolicyConflictError as exc:
+                return ToolResult.error(str(exc), code=ErrorCode.VALIDATION)
             blockers = [row for row in policy if row.status != "passed"]
             if blockers:
                 return ToolResult.error(
                     "Firm Policy is not satisfied for final decision.", code=ErrorCode.VALIDATION,
                 )
             try:
+                recorder_workspace_role = await resolve_actor_workspace_role(
+                    ctx.db,
+                    tenant_id=ctx.tenant_id,
+                    workspace_id=deal.workspace_id,
+                    user_id=ctx.user_id,
+                    tenant_role=ctx.tenant_role,
+                )
                 decision = await finalize_investment_decision(
                     ctx.db, deal=deal, package=package, user_id=ctx.user_id,
+                    recorder_workspace_role=recorder_workspace_role,
                     decision=final_decision,
                     rationale=rationale,
                     conditions=final_conditions,
@@ -326,6 +365,12 @@ def _package(row):
     return {
         "package_id": row.id, "status": row.status,
         "underwriting_run_id": row.underwriting_run_id,
+        "decision_gate_type": row.decision_gate_type,
+        "supporting_deal_document_ids": row.supporting_deal_document_ids or [],
+        "supporting_deliverable_ids": row.supporting_deliverable_ids or [],
+        "authority_policy_version_id": row.authority_policy_version_id,
+        "authority_rule_id": row.authority_rule_id,
+        "authority": row.authority_snapshot or {},
         "recommendation": row.recommendation,
         "executive_summary": row.executive_summary,
         "investment_thesis": row.investment_thesis or [],
@@ -339,6 +384,7 @@ def _package(row):
 def _checkpoint(row):
     return {
         "checkpoint_id": row.id, "sequence": row.sequence, "name": row.name,
+        "authority_checkpoint_code": row.authority_checkpoint_code,
         "required_role": row.required_role, "assigned_user_id": row.assigned_user_id,
         "status": row.status, "decision_note": row.decision_note,
         "conditions": row.conditions or [], "decided_by_user_id": row.decided_by_user_id,
@@ -348,6 +394,10 @@ def _checkpoint(row):
 def _decision(row):
     return {
         "decision_id": row.id, "decision": row.decision,
+        "decision_gate_type": row.decision_gate_type,
+        "authority_mode": row.authority_mode,
+        "authority_participant_user_ids": row.authority_participant_user_ids or [],
+        "recorded_by_user_id": row.recorded_by_user_id,
         "rationale": row.rationale, "conditions": row.conditions or [],
         "decided_by_user_id": row.decided_by_user_id, "decided_at": row.decided_at,
     }

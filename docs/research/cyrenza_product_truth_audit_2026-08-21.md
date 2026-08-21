@@ -7,8 +7,9 @@ the backend domain boundaries that shape the frontend
 
 ## 1. Executive conclusion
 
-The concern is valid. Cyrenza's CRE depth is not the problem. Its current
-product composition is.
+The concern is valid. Cyrenza's CRE depth and four-core architecture are not
+the problem. The specific defect is that one backend production sequence was
+being presented as the universal Deal interaction model.
 
 The platform currently treats one `Deal` as all of the following at once:
 
@@ -20,10 +21,10 @@ The platform currently treats one `Deal` as all of the following at once:
 - the holder of one final analysis and decision; and
 - the bridge to post-close Property performance.
 
-That collapse makes the product appear orderly in backend diagrams but crowded
-and unnatural in use. It also creates false universal rules: every Deal follows
-one linear spine, has one Property, needs the same four environments, runs the
-same three scenarios, and ends in one final approval package.
+That collapse creates false universal rules: every Deal follows one linear
+spine, has one Property, needs the same four environments, runs the same three
+scenarios, and ends in one final approval package. It does not establish that
+Deals is the wrong core or that Cyrenza needs a Property/Portfolio product.
 
 Those rules are not supported by CRE practice.
 
@@ -46,6 +47,18 @@ The policy, approval gate, decision-maker, exception, and audit record
 
 A Deal remains an important CRE object. It should stop pretending to be the
 complete interaction model.
+
+### Product-scope boundary
+
+The existence of enduring Property or Portfolio state does **not** establish
+that Cyrenza should expose another product core, become an asset-management
+suite, or make users navigate a Property workspace after every transaction.
+That would be a separate product decision and currently remains unproven.
+
+For the transaction-first product, the visible four-core architecture remains:
+Home, Deals, Vault, and Firm Intelligence. Enduring source and outcome state may
+exist underneath those cores without creating another customer-facing system.
+Backend completeness must not be used as an excuse to expand the interface.
 
 ## 2. What the evidence establishes
 
@@ -118,7 +131,7 @@ The following register distinguishes CRE truth from Cyrenza product hypothesis.
 | Home, Deals, Vault, and Firm Intelligence must be the four permanent cores | Product hypothesis | Coherent for a transaction-first product, but not proven as the permanent full-lifecycle navigation. |
 | A Deal is a durable transaction record | Supported | Keep. This is a strong CRE-native object. |
 | One Deal concerns exactly one Property | Contradicted | Portfolio and multi-property transactions are normal. Replace the singular ownership boundary with subject links. |
-| Every professional assignment belongs to a Deal | Contradicted | Valuation, surveillance, portfolio review, covenant testing, asset review, and advisory work can concern a Property, loan, or portfolio without a live transaction. |
+| Every professional assignment in the transaction-first release belongs to a Deal | Supported as product scope | Keep the release narrow. Non-transaction assignments are future scope, not evidence that the current product needs another core. |
 | Every Deal follows one linear intake-to-decision spine | Contradicted | Real processes are iterative, Deal-specific, and often have preliminary, conditional, and final gates. |
 | Every Deal should always show Brief, Deal Room, Analysis, and Decision | Product hypothesis, weakened by evidence | This mirrors backend stages more than the professional's immediate job. It should not remain locked. |
 | Brief must be a separate environment | Unsupported | A live Deal summary is valuable, but it can be the Deal landing state rather than a permanent module. |
@@ -138,7 +151,7 @@ The following register distinguishes CRE truth from Cyrenza product hypothesis.
 | Risks and relationships are a primary Precedents family | Unsupported | They are contextual dimensions of a Deal, counterparty, decision, or outcome—not a coherent family by themselves. |
 | Every finalized Deal should automatically populate Firm Playbook | Contradicted | Finalization can create precedent and candidate learning. It cannot silently establish firm policy. |
 | One eventual `outcome` record represents post-decision learning | Insufficient | Actual performance is time-series Property, loan, lease, and portfolio state with comparisons to original and current plans. |
-| Surveillance can remain hidden inside a closed Deal | Contradicted | Ongoing monitoring belongs to the enduring asset, loan, or portfolio, while resulting transactions link back to it. |
+| Persistent outcome state requires a visible Property/Portfolio workspace now | Unsupported | Preserve state underneath the platform. Do not expose another workspace unless Cyrenza deliberately enters ongoing asset or loan-management scope. |
 | The eight current Deal types form one clean taxonomy | Contradicted | They mix transactions (acquisition), financing services (debt placement), ongoing reviews (asset review), and distressed management (workout). Subject, assignment, transaction, and decision types need separate fields. |
 | Cyrenza Assistant should be able to start and direct all work | Supported as interaction design | Keep, provided durable professional state remains outside conversation. |
 
@@ -185,15 +198,11 @@ corrected responsibilities:
 | Vault | Hold the firm's canonical evidence and Deal Room file views. |
 | Firm Intelligence | Hold governed Firm Standards, Deal Precedent, and Performance Learning. |
 
-This is a release boundary, not proof that four cores are permanent. If Cyrenza
-exposes surveillance, loan administration, and portfolio work as first-class
-customer experiences, it must expose an enduring Property/Portfolio context.
-It cannot honestly claim a full asset lifecycle while hiding all post-close work
-inside Deals.
-
-No fifth core should be added until that customer experience is deliberately
-designed and validated. The backend should nevertheless stop making a Deal ID
-mandatory for work that is not transaction-bound.
+This is an intentional product boundary. No fifth core should be added and the
+current backend should remain transaction-first. If a later product deliberately
+enters surveillance, loan administration, or portfolio operations, that scope
+must be researched and designed independently rather than inferred from the
+existence of persistent backend state.
 
 ## 5. Correct Deals experience
 
@@ -401,16 +410,21 @@ discover every applicable rule manually.
 
 ### Immediate correctness changes
 
-1. Replace the universal independent-approver check with versioned Decision
-   Authority Policy evaluation.
-2. Stop automatically classifying every finalized Deal's assumptions, metrics,
-   and conditions as Firm Playbook records.
-3. Treat Deal-derived assumptions and metrics as precedent; allow deliberate,
-   approved promotion into a Firm Standard.
-4. Remove the universal requirement that every decision package have exactly
-   Base, Downside, and Upside scenarios.
-5. Remove the universal requirement that every decision gate bind one approved
-   analysis run.
+Completed in the backend correction:
+
+1. Versioned Decision Authority Policy replaced the universal independent-
+   approver check. Packages pin the exact authority version and recorded votes
+   are immutable.
+2. Finalized Deals no longer publish generic assumptions, risks, metrics, or
+   conditions as Firm Standards.
+3. Deal decisions create explicit precedent only; policy activation is exposed
+   directly through the governed Firm Standards surface rather than duplicated
+   into generic intelligence records.
+4. Scenario requirements come from Firm Policy. Decision packages and
+   underwriting precedent no longer invent an exact three-scenario set.
+5. Analysis is optional support for a Decision gate. Screening and other gates
+   may instead pin selected Deal documents and professional deliverables. When
+   Analysis is selected, it must still be completed and approved.
 
 ### Domain corrections
 

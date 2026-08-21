@@ -203,6 +203,38 @@ async def test_versioned_firm_policy_evaluation_and_exception(test_client):
     assert activated.json()["version"]["status"] == "active"
     assert len(activated.json()["rules"]) == 3
 
+    generic_records = await test_client.get(
+        "/v1/firm-intelligence/records",
+        headers=headers,
+        params={"record_type": "criteria"},
+    )
+    assert generic_records.status_code == 200, generic_records.text
+    assert generic_records.json()["records"] == []
+
+    standards = await test_client.get(
+        "/v1/firm-intelligence/standards",
+        headers=headers,
+        params={
+            "deal_type": "acquisition",
+            "asset_class": "industrial",
+            "country_code": "za",
+        },
+    )
+    assert standards.status_code == 200, standards.text
+    assert standards.json()["total"] == 1
+    standard = standards.json()["standards"][0]
+    assert standard["policy_version_id"] == version_id
+    assert standard["name"] == "South Africa Acquisition Policy"
+    assert standard["rule_count"] == 3
+    assert standard["authority_rule_count"] == 0
+
+    standard_detail = await test_client.get(
+        f"/v1/firm-intelligence/standards/{version_id}",
+        headers=headers,
+    )
+    assert standard_detail.status_code == 200, standard_detail.text
+    assert len(standard_detail.json()["rules"]) == 3
+
     immutable = await test_client.post(
         f"/v1/workspaces/test-ws-001/firm-policy-sets/{policy_set_id}/versions/{version_id}/rules",
         headers=headers,

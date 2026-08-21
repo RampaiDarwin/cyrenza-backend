@@ -18,10 +18,11 @@ from cyrenza.models import (
     DealRow,
     DealUnderwritingRunRow,
     DealUnderwritingScenarioRow,
-    FirmIntelligenceRecordRow,
     FirmPolicyRuleRow,
+    FirmPolicySetRow,
     FirmPolicyVersionRow,
     PropertyRow,
+    WorkspaceRow,
 )
 
 RULE_TYPES = {
@@ -31,6 +32,7 @@ RULE_TYPES = {
     "prohibited_condition",
     "escalation_trigger",
     "required_approval",
+    "decision_authority",
 }
 OPERATORS = {"eq", "ne", "gt", "gte", "lt", "lte", "in", "not_in"}
 RULE_SEVERITIES = {"information", "warning", "blocking"}
@@ -66,6 +68,13 @@ def validate_rule_definition(rule_type: str, definition: dict[str, Any]) -> None
         expected = definition.get("allowed_statuses", ["approved", "conditional"])
         if not isinstance(expected, list) or not expected:
             raise ValueError("allowed_statuses must be a non-empty list")
+        return
+    if rule_type == "decision_authority":
+        from cyrenza.cre.decision_authority import (
+            validate_decision_authority_definition,
+        )
+
+        validate_decision_authority_definition(definition)
         return
     path = definition.get("path")
     operator = definition.get("operator")
@@ -112,26 +121,6 @@ async def activate_policy_version(
     version.effective_from = now
     version.activated_by_user_id = user_id
     version.activated_at = utcnow()
-    session.add(
-        FirmIntelligenceRecordRow(
-            tenant_id=version.tenant_id,
-            workspace_id=version.workspace_id,
-            record_type="criteria",
-            title=f"Firm Policy v{version.version}",
-            summary="Versioned institutional CRE policy activated for deterministic Deal evaluation.",
-            content={
-                "policy_set_id": version.policy_set_id,
-                "policy_version_id": version.id,
-                "version": version.version,
-                "scope": version.scope,
-                "rule_count": rule_count,
-            },
-            source_links={"policy_version_id": version.id},
-            tags=["firm_policy", "executable_criteria"],
-            effective_at=now,
-            created_by_user_id=user_id,
-        )
-    )
     await session.flush()
     return version
 
@@ -158,6 +147,79 @@ async def active_policy_versions_for_deal(
     return [row for row in rows if _scope_matches(row.scope or {}, deal, prop)]
 
 
+async def list_firm_standard_rows(
+    session: AsyncSession,
+    *,
+    tenant_id: str,
+    workspace_ids: list[str],
+    status: str,
+    query: str | None,
+) -> list[tuple[FirmPolicyVersionRow, FirmPolicySetRow, WorkspaceRow]]:
+    """Load governed Firm Standards without leaking query composition into a router."""
+    if not workspace_ids:
+        return []
+    stmt = (
+        select(FirmPolicyVersionRow, FirmPolicySetRow, WorkspaceRow)
+        .join(
+            FirmPolicySetRow,
+            FirmPolicySetRow.id == FirmPolicyVersionRow.policy_set_id,
+        )
+        .join(WorkspaceRow, WorkspaceRow.id == FirmPolicyVersionRow.workspace_id)
+        .where(
+            FirmPolicyVersionRow.tenant_id == tenant_id,
+            FirmPolicyVersionRow.workspace_id.in_(workspace_ids),
+            FirmPolicyVersionRow.status == status,
+        )
+    )
+    if query:
+        search = f"%{query}%"
+        stmt = stmt.where(
+            FirmPolicySetRow.name.ilike(search)
+            | FirmPolicySetRow.description.ilike(search)
+            | FirmPolicyVersionRow.change_summary.ilike(search)
+        )
+    result = await session.execute(
+        stmt.order_by(
+            FirmPolicyVersionRow.effective_from.desc().nulls_last(),
+            FirmPolicySetRow.name,
+        )
+    )
+    return [
+        (version, policy_set, workspace)
+        for version, policy_set, workspace in result.all()
+    ]
+
+
+async def get_firm_standard_row(
+    session: AsyncSession,
+    *,
+    tenant_id: str,
+    policy_version_id: str,
+) -> tuple[FirmPolicyVersionRow, FirmPolicySetRow, WorkspaceRow] | None:
+    """Load one published Firm Standard and its named ownership context."""
+    result = await session.execute(
+        select(FirmPolicyVersionRow, FirmPolicySetRow, WorkspaceRow)
+        .join(
+            FirmPolicySetRow,
+            FirmPolicySetRow.id == FirmPolicyVersionRow.policy_set_id,
+        )
+        .join(
+            WorkspaceRow,
+            WorkspaceRow.id == FirmPolicyVersionRow.workspace_id,
+        )
+        .where(
+            FirmPolicyVersionRow.id == policy_version_id,
+            FirmPolicyVersionRow.tenant_id == tenant_id,
+            FirmPolicyVersionRow.status.in_({"active", "retired"}),
+        )
+    )
+    row = result.one_or_none()
+    if row is None:
+        return None
+    version, policy_set, workspace = row
+    return version, policy_set, workspace
+
+
 async def evaluate_active_policies(
     session: AsyncSession,
     *,
@@ -181,6 +243,83 @@ async def evaluate_active_policies(
                 decision_package=decision_package,
                 deliverable_version_id=deliverable_version_id,
                 evaluation_phase=evaluation_phase,
+            )
+        )
+    return results
+
+
+async def evaluate_pinned_decision_policies(
+    session: AsyncSession,
+    *,
+    deal: DealRow,
+    decision_package: DealDecisionPackageRow,
+    user_id: str | None,
+    underwriting_run: DealUnderwritingRunRow | None = None,
+    deliverable_version_id: str | None = None,
+) -> list[DealPolicyEvaluationRow]:
+    """Re-evaluate the exact policy versions pinned when a package was produced.
+
+    A final Decision must not silently move to a newer standard because the
+    firm activated another policy version while the package was in review.
+    """
+    evaluation_ids = [str(value) for value in decision_package.policy_evaluation_ids or []]
+    prior_evaluations: list[DealPolicyEvaluationRow] = []
+    if evaluation_ids:
+        rows = list(
+            (
+                await session.scalars(
+                    select(DealPolicyEvaluationRow).where(
+                        DealPolicyEvaluationRow.id.in_(evaluation_ids),
+                        DealPolicyEvaluationRow.tenant_id == deal.tenant_id,
+                        DealPolicyEvaluationRow.workspace_id == deal.workspace_id,
+                        DealPolicyEvaluationRow.deal_id == deal.id,
+                        DealPolicyEvaluationRow.decision_package_id == decision_package.id,
+                    )
+                )
+            ).all()
+        )
+        rows_by_id = {row.id: row for row in rows}
+        prior_evaluations = [rows_by_id[row_id] for row_id in evaluation_ids if row_id in rows_by_id]
+
+    policy_version_ids = [row.policy_version_id for row in prior_evaluations]
+    if decision_package.authority_policy_version_id:
+        policy_version_ids.append(decision_package.authority_policy_version_id)
+    policy_version_ids = list(dict.fromkeys(policy_version_ids))
+    if not policy_version_ids:
+        raise FirmPolicyConflictError(
+            "This Decision package has no pinned Firm Policy versions",
+        )
+
+    versions = list(
+        (
+            await session.scalars(
+                select(FirmPolicyVersionRow).where(
+                    FirmPolicyVersionRow.id.in_(policy_version_ids),
+                    FirmPolicyVersionRow.tenant_id == deal.tenant_id,
+                    FirmPolicyVersionRow.workspace_id == deal.workspace_id,
+                )
+            )
+        ).all()
+    )
+    versions_by_id = {row.id: row for row in versions}
+    missing = [row_id for row_id in policy_version_ids if row_id not in versions_by_id]
+    if missing:
+        raise FirmPolicyConflictError(
+            "A Firm Policy version pinned to this Decision package is unavailable",
+        )
+
+    results: list[DealPolicyEvaluationRow] = []
+    for version_id in policy_version_ids:
+        results.append(
+            await evaluate_policy_version(
+                session,
+                deal=deal,
+                policy_version=versions_by_id[version_id],
+                user_id=user_id,
+                underwriting_run=underwriting_run,
+                decision_package=decision_package,
+                deliverable_version_id=deliverable_version_id,
+                evaluation_phase="decision",
             )
         )
     return results
@@ -362,8 +501,22 @@ async def build_policy_context(
             "package_id": decision_package.id if decision_package else None,
             "status": decision_package.status if decision_package else None,
             "recommendation": decision_package.recommendation if decision_package else None,
+            "decision_gate_type": (
+                decision_package.decision_gate_type if decision_package else None
+            ),
+            "authority_policy_version_id": (
+                decision_package.authority_policy_version_id
+                if decision_package else None
+            ),
+            "authority_rule_id": (
+                decision_package.authority_rule_id if decision_package else None
+            ),
+            "authority": (
+                decision_package.authority_snapshot if decision_package else {}
+            ),
             "checkpoints": [
                 {
+                    "authority_checkpoint_code": row.authority_checkpoint_code,
                     "name": row.name,
                     "required_role": row.required_role,
                     "status": row.status,
@@ -466,7 +619,9 @@ def _evaluate_rule(rule: FirmPolicyRuleRow, context: dict[str, Any]) -> dict[str
             "exception_permitted": rule.exception_permitted,
             "required_approval_role": rule.required_approval_role,
         }
-    if rule.rule_type == "required_approval" and context["evaluation_phase"] != "decision":
+    if rule.rule_type in {"required_approval", "decision_authority"} and (
+        context["evaluation_phase"] != "decision"
+    ):
         return {
             "rule_id": rule.id,
             "rule_code": rule.rule_code,
@@ -475,7 +630,7 @@ def _evaluate_rule(rule: FirmPolicyRuleRow, context: dict[str, Any]) -> dict[str
             "severity": rule.severity,
             "title": rule.title,
             "status": "not_applicable",
-            "message": "Approval policy is evaluated when the Decision package is finalized.",
+            "message": "Decision policy is evaluated against a Decision package.",
             "actual": context["evaluation_phase"],
             "expected": "decision",
             "exception_permitted": rule.exception_permitted,
@@ -513,6 +668,21 @@ def _evaluate_rule(rule: FirmPolicyRuleRow, context: dict[str, Any]) -> dict[str
                 if checkpoint["status"] in definition.get("allowed_statuses", ["approved", "conditional"])
                 else "failed"
             )
+    elif rule.rule_type == "decision_authority":
+        authority = context["decision"]["authority"]
+        actual = authority
+        if context["decision"]["package_id"] is None:
+            status = "not_evaluated"
+        elif (
+            definition.get("decision_gate_types")
+            and context["decision"]["decision_gate_type"]
+            not in definition["decision_gate_types"]
+        ):
+            status = "not_applicable"
+        elif context["decision"]["authority_rule_id"] != rule.id:
+            status = "failed"
+        else:
+            status = "passed"
     else:
         actual = _read_path(context, definition["path"])
         if actual is _MISSING:
@@ -530,6 +700,8 @@ def _evaluate_rule(rule: FirmPolicyRuleRow, context: dict[str, Any]) -> dict[str
         message = rule.failure_message
     elif status == "not_evaluated":
         message = "Required Deal state is not yet available for evaluation."
+    elif status == "not_applicable":
+        message = "Policy rule does not apply to this Decision gate."
     else:
         message = "Policy requirement passed."
     return {

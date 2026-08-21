@@ -16,6 +16,9 @@ async def _seed_completed_underwriting(test_client) -> tuple[str, str]:
         DealRow,
         DealUnderwritingRunRow,
         DealUnderwritingScenarioRow,
+        FirmPolicyRuleRow,
+        FirmPolicySetRow,
+        FirmPolicyVersionRow,
         PropertyRow,
         UserRow,
         WorkspaceMemberRow,
@@ -106,8 +109,77 @@ async def _seed_completed_underwriting(test_client) -> tuple[str, str]:
             user_id=approver.id,
             role="admin",
         )
+        policy_set = FirmPolicySetRow(
+            id="policy-set-ic-api",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            name="Acquisition Decision Authority",
+            created_by_user_id="test-user-123",
+        )
+        policy_version = FirmPolicyVersionRow(
+            id="policy-version-ic-api",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            policy_set_id=policy_set.id,
+            version=1,
+            status="active",
+            scope={"deal_types": ["acquisition"]},
+            effective_from=datetime.now(UTC),
+            created_by_user_id="test-user-123",
+            activated_by_user_id="test-user-123",
+            activated_at=datetime.now(UTC),
+        )
+        authority_rule = FirmPolicyRuleRow(
+            id="policy-rule-authority-ic-api",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            policy_version_id=policy_version.id,
+            rule_code="ACQ-AUTH-001",
+            category="decision_authority",
+            rule_type="decision_authority",
+            severity="blocking",
+            title="Acquisition authority",
+            description="Acquisitions review followed by independent committee authority.",
+            definition={
+                "mode": "multi_stage",
+                "decision_gate_types": ["final"],
+                "allow_preparer_to_record": True,
+                "finalizer_must_be_approved_checkpoint": False,
+                "all_assigned_must_decide": True,
+                "decline_is_veto": True,
+                "conditional_votes_require_final_conditions": True,
+                "abstentions_count_for_quorum": False,
+                "allow_additional_checkpoints": False,
+                "permitted_recorder_workspace_roles": ["admin", "owner"],
+                "permitted_recorder_user_ids": [],
+                "minimum_assigned_approvers": 2,
+                "minimum_independent_approvers": 1,
+                "quorum": 2,
+                "minimum_affirmative_votes": 2,
+                "required_checkpoints": [
+                    {
+                        "code": "acquisitions_review",
+                        "name": "Acquisitions Review",
+                        "required_role": "Acquisitions Director",
+                        "minimum_assignments": 1,
+                        "minimum_affirmative": 1,
+                        "independent_of_preparer": False,
+                    },
+                    {
+                        "code": "investment_committee",
+                        "name": "Investment Committee",
+                        "required_role": "Committee Member",
+                        "minimum_assignments": 1,
+                        "minimum_affirmative": 1,
+                        "independent_of_preparer": True,
+                    },
+                ],
+            },
+            failure_message="The acquisition authority path is not satisfied.",
+        )
         session.add_all([
             property_row, deal, run, approver, approver_membership,
+            policy_set, policy_version, authority_rule,
         ])
         await session.flush()
         scenario_metrics = {
@@ -269,6 +341,13 @@ async def test_ic_package_approvals_and_conditional_final_decision(
     )
     assert first.status_code == 200
     assert first.json()["package"]["status"] == "pending_approval"
+    rewritten_vote = await test_client.patch(
+        f"/v1/deals/{deal_id}/decision-packages/{package_id}/checkpoints/{first_id}",
+        headers=auth_headers(),
+        json={"decision": "declined", "note": "Attempt to replace the recorded vote."},
+    )
+    assert rewritten_vote.status_code == 409
+    assert "already been decided" in rewritten_vote.text
 
     second = await test_client.patch(
         f"/v1/deals/{deal_id}/decision-packages/{package_id}/checkpoints/{second_id}",
@@ -281,6 +360,50 @@ async def test_ic_package_approvals_and_conditional_final_decision(
     )
     assert second.status_code == 200
     assert second.json()["package"]["status"] == "ready_for_decision"
+
+    # The package remains governed by the policy version applied when it was
+    # produced. A later policy version must not silently change work already in
+    # the firm's approval process.
+    from cyrenza.models import FirmPolicyRuleRow, FirmPolicyVersionRow
+
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        version_one = await session.get(FirmPolicyVersionRow, "policy-version-ic-api")
+        version_one.status = "retired"
+        version_one.effective_to = datetime.now(UTC)
+        version_two = FirmPolicyVersionRow(
+            id="policy-version-ic-api-v2",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            policy_set_id="policy-set-ic-api",
+            version=2,
+            status="active",
+            scope={"deal_types": ["acquisition"]},
+            effective_from=datetime.now(UTC),
+            created_by_user_id="test-user-123",
+            activated_by_user_id="test-user-123",
+            activated_at=datetime.now(UTC),
+        )
+        version_two_rule = FirmPolicyRuleRow(
+            id="policy-rule-new-evidence-ic-api",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            policy_version_id=version_two.id,
+            rule_code="ACQ-EVIDENCE-002",
+            category="diligence",
+            rule_type="required_evidence",
+            severity="blocking",
+            title="Environmental evidence",
+            description="New policy requires environmental evidence.",
+            definition={
+                "document_kinds": ["environmental_report"],
+                "minimum_each": 1,
+                "applies_at": "decision",
+            },
+            failure_message="Environmental evidence is required.",
+        )
+        session.add_all([version_two, version_two_rule])
+        await session.commit()
 
     inconsistent = await test_client.post(
         f"/v1/deals/{deal_id}/decision-packages/{package_id}/finalize",
@@ -306,6 +429,9 @@ async def test_ic_package_approvals_and_conditional_final_decision(
     )
     assert final.status_code == 200, final.text
     assert final.json()["package"]["status"] == "conditional"
+    assert {
+        row["policy_version_id"] for row in final.json()["policy_evaluations"]
+    } == {"policy-version-ic-api"}
     decision = final.json()["decision"]
     assert decision["decision"] == "conditional"
     assert decision["decided_by_user_id"] == "test-user-123"
@@ -343,7 +469,7 @@ async def test_ic_package_approvals_and_conditional_final_decision(
         artifact = await session.get(ArtifactRow, artifact_id)
         assert artifact.metadata_["final_decision"]["decision_id"] == recorded.id
         deal = await session.get(DealRow, deal_id)
-        assert deal.stage == "committee"
+        assert deal.stage == "underwriting"
         precedent = await session.scalar(
             select(DealUnderwritingPrecedentRow).where(
                 DealUnderwritingPrecedentRow.investment_decision_id == recorded.id,
@@ -421,19 +547,7 @@ async def test_ic_package_approvals_and_conditional_final_decision(
         params={"deal_id": deal_id},
     )
     assert intelligence.status_code == 200, intelligence.text
-    assert {
-        row["record_type"] for row in intelligence.json()["records"]
-    } == {
-        "decision", "assumption", "benchmark", "risk", "criteria",
-        "relationship",
-    }
-    decision_record = next(
-        row for row in intelligence.json()["records"]
-        if row["record_type"] == "decision"
-    )
-    assert decision_record["source_links"]["investment_decision_id"] == decision[
-        "decision_id"
-    ]
+    assert intelligence.json()["records"] == []
 
     outcome = await test_client.post(
         f"/v1/deals/{deal_id}/outcomes",
@@ -463,10 +577,7 @@ async def test_ic_package_approvals_and_conditional_final_decision(
     )
     assert {
         row["record_type"] for row in refreshed.json()["records"]
-    } == {
-        "decision", "assumption", "benchmark", "risk", "criteria",
-        "relationship", "outcome",
-    }
+    } == {"outcome"}
 
     comparables = await test_client.get(
         "/v1/deals/deal-comparable-target/comparable-precedents",
@@ -485,6 +596,143 @@ async def test_ic_package_approvals_and_conditional_final_decision(
         "same country",
         "purchase price within 10%",
     ]
+
+
+@pytest.mark.asyncio
+async def test_screening_decision_uses_evidence_without_forcing_analysis(
+    test_client, monkeypatch,
+) -> None:
+    from cyrenza.models import (
+        DealDocumentRow,
+        DealInvestmentDecisionRow,
+        DealUnderwritingPrecedentRow,
+        FirmPolicyRuleRow,
+        VaultFileRow,
+    )
+
+    deal_id, _ = await _seed_completed_underwriting(test_client)
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        offering_memorandum = VaultFileRow(
+            id="file-screening-om",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            filename="Lund Pointe OM.pdf",
+            document_type="pdf",
+            size_bytes=1200,
+            storage_path="vault/lund-pointe-om.pdf",
+            owner_id="test-user-123",
+            status="ready",
+            security_status="clean",
+            indexing_status="indexed",
+        )
+        deal_document = DealDocumentRow(
+            id="document-screening-om",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            deal_id=deal_id,
+            vault_file_id=offering_memorandum.id,
+            document_kind="offering_memorandum",
+            extraction_status="completed",
+            review_status="reviewed",
+            is_primary=True,
+        )
+        screening_authority = FirmPolicyRuleRow(
+            id="policy-rule-screening-authority-ic-api",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            policy_version_id="policy-version-ic-api",
+            rule_code="ACQ-SCREEN-AUTH-001",
+            category="decision_authority",
+            rule_type="decision_authority",
+            severity="blocking",
+            title="Acquisition screening authority",
+            description="An authorized principal may record the screening decision.",
+            definition={
+                "mode": "authorized_principal",
+                "decision_gate_types": ["screening"],
+                "allow_preparer_to_record": True,
+                "finalizer_must_be_approved_checkpoint": False,
+                "all_assigned_must_decide": True,
+                "decline_is_veto": False,
+                "conditional_votes_require_final_conditions": True,
+                "abstentions_count_for_quorum": False,
+                "allow_additional_checkpoints": False,
+                "permitted_recorder_workspace_roles": ["admin", "owner"],
+                "permitted_recorder_user_ids": [],
+                "minimum_assigned_approvers": 0,
+                "minimum_independent_approvers": 0,
+                "quorum": 0,
+                "minimum_affirmative_votes": 0,
+                "required_checkpoints": [],
+            },
+            failure_message="Screening authority is not satisfied.",
+            position=2,
+        )
+        session.add_all([
+            offering_memorandum,
+            deal_document,
+            screening_authority,
+        ])
+        await session.commit()
+
+    async def _store(**kwargs):
+        return "artifacts/test/screening-package.docx", "https://signed/screening-package.docx"
+
+    monkeypatch.setattr("cyrenza.vault.storage.store_artifact", _store)
+    prepared = await test_client.post(
+        f"/v1/deals/{deal_id}/decision-packages",
+        headers=auth_headers(),
+        json={
+            "decision_gate_type": "screening",
+            "supporting_deal_document_ids": ["document-screening-om"],
+            "recommendation": "approve",
+            "executive_summary": (
+                "Proceed with initial acquisition screening based on the offering "
+                "memorandum, subject to full financial, lease, and technical diligence."
+            ),
+            "investment_thesis": [
+                "The opportunity fits the initial acquisition mandate sufficiently to justify diligence."
+            ],
+            "key_risks": [{
+                "risk": "The offering memorandum has not yet been verified against primary evidence.",
+                "severity": "high",
+                "mitigant": "Do not make a capital commitment before full source-linked review.",
+            }],
+            "checkpoints": [],
+        },
+    )
+    assert prepared.status_code == 201, prepared.text
+    package = prepared.json()["package"]
+    assert package["underwriting_run_id"] is None
+    assert package["supporting_deal_document_ids"] == ["document-screening-om"]
+    assert package["status"] == "ready_for_decision"
+    assert package["authority"]["mode"] == "authorized_principal"
+    assert prepared.json()["underwriting_memo_artifact"] is None
+
+    finalized = await test_client.post(
+        f"/v1/deals/{deal_id}/decision-packages/{package['package_id']}/finalize",
+        headers=auth_headers(),
+        json={
+            "decision": "approved",
+            "rationale": "The opportunity merits controlled diligence without constituting final investment approval.",
+        },
+    )
+    assert finalized.status_code == 200, finalized.text
+    assert finalized.json()["decision"]["underwriting_run_id"] is None
+    assert finalized.json()["decision"]["decision_gate_type"] == "screening"
+
+    async with factory() as session:
+        decision = await session.get(
+            DealInvestmentDecisionRow,
+            finalized.json()["decision"]["decision_id"],
+        )
+        precedent = await session.scalar(
+            select(DealUnderwritingPrecedentRow).where(
+                DealUnderwritingPrecedentRow.investment_decision_id == decision.id,
+            )
+        )
+        assert precedent is None
 
 
 @pytest.mark.asyncio
@@ -568,10 +816,16 @@ async def test_package_requires_approval_and_can_generate_decision_content(
     minimal = {
         "underwriting_run_id": run_id,
         "recommendation": "conditional",
-        "checkpoints": [{
-            "name": "Investment Committee",
-            "assigned_user_id": "ic-independent-approver",
-        }],
+        "checkpoints": [
+            {
+                "name": "Acquisitions Review",
+                "assigned_user_id": "test-user-123",
+            },
+            {
+                "name": "Investment Committee",
+                "assigned_user_id": "ic-independent-approver",
+            },
+        ],
     }
     blocked = await test_client.post(
         f"/v1/deals/{deal_id}/decision-packages",
@@ -602,6 +856,199 @@ async def test_package_requires_approval_and_can_generate_decision_content(
     assert len(package["investment_thesis"]) >= 2
     assert package["key_risks"]
     assert generated.json()["underwriting_memo_artifact"]["artifact_id"]
+
+
+@pytest.mark.asyncio
+async def test_authorized_principal_can_record_without_invented_committee(
+    test_client, monkeypatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from cyrenza.models import FirmPolicyRuleRow
+
+    deal_id, run_id = await _seed_completed_underwriting(test_client)
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        rule = await session.get(FirmPolicyRuleRow, "policy-rule-authority-ic-api")
+        rule.definition = {
+            "mode": "authorized_principal",
+            "decision_gate_types": ["final"],
+            "allow_preparer_to_record": True,
+            "finalizer_must_be_approved_checkpoint": False,
+            "all_assigned_must_decide": True,
+            "decline_is_veto": True,
+            "conditional_votes_require_final_conditions": True,
+            "abstentions_count_for_quorum": False,
+            "allow_additional_checkpoints": False,
+            "permitted_recorder_workspace_roles": ["owner"],
+            "permitted_recorder_user_ids": [],
+            "minimum_assigned_approvers": 0,
+            "minimum_independent_approvers": 0,
+            "quorum": 0,
+            "minimum_affirmative_votes": 0,
+            "required_checkpoints": [],
+        }
+        await session.commit()
+
+    authority = await test_client.get(
+        f"/v1/deals/{deal_id}/decision-authority",
+        headers=auth_headers(),
+        params={"decision_gate_type": "final"},
+    )
+    assert authority.status_code == 200, authority.text
+    assert authority.json()["mode"] == "authorized_principal"
+
+    monkeypatch.setattr(
+        "cyrenza.vault.storage.store_artifact",
+        AsyncMock(return_value=("artifacts/test/principal", "https://signed/principal")),
+    )
+    package = await test_client.post(
+        f"/v1/deals/{deal_id}/decision-packages",
+        headers=auth_headers(),
+        json={
+            "underwriting_run_id": run_id,
+            "recommendation": "approve",
+            "checkpoints": [],
+        },
+    )
+    assert package.status_code == 201, package.text
+    assert package.json()["package"]["status"] == "ready_for_decision"
+    assert package.json()["checkpoints"] == []
+    package_id = package.json()["package"]["package_id"]
+
+    decision = await test_client.post(
+        f"/v1/deals/{deal_id}/decision-packages/{package_id}/finalize",
+        headers=auth_headers(),
+        json={
+            "decision": "approved",
+            "rationale": "The authorized principal approves the verified acquisition case.",
+        },
+    )
+    assert decision.status_code == 200, decision.text
+    recorded = decision.json()["decision"]
+    assert recorded["authority_mode"] == "authorized_principal"
+    assert recorded["authority_participant_user_ids"] == ["test-user-123"]
+    assert recorded["recorded_by_user_id"] == "test-user-123"
+
+
+@pytest.mark.asyncio
+async def test_decision_authority_fails_closed_when_not_configured(test_client) -> None:
+    from cyrenza.models import FirmPolicyRuleRow
+
+    deal_id, run_id = await _seed_completed_underwriting(test_client)
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        rule = await session.get(FirmPolicyRuleRow, "policy-rule-authority-ic-api")
+        await session.delete(rule)
+        await session.commit()
+
+    authority = await test_client.get(
+        f"/v1/deals/{deal_id}/decision-authority",
+        headers=auth_headers(),
+    )
+    assert authority.status_code == 200, authority.text
+    assert authority.json()["status"] == "unconfigured"
+    assert authority.json()["configured"] is False
+
+    package = await test_client.post(
+        f"/v1/deals/{deal_id}/decision-packages",
+        headers=auth_headers(),
+        json={
+            "underwriting_run_id": run_id,
+            "recommendation": "approve",
+            "checkpoints": [],
+        },
+    )
+    assert package.status_code == 409
+    assert "will not invent an approval path" in package.text
+
+
+@pytest.mark.asyncio
+async def test_decision_package_does_not_invent_three_required_scenarios(
+    test_client, monkeypatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from sqlalchemy import delete
+
+    from cyrenza.models import DealUnderwritingScenarioRow
+
+    deal_id, run_id = await _seed_completed_underwriting(test_client)
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        await session.execute(
+            delete(DealUnderwritingScenarioRow).where(
+                DealUnderwritingScenarioRow.underwriting_run_id == run_id,
+                DealUnderwritingScenarioRow.scenario_name == "upside",
+            )
+        )
+        await session.commit()
+    monkeypatch.setattr(
+        "cyrenza.vault.storage.store_artifact",
+        AsyncMock(return_value=("artifacts/test/two-scenarios", "https://signed/two-scenarios")),
+    )
+    response = await test_client.post(
+        f"/v1/deals/{deal_id}/decision-packages",
+        headers=auth_headers(),
+        json={
+            "underwriting_run_id": run_id,
+            "recommendation": "approve",
+            "checkpoints": [
+                {
+                    "name": "Acquisitions Review",
+                    "assigned_user_id": "test-user-123",
+                },
+                {
+                    "name": "Investment Committee",
+                    "assigned_user_id": "ic-independent-approver",
+                },
+            ],
+        },
+    )
+    assert response.status_code == 201, response.text
+    package = response.json()["package"]
+    checkpoints = response.json()["checkpoints"]
+    first = await test_client.patch(
+        f"/v1/deals/{deal_id}/decision-packages/{package['package_id']}/checkpoints/{checkpoints[0]['checkpoint_id']}",
+        headers=auth_headers(),
+        json={
+            "decision": "approved",
+            "note": "Acquisitions approves the two required cases.",
+        },
+    )
+    assert first.status_code == 200, first.text
+    second = await test_client.patch(
+        f"/v1/deals/{deal_id}/decision-packages/{package['package_id']}/checkpoints/{checkpoints[1]['checkpoint_id']}",
+        headers=auth_headers(user_id="ic-independent-approver", role="user"),
+        json={
+            "decision": "approved",
+            "note": "Committee approves the policy-compliant case set.",
+        },
+    )
+    assert second.status_code == 200, second.text
+    final = await test_client.post(
+        f"/v1/deals/{deal_id}/decision-packages/{package['package_id']}/finalize",
+        headers=auth_headers(),
+        json={
+            "decision": "approved",
+            "rationale": "The authority approves the analysis required by the effective Firm Policy.",
+        },
+    )
+    assert final.status_code == 200, final.text
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        from cyrenza.models import DealUnderwritingPrecedentRow
+
+        precedent = await session.scalar(
+            select(DealUnderwritingPrecedentRow).where(
+                DealUnderwritingPrecedentRow.investment_decision_id
+                == final.json()["decision"]["decision_id"],
+            )
+        )
+        assert precedent is not None
+        assert precedent.base_metrics
+        assert precedent.downside_metrics
+        assert precedent.upside_metrics == {}
 
 
 @pytest.mark.asyncio
