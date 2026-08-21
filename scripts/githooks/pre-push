@@ -4,7 +4,7 @@
 # WHY: GitHub Actions has never run on this repo (account-level block; the fix
 # lives in GitHub billing/verification settings, not in code). This hook is the
 # last automated gate before code leaves the machine. It mirrors the fast PR-tier
-# jobs: lint + dormant-flag-gate + agent-produces-gate.
+# jobs: lint, security, dormant flags, and the Assistant runtime contract.
 #
 # Install once:  make ci-install-hooks   (sets core.hooksPath=scripts/githooks)
 # Bypass once:   git push --no-verify     (use sparingly; the gate exists for a reason)
@@ -24,7 +24,7 @@ else
     PY=python3
 fi
 
-echo "[pre-push] running local CI fast subset (lint + dormant-flag + agent-produces)..."
+echo "[pre-push] running local CI fast subset (lint + security + Assistant contract)..."
 echo "[pre-push] bypass with 'git push --no-verify' if you must."
 
 if "$PY" "$REPO_ROOT/scripts/run_ci.py" --fast; then

@@ -11,9 +11,8 @@ changing a single SSE frame.
 The contract is intentionally an async generator that yields
 SSE strings, ending with one :class:`ToolExecutionOutcome` sentinel
 the caller catches via ``isinstance``. Mirrors the original loop
-verbatim — no reordering, no behaviour changes. Tests in
-``tests/test_pipeline.py`` + ``tests/test_pipeline_beats.py`` +
-the CRE transaction suite is the regression net.
+verbatim — no reordering, no behaviour changes. ``tests/test_pipeline.py``
+and the complete CRE transaction acceptance suite are the regression net.
 
 Mutating arguments (passed by reference, modified in-place):
   * ``messages``           — appended with assistant + tool_results

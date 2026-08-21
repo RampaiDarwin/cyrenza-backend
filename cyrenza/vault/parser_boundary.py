@@ -75,6 +75,9 @@ def _parser_command(
             "bubblewrap parser input and output require separate directories"
         )
 
+    # This path is mounted as a private tmpfs inside the isolated bubblewrap
+    # namespace; it is not a shared host temporary directory.
+    sandbox_tmp_path = "/tmp"  # nosec B108
     command = [
         binary,
         "--die-with-parent",
@@ -84,9 +87,7 @@ def _parser_command(
         "--unshare-uts",
         "--unshare-pid",
         "--ro-bind", "/", "/",
-        # This is a private tmpfs inside the isolated bubblewrap mount
-        # namespace, not a shared host temporary directory.
-        "--tmpfs", "/tmp",  # nosec B108
+        "--tmpfs", sandbox_tmp_path,
         "--tmpfs", "/home",
         "--tmpfs", "/root",
         "--proc", "/proc",

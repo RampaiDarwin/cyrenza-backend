@@ -135,6 +135,14 @@ async def test_versioned_firm_policy_evaluation_and_exception(test_client):
     assert version.status_code == 201, version.text
     version_id = version.json()["policy_version_id"]
 
+    versions = await test_client.get(
+        f"/v1/workspaces/test-ws-001/firm-policy-sets/{policy_set_id}/versions",
+        headers=headers,
+    )
+    assert versions.status_code == 200, versions.text
+    assert [item["policy_version_id"] for item in versions.json()] == [version_id]
+    assert versions.json()[0]["status"] == "draft"
+
     rules = [
         {
             "rule_code": "ACQ-EVID-001",
@@ -230,6 +238,14 @@ async def test_versioned_firm_policy_evaluation_and_exception(test_client):
     )
     assert requested.status_code == 201, requested.text
     exception_id = requested.json()["policy_exception_id"]
+
+    exceptions = await test_client.get(
+        f"/v1/deals/{deal_id}/policy-evaluations/{evaluation_id}/exceptions",
+        headers=headers,
+    )
+    assert exceptions.status_code == 200, exceptions.text
+    assert exceptions.json()[0]["policy_exception_id"] == exception_id
+    assert exceptions.json()[0]["status"] == "pending"
 
     decided = await test_client.post(
         f"/v1/deals/{deal_id}/policy-evaluations/{evaluation_id}/exceptions/{exception_id}/decision",

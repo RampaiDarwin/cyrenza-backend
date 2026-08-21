@@ -563,7 +563,11 @@ class Settings(BaseSettings):
 
     # Safety
     routing_max_latency_ms: int = 1500               # hard ceiling on total routing time
-    routing_min_expected_agents: int = 15            # startup validation — Phase 1 CRE refocus: ~53 loaded (18 user-facing + 35 reviewers); floor catches catastrophic load failure
+    # Seven is the complete governed runtime: Cyrenza plus the active CRE
+    # capability packs. A larger floor belonged to the removed specialist-agent
+    # architecture and incorrectly marked the intentionally compressed runtime
+    # as degraded.
+    routing_min_expected_agents: int = 7
 
     # Resilience (embedding retry)
     routing_embeddings_retry_interval_seconds: int = 60

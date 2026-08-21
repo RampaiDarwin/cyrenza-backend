@@ -1,146 +1,148 @@
 # Current Backend State
 
-**Observed:** 2026-07-29
-**Code baseline:** `ce669b9`
+**Observed:** 2026-08-21
 
-This document describes repository behavior, not a production certification.
-Operational configuration and external service contracts require separate
-verification.
+This records the implemented repository state. It is not a production,
+professional-services, security, or compliance certification. Live identity,
+licensed data and model-provider contracts remain environment-specific.
 
-## Implemented Product Path
+## Product Boundary
 
-The current backend contains a tested CRE acquisition vertical:
+Cyrenza is one professional CRE production platform with four user-facing
+sections:
+
+- Home: one Cyrenza Assistant and conversation history.
+- Deals: authoritative transaction state and professional work.
+- Vault: canonical documents and source evidence.
+- Firm Intelligence: reusable firm judgment, precedent and actual outcomes.
+
+The backend is one FastAPI service. It contains no user-facing agent catalog,
+generic workflow product, or multi-industry runtime. Seven small internal CRE
+capability packs route one Assistant into authoritative domain tools.
+
+## Implemented Transaction Spine
 
 ```text
-Property and Deal
-  -> Deal-linked Vault files
-  -> rent-roll, lease and operating-statement ingestion
-  -> normalized source tables
-  -> reconciliation variances
-  -> diligence issues
-  -> multi-year acquisition underwriting
-  -> XLSX model and decision documents
-  -> approval and final decision
-  -> Firm Intelligence records and outcomes
+Deal Intake
+  -> Property and Deal
+  -> canonical Vault evidence
+  -> CRE classification and extraction
+  -> native schedules and configurable Tabular Reviews
+  -> reconciliation and diligence
+  -> deterministic Deal-type Analysis
+  -> Firm Policy evaluation
+  -> professional deliverable and acceptance
+  -> approval checkpoints and final decision
+  -> Firm Intelligence and outcome
+  -> persistent Property performance and surveillance
+  -> linked refinance, workout or asset-review Deal when required
 ```
 
-Primary ownership is under `cyrenza/cre`, `cyrenza/routers/cre_*`,
-`cyrenza/vault`, `cyrenza/routers/vault.py`, and the CRE database rows in
-`cyrenza/models.py`.
+Property and Deal are separate domain objects. Original Deal underwriting is
+immutable; continuing operating performance belongs to the Property.
 
-## Current Runtime Shape
+## Deals
 
-- FastAPI application with API and worker entrypoint modes
-- PostgreSQL and a single squashed CRE Alembic baseline
-- Redis for rate limiting, sessions, SSE and coordination
-- local, GCS or S3 object-storage adapters
-- Weaviate vector storage
-- OpenAI-compatible, Bedrock and other provider adapters
-- connector support for email, drives and CoStar
-- asynchronous in-process task supervision plus persisted recovery rows
+The backend supports:
 
-This is one codebase, but current documentation and Terraform do not identify
-one consistent production cloud.
+- durable, resumable Deal Intake with SSE progress and idempotent confirmation;
+- Deal list, detail, capability and composed Brief read models;
+- source-linked rent-roll, lease and operating-statement tables;
+- Deal-type and asset-class-specific native Review schedules;
+- first-class configurable Tabular Reviews with multiple saved reviews per
+  Deal, grouped row sources, typed columns, cell provenance, revisions,
+  verification, locking, comments, durable runs, SSE, templates, export and
+  controlled promotion;
+- variances and CRE diligence issues;
+- deterministic Analysis for acquisition, refinance, debt placement,
+  development, lease transaction, disposition, workout and asset review;
+- approved Analysis runs, decision packages, ordered independent approval
+  checkpoints, conditional decisions and Deal-specific outcomes.
 
-## Current Document Intelligence
+## Professional Production
 
-- quarantine and trusted object-storage boundaries
-- fail-closed malware scan and trusted-promotion gate
-- restricted parser process boundary
-- native PDF extraction through PyMuPDF with pdfplumber fallback
-- Tesseract OCR through PyMuPDF
-- vision-model OCR fallback
-- DOCX, XLSX, CSV, image and text readers
-- PDF table detection and spreadsheet source-table discovery
-- CRE-specific rent-roll, lease and operating-statement normalizers
-- page-level extraction states and OCR quality fixtures
-- partial-extraction warnings and retry paths
+Professional work is durable backend state rather than an ungoverned file.
+The service records:
 
-Material gaps include live ClamAV and cloud-bucket validation, hardened Linux
-parser sandbox controls, robust complex-table reconstruction, precise OCR
-bounding boxes, full-page coverage guarantees, and broader real-document
-corpus evidence.
+- deliverable scope, exclusions and responsibility boundary;
+- source cut-off and versioned outputs;
+- deterministic, evidential, policy and professional-judgment evaluations;
+- T0-T4 findings, corrections and resolution;
+- active human-review sessions and role-cost configuration;
+- acceptance or rejection and the accepted version;
+- internal review-cost, first-pass, escalation and material-error metrics;
+- a responsibility manifest proving the evidence, policy, review and authority
+  boundary applied to the delivered version.
 
-## Current Retrieval
+## Firm Policy and Property Lifecycle
 
-- document chunking and embeddings
-- hierarchical parent/child chunks and contextual headers
-- Weaviate hybrid lexical/vector queries
-- mandatory native Weaviate tenant collections
-- tenant metadata filters retained as defense in depth
-- Vault ACL, workspace, Deal and ethical-wall source IDs resolved before
-  semantic retrieval
-- Firm Intelligence classification and tenant/workspace/creator visibility
-  filtered before semantic retrieval
-- optional HyDE and model-based reranking
-- Vault, Firm Intelligence and memory-related retrieval behavior
+Firm Policy is versioned, scoped and deterministic. Runs pin the exact policy
+version and return pass, fail, missing-evidence and exception states. Policy
+exceptions require explicit authority and a recorded decision.
 
-The application now uses `CyrenzaDocumentsV2` and `CyrenzaMemoriesV2`, both
-with native Weaviate multi-tenancy. The local legacy collections were copied
-side by side, and all tenant sets, UUIDs, properties, vectors and per-tenant
-counts were verified. The legacy shared collections remain read-only rollback
-sources and are no longer used by application retrieval. Live tests prove
-tenant creation, isolated query/write behavior, tenant deletion, and
-application-level document and memory searches without cross-tenant matches.
-Backup and restore behavior is still unproven. No comprehensive golden
-retrieval benchmark yet proves that hierarchical chunks, HyDE, reranking, or
-entity-graph expansion improve CRE outcomes enough to retain them.
+The Property lifecycle stores reporting periods, actuals, budgets, valuations,
+debt, covenants, covenant tests, milestones and asset events. Surveillance is
+recurring professional production, not a reminder system. Material findings
+can create a linked asset-review, refinance or workout Deal without modifying
+the original transaction.
 
-## Current Assistant
+## Vault and Firm Intelligence
 
-- agent registry and commercial-real-estate definitions
-- model abstraction and streaming orchestration
-- tool registry, tool execution and review behavior
-- conversation context, memory, routing and consultations
+Vault provides canonical files, folder hierarchy, imported source paths,
+Deal/Property links, versions, access controls, signed delivery, Trash and
+restoration. Secure ingestion supports quarantine, ClamAV, trusted object
+storage, parser isolation, OCR, classification, extraction and provenance.
 
-The capability is substantial, but ownership overlaps. It must become one
-Cyrenza assistant using controlled CRE skills rather than an exposed generic
-agent platform.
+Firm Intelligence exposes named records, underwriting precedents,
+actual-versus-underwritten comparisons and Deal-ranked comparable precedents.
+It retains institutional judgment and outcomes; it is not a generic document
+wiki.
 
-## Current Security Strengths
+## Runtime and Contract
 
-- PostgreSQL RLS on direct tenant-owned tables
-- tenant context propagation and isolation tests
-- endpoint authentication coverage tests
-- hashed API keys
-- closed API-key scopes and service-principal identities
-- connector envelope encryption
-- native vector-tenant isolation contract
-- secure Vault quarantine and parser boundaries
-- Vault quotas and safe storage paths
-- OAuth state expiry
-- structured logging and request identifiers
-- GDPR live-data export and deletion paths
+- one FastAPI process;
+- PostgreSQL with one clean Alembic baseline and RLS on tenant-owned rows;
+- Redis for coordination, rate limits and streams;
+- Weaviate native multi-tenancy;
+- local, GCS or S3-compatible object storage;
+- SSE for Assistant, Intake and Tabular progress;
+- Gmail, Outlook, Google Drive, OneDrive and CoStar connector boundaries;
+- 208 typed OpenAPI paths at this observed revision.
 
-The focused security suite passed 683 tests on 2026-07-28.
+## Verified on 2026-08-21
 
-## Current Security and Operational Gaps
+- Python compilation, Ruff and Mypy: clean;
+- repository-local Bandit medium/high gate: clean;
+- dependency audit: no known vulnerabilities;
+- frontend-generated OpenAPI contract refreshed from the running backend;
+- full backend suite: 4,062 passed, 40 skipped and 42 explicitly deselected;
+- final OpenAPI, operational-script, provider, policy, Assistant and CRE
+  transaction regressions after that full run: 91 passed;
+- real PostgreSQL and Redis gate: 29 passed, one deliberately skipped;
+- least-privilege database-role and RLS checks: passed;
+- native Weaviate tenant-isolation test: passed;
+- secure Vault ClamAV -> MinIO -> OCR -> PostgreSQL -> download test: passed;
+- empty-database Alembic upgrade: passed.
 
-- arbitrary web-fetch SSRF exposure and optional outbound proxy
-- tenant administration mixed with platform-level tenant visibility
-- local JWT authentication and inconsistent role semantics
-- API-key scopes stored but not enforced
-- runtime database identity expected to perform DDL and RLS administration
-- live external-infrastructure validation for malware scanning, object
-  storage and PostgreSQL RLS
-- incomplete security-audit delivery and detection/response operations
-- public diagnostics and insufficient error/log redaction
-- incomplete and contradictory Terraform
-- no strict container build context or minimal non-root runtime
-- unlocked dependencies and incomplete software-supply-chain controls
-- unsubstantiated compliance, availability and residency statements
+The CI fast gate was also repaired to validate the current single-Assistant,
+seven-capability architecture. It no longer targets the deleted legacy
+multi-agent `produces` system.
 
-## Complexity Indicators
+## Remaining External Acceptance
 
-At the observed baseline the repository has:
+These require actual environment credentials or identities and are therefore
+run after internal contract and infrastructure validation:
 
-- 42 tool modules
-- 25 pipeline modules
-- more than 50 database row types
-- 316 top-level test modules
-- overlapping memory, knowledge, Firm Intelligence, corpus, batch, routing and
-  consultation concepts
-- stale package directories containing compiled residue
+- authenticated Auth0 browser acceptance using a preparer and a distinct
+  independent approver (the tenant/JWKS/management-API preflight has passed);
+- Google and Microsoft OAuth imports;
+- full live Assistant SSE acceptance (the active Bedrock Haiku, Sonnet and Opus
+  routes and the configured embedding route have passed provider preflight);
+- licensed CoStar entitlement;
+- production-style cloud storage credentials and Linux sandbox controls.
 
-These counts are not defects by themselves. They identify areas requiring a
-product-ownership and measured-value review.
+The final professional-quality programme is empirical rather than merely
+technical: run anonymised or legally usable CRE source packages blind, compare
+Cyrenza outputs with accepted professional work, measure T3/T4 escape,
+first-pass acceptance, reviewer time and outcome accuracy, and expand scope
+only when that evidence supports it.

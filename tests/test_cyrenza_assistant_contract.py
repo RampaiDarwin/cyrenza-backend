@@ -11,6 +11,7 @@ from cyrenza.assistant.contract import (
     SKILL_CAPABILITY_MAP,
     CapabilityFamily,
 )
+from cyrenza.config import Settings
 from cyrenza.pipeline.prompt import build_system_prompt
 
 DEFINITIONS = Path("cyrenza/agents/definitions")
@@ -44,6 +45,7 @@ def test_registry_contains_only_cre_skills() -> None:
     assert registry.skill_count == 7
     assert len(registry.list_skills()) == 7
     assert registry.count == 7
+    assert Settings.model_fields["routing_min_expected_agents"].default == 7
 
 
 def test_every_skill_inherits_cyrenza_cre_doctrine() -> None:

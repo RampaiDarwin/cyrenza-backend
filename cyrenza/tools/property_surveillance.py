@@ -111,7 +111,7 @@ class PropertySurveillanceTool(BaseTool):
             })
         if action == "record_period":
             try:
-                row = PropertyPerformancePeriodRow(
+                recorded_period = PropertyPerformancePeriodRow(
                     tenant_id=ctx.tenant_id, workspace_id=ctx.workspace_id,
                     property_id=prop.id, period_start=_date(args.get("period_start")),
                     period_end=_date(args.get("period_end")),
@@ -127,11 +127,14 @@ class PropertySurveillanceTool(BaseTool):
                     source_links=dict(args.get("source_links") or {}),
                     created_by_user_id=ctx.user_id,
                 )
-                if row.period_end < row.period_start:
+                if recorded_period.period_end < recorded_period.period_start:
                     raise ValueError("period_end cannot precede period_start")
-                ctx.db.add(row)
+                ctx.db.add(recorded_period)
                 await ctx.db.commit()
-                return ToolResult.success(_period(row), preview_text=f"Recorded {row.period_type} Property period")
+                return ToolResult.success(
+                    _period(recorded_period),
+                    preview_text=f"Recorded {recorded_period.period_type} Property period",
+                )
             except IntegrityError:
                 await ctx.db.rollback()
                 return ToolResult.error(
@@ -152,7 +155,7 @@ class PropertySurveillanceTool(BaseTool):
                 return ToolResult.success(_period(period), preview_text="Property period approved")
             if action == "add_covenant":
                 payload = dict(args.get("covenant") or {})
-                row = PropertyCovenantDefinitionRow(
+                covenant = PropertyCovenantDefinitionRow(
                     tenant_id=ctx.tenant_id, workspace_id=ctx.workspace_id,
                     property_id=prop.id, name=str(payload["name"]),
                     covenant_type=str(payload["covenant_type"]),
@@ -164,9 +167,9 @@ class PropertySurveillanceTool(BaseTool):
                     source_links=dict(payload.get("source_links") or {}),
                     status="active", created_by_user_id=ctx.user_id,
                 )
-                ctx.db.add(row)
+                ctx.db.add(covenant)
                 await ctx.db.commit()
-                return ToolResult.success({"covenant_id": row.id, "name": row.name})
+                return ToolResult.success({"covenant_id": covenant.id, "name": covenant.name})
             if action == "test_covenants":
                 rows = await evaluate_property_covenants(
                     ctx.db, prop=prop, period=period, user_id=ctx.user_id,
@@ -179,13 +182,16 @@ class PropertySurveillanceTool(BaseTool):
                 )
                 if run is None or run.deal_id != deal.id or run.tenant_id != ctx.tenant_id:
                     return ToolResult.error("Approved baseline analysis not found.", code=ErrorCode.NOT_FOUND)
-                row = await create_surveillance_review(
+                surveillance_review = await create_surveillance_review(
                     ctx.db, prop=prop, period=period, baseline_deal=deal,
                     baseline_run=run, user_id=ctx.user_id,
                     materiality_thresholds=dict(args.get("materiality_thresholds") or {}),
                 )
                 await ctx.db.commit()
-                return ToolResult.success(_surveillance(row), preview_text="Property surveillance completed")
+                return ToolResult.success(
+                    _surveillance(surveillance_review),
+                    preview_text="Property surveillance completed",
+                )
             if action == "open_lifecycle_deal":
                 review = await ctx.db.get(
                     PropertySurveillanceReviewRow, str(args.get("surveillance_review_id") or ""),

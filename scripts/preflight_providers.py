@@ -1,11 +1,8 @@
-"""Pre-flight provider health check — hits every registered LLM
-provider with a real 1-token "ping" and reports green/red + latency.
+"""Pre-flight provider health check for the models Cyrenza actually routes.
 
 Use before a demo: ``python -m scripts.preflight_providers``. No Redis
-required; breakers reset at process start. Provider API keys must be
-in ``.env``.
-
-The command exercises the same provider probes used by runtime health checks.
+required. Provider credentials must be present in ``.env`` or the standard
+AWS credential chain. Each active model receives one minimal live request.
 """
 
 from __future__ import annotations
@@ -15,11 +12,12 @@ import sys
 import time
 from typing import Any
 
-from cyrenza.llm.routing.classifier import wrap
-from cyrenza.llm.routing.probes import _send_ping
-
-from cyrenza.llm.registry import MODELS
-from cyrenza.observability.circuit_breaker import reset_all_breakers
+from cyrenza.llm.providers import MessageEnd, get_provider
+from cyrenza.llm.registry import (
+    MODELS,
+    TIER_DEFAULTS,
+    live_equivalent_model,
+)
 
 # ANSI colour helpers — disabled when stdout isn't a TTY so the output
 # is grep-friendly in CI logs.
@@ -55,7 +53,18 @@ def _bold(s: str) -> str:
 async def _probe(model) -> dict[str, Any]:
     start = time.monotonic()
     try:
-        await _send_ping(model)
+        provider = get_provider(model.provider)
+        async with asyncio.timeout(45):
+            async for event in provider.stream(
+                model=model,
+                system_prompt="You are a connectivity probe.",
+                messages=[{"role": "user", "content": "Reply only OK."}],
+                tools=None,
+                temperature=0,
+                max_tokens=1,
+            ):
+                if isinstance(event, MessageEnd):
+                    break
         latency_ms = (time.monotonic() - start) * 1000.0
         return {
             "ok": True,
@@ -69,26 +78,28 @@ async def _probe(model) -> dict[str, Any]:
     # way the executor does; we want to see the mapped class on stdout.
     except Exception as exc:
         latency_ms = (time.monotonic() - start) * 1000.0
-        typed = wrap(exc, model.provider)
         return {
             "ok": False,
             "provider": model.provider,
             "model_id": model.model_id,
             "latency_ms": round(latency_ms, 1),
             "error": str(exc)[:120],
-            "error_class": type(typed).__name__,
+            "error_class": type(exc).__name__,
         }
 
 
 async def main(only_models: list[str] | None = None) -> int:
-    reset_all_breakers()
-
-    # By default probe every registered model; filter when an arg list
-    # was passed so ops can spot-check one provider cheaply.
-    targets = [
-        m for m in MODELS.values()
-        if not only_models or m.model_id in only_models
-    ]
+    # Probe the concrete models the five capability tiers resolve to in the
+    # current environment. Call-time redirects (Bedrock, Gemini-compatible or
+    # local deployments) are applied before deduplication so the result reports
+    # the production route rather than obsolete registry entries.
+    requested = (
+        [MODELS[model_id] for model_id in only_models if model_id in MODELS]
+        if only_models
+        else [MODELS[model_id] for model_id in TIER_DEFAULTS.values()]
+    )
+    active = [live_equivalent_model(model) for model in requested]
+    targets = list({(model.provider, model.model_id): model for model in active}.values())
     if not targets:
         print(_red(f"No models matched {only_models!r}"))
         return 2

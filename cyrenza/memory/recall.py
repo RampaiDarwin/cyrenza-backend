@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from cyrenza.models import MemoryRow
 
@@ -33,7 +34,7 @@ async def recall_for_system_prompt(
             MemoryRow.conversation_id == conversation_id,
         ),
     )
-    entity_clause = MemoryRow.entity_type.is_(None)
+    entity_clause: ColumnElement[bool] = MemoryRow.entity_type.is_(None)
     if entity_type and entity_id:
         entity_clause = or_(
             MemoryRow.entity_type.is_(None),

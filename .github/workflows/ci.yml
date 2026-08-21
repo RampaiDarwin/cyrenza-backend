@@ -29,7 +29,7 @@ jobs:
       - name: Bandit medium/high security check
         run: bandit -r cyrenza -q -ll
       - name: Dependency vulnerability check
-        run: pip-audit -r requirements.txt --progress-spinner off
+        run: pip-audit --local --skip-editable --progress-spinner off
 
   dormant-flag-gate:
     name: Dormant-flag CI gate
@@ -45,14 +45,10 @@ jobs:
       - name: Audit allowlist for stale entries
         run: python scripts/check_no_dormant_flags.py --audit
 
-  agent-produces-gate:
-    # Validates the agent → artifact mapping declared in every
-    # active industry agent's `produces:` field. Fails fast (in
-    # under a minute) rather than waiting for the full unit suite,
-    # so a regression in the agent ↔ template_spec contract surfaces
-    # at the top of the PR check list. The same test runs again as
-    # part of unit-tests for completeness.
-    name: Agent produces gate
+  assistant-runtime-contract:
+    # Pins the one visible Cyrenza Assistant, the seven small CRE capability
+    # packs, and their authoritative domain-tool boundary.
+    name: Cyrenza Assistant runtime contract
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -62,9 +58,10 @@ jobs:
           python-version: "3.12"
       - name: Install minimal deps
         run: pip install pyyaml pytest
-      - name: Verify every agent's produces list resolves
+      - name: Verify the Assistant and CRE capability packs
         run: |
-          pytest tests/test_agent_produces_resolves.py -v \
+          pytest tests/test_cyrenza_assistant_contract.py \
+            tests/test_cre_capability_packs.py -v \
             --no-header --override-ini="addopts=" \
             -p no:cacheprovider --confcutdir=tests/__noconf__
 
@@ -293,4 +290,4 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
       - name: Run CRE pipeline acceptance
-        run: pytest tests/test_pipeline_beats.py -v --tb=short
+        run: pytest tests/test_cre_transaction_e2e.py -v --tb=short

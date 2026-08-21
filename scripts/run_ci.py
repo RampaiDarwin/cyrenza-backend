@@ -21,7 +21,7 @@ Stdlib only (argparse, subprocess, time, shutil, sys, os, pathlib). No deps.
 Usage
 -----
     python scripts/run_ci.py            # --full (default): every PR-tier gate
-    python scripts/run_ci.py --fast     # lint + dormant-flag + agent-produces (sub-30s pre-push subset)
+    python scripts/run_ci.py --fast     # lint + dormant flags + Assistant runtime contract
     python scripts/run_ci.py --list     # print the gate table and exit
     python scripts/run_ci.py --with-infra   # additionally run real_db + real_redis against ephemeral test URLs
 
@@ -43,6 +43,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -141,8 +142,10 @@ def _pip_audit_argv() -> list[str]:
         PYTHON,
         "-m",
         "pip_audit",
-        "-r",
-        "requirements.txt",
+        "--local",
+        "--skip-editable",
+        "--cache-dir",
+        str(Path(tempfile.gettempdir()) / "cyrenza-pip-audit"),
         "--progress-spinner",
         "off",
     ]
@@ -194,10 +197,13 @@ STANDARD_GATES: list[Gate] = [
         ],
     ),
     Gate(
-        name="agent-produces-gate",
-        mirrors="agent-produces-gate (Agent produces gate)",
+        name="assistant-runtime-contract",
+        mirrors="assistant-runtime-contract (Cyrenza Assistant runtime contract)",
         tier="fast",
-        argv=_pytest("tests/test_agent_produces_resolves.py -q"),
+        argv=_pytest(
+            "tests/test_cyrenza_assistant_contract.py "
+            "tests/test_cre_capability_packs.py -q"
+        ),
     ),
     Gate(
         name="unit-tests",
@@ -212,7 +218,7 @@ STANDARD_GATES: list[Gate] = [
         name="cre-pipeline",
         mirrors="cre-pipeline (CRE pipeline acceptance)",
         tier="full",
-        argv=_pytest("tests/test_pipeline_beats.py -q"),
+        argv=_pytest("tests/test_cre_transaction_e2e.py -q"),
     ),
 ]
 
@@ -351,7 +357,16 @@ def run_gate(gate: Gate) -> Result:
     print(f"  $ {' '.join(gate.argv)}\n", flush=True)
     start = time.monotonic()
     # Stream output live: inherit stdout/stderr, no capture.
-    proc = subprocess.run(gate.argv, cwd=str(REPO_ROOT))
+    gate_environment = os.environ.copy()
+    gate_environment.setdefault(
+        "PIP_CACHE_DIR",
+        str(Path(tempfile.gettempdir()) / "cyrenza-pip-cache"),
+    )
+    proc = subprocess.run(
+        gate.argv,
+        cwd=str(REPO_ROOT),
+        env=gate_environment,
+    )
     elapsed = time.monotonic() - start
     passed = proc.returncode == 0
     status = "PASS" if passed else "FAIL"
@@ -427,7 +442,7 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument(
         "--fast",
         action="store_true",
-        help="sub-30s pre-push subset: lint + dormant-flag-gate + agent-produces-gate only",
+        help="fast pre-push subset: lint, security, dormant flags, and Assistant runtime contract",
     )
     group.add_argument(
         "--full",

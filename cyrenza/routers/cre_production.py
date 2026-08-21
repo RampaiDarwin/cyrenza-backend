@@ -340,6 +340,25 @@ class CostRateResponse(BaseModel):
     created_at: datetime
 
 
+class ProductionCostMetric(BaseModel):
+    party: str
+    currency: str
+    amount: Decimal
+
+
+class ProductionMetricsResponse(BaseModel):
+    deliverable_version_id: str
+    internal_review_minutes: float
+    customer_review_minutes: float
+    total_review_minutes: float
+    costs: list[ProductionCostMetric]
+    completed_review_sessions: int
+    senior_escalations: int
+    finding_counts: dict[str, int]
+    escaped_finding_counts: dict[str, int]
+    t3_t4_escape_count: int
+
+
 class ProductionContractResponse(BaseModel):
     finding_severities: dict[str, str]
     evaluation_types: dict[str, str]
@@ -735,6 +754,7 @@ async def decide_production_acceptance(
 
 @router.get(
     "/deals/{deal_id}/production-deliverables/{deliverable_id}/versions/{version_id}/metrics",
+    response_model=ProductionMetricsResponse,
 )
 async def get_production_metrics(
     deal_id: str,
@@ -742,9 +762,9 @@ async def get_production_metrics(
     version_id: str,
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
-) -> dict[str, Any]:
+) -> ProductionMetricsResponse:
     _, _, version = await _load_scope(deal_id, deliverable_id, version_id, auth, session, min_role="admin")
-    return await production_metrics(session, version=version)
+    return ProductionMetricsResponse.model_validate(await production_metrics(session, version=version))
 
 
 @router.post(

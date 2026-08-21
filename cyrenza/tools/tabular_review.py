@@ -319,7 +319,12 @@ class DealReviewTool(BaseTool):
             ).with_for_update())
             if cell is None:
                 return ToolResult.error("Tabular cell not found.", code=ErrorCode.NOT_FOUND)
-            expected = int(args.get("expected_revision") if args.get("expected_revision") is not None else cell.revision_number)
+            expected_revision = args.get("expected_revision")
+            expected = int(str(
+                expected_revision
+                if expected_revision is not None
+                else cell.revision_number
+            ))
             if cell.revision_number != expected:
                 return ToolResult.error("Cell changed; reload before saving.", code=ErrorCode.VALIDATION)
             requested_status = args.get("review_status")
@@ -470,39 +475,39 @@ class DealReviewTool(BaseTool):
             body = str(args.get("comment") or "").strip()
             if not body:
                 return ToolResult.error("Comment text is required.", code=ErrorCode.VALIDATION)
-            target_ids = {
-                "row_id": (DealTabularSubjectRow, args.get("row_id")),
-                "column_id": (DealTabularColumnRow, args.get("column_id")),
-                "cell_id": (DealTabularCellRow, args.get("cell_id")),
-            }
-            for _, (model, identifier) in target_ids.items():
-                if identifier and await ctx.db.scalar(select(model.id).where(
-                    model.id == identifier, model.review_id == review.id,
+            target_ids = (
+                (DealTabularSubjectRow.id, DealTabularSubjectRow.review_id, args.get("row_id")),
+                (DealTabularColumnRow.id, DealTabularColumnRow.review_id, args.get("column_id")),
+                (DealTabularCellRow.id, DealTabularCellRow.review_id, args.get("cell_id")),
+            )
+            for identifier_column, review_column, identifier in target_ids:
+                if identifier and await ctx.db.scalar(select(identifier_column).where(
+                    identifier_column == identifier, review_column == review.id,
                 )) is None:
                     return ToolResult.error("Comment target does not belong to this Review.", code=ErrorCode.VALIDATION)
-            comment = DealTabularCommentRow(
+            created_comment = DealTabularCommentRow(
                 tenant_id=ctx.tenant_id, workspace_id=ctx.workspace_id,
                 deal_id=deal.id, review_id=review.id,
                 row_id=args.get("row_id"), column_id=args.get("column_id"),
                 cell_id=args.get("cell_id"), body=body,
                 created_by_user_id=ctx.user_id,
             )
-            ctx.db.add(comment)
+            ctx.db.add(created_comment)
             await ctx.db.commit()
-            return ToolResult.success(_comment_payload(comment))
+            return ToolResult.success(_comment_payload(created_comment))
 
         if action == "resolve_comment":
-            comment = await ctx.db.scalar(select(DealTabularCommentRow).where(
+            resolved_comment = await ctx.db.scalar(select(DealTabularCommentRow).where(
                 DealTabularCommentRow.id == str(args.get("comment_id") or ""),
                 DealTabularCommentRow.review_id == review.id,
             ))
-            if comment is None:
+            if resolved_comment is None:
                 return ToolResult.error("Tabular comment not found.", code=ErrorCode.NOT_FOUND)
-            comment.status = "resolved"
-            comment.resolved_by_user_id = ctx.user_id
-            comment.resolved_at = utcnow()
+            resolved_comment.status = "resolved"
+            resolved_comment.resolved_by_user_id = ctx.user_id
+            resolved_comment.resolved_at = utcnow()
             await ctx.db.commit()
-            return ToolResult.success(_comment_payload(comment))
+            return ToolResult.success(_comment_payload(resolved_comment))
 
         if action == "promote":
             cell = await ctx.db.scalar(select(DealTabularCellRow).where(
@@ -639,14 +644,14 @@ class DealReviewTool(BaseTool):
             )
             ctx.db.add(column)
             await ctx.db.flush()
-            rows = list((await ctx.db.scalars(select(DealTabularSubjectRow).where(
+            subject_rows = list((await ctx.db.scalars(select(DealTabularSubjectRow).where(
                 DealTabularSubjectRow.review_id == review.id,
             ))).all())
-            for row in rows:
+            for subject_row in subject_rows:
                 ctx.db.add(DealTabularCellRow(
                     tenant_id=ctx.tenant_id, workspace_id=ctx.workspace_id,
                     deal_id=deal.id, review_id=review.id,
-                    row_id=row.id, column_id=column.id,
+                    row_id=subject_row.id, column_id=column.id,
                 ))
             review.status = "configured"
             review.version += 1
@@ -681,7 +686,7 @@ class DealReviewTool(BaseTool):
             max_position = await ctx.db.scalar(select(func.coalesce(
                 func.max(DealTabularSubjectRow.position), -1,
             )).where(DealTabularSubjectRow.review_id == review.id))
-            row = DealTabularSubjectRow(
+            subject_row = DealTabularSubjectRow(
                 tenant_id=ctx.tenant_id, workspace_id=ctx.workspace_id,
                 deal_id=deal.id, review_id=review.id,
                 record_key=record_key, label=label,
@@ -689,13 +694,13 @@ class DealReviewTool(BaseTool):
                 subject_id=definition.get("subject_id"),
                 position=int(max_position) + 1, created_by_user_id=ctx.user_id,
             )
-            ctx.db.add(row)
+            ctx.db.add(subject_row)
             await ctx.db.flush()
             for position, document in enumerate(documents):
                 vault_file = await ctx.db.get(VaultFileRow, document.vault_file_id)
                 ctx.db.add(DealTabularRowSourceRow(
                     tenant_id=ctx.tenant_id, workspace_id=ctx.workspace_id,
-                    deal_id=deal.id, review_id=review.id, row_id=row.id,
+                    deal_id=deal.id, review_id=review.id, row_id=subject_row.id,
                     deal_document_id=document.id,
                     source_role="primary" if position == 0 else "amendment",
                     source_hash=vault_file.content_hash if vault_file else None,

@@ -391,16 +391,18 @@ class BaseTool(ABC):
                 continue
             if value is None and "null" in expected_names:
                 continue
-            python_types = tuple(
-                candidate
-                for name in expected_names
-                if name != "null" and name in type_map
-                for candidate in (
-                    type_map[name]
-                    if isinstance(type_map[name], tuple)
-                    else (type_map[name],)
-                )
-            )
+            python_type_items: list[type] = []
+            for name in expected_names:
+                if name == "null":
+                    continue
+                mapped_type = type_map.get(name)
+                if mapped_type is None:
+                    continue
+                if isinstance(mapped_type, tuple):
+                    python_type_items.extend(mapped_type)
+                else:
+                    python_type_items.append(mapped_type)
+            python_types = tuple(python_type_items)
             if python_types and not isinstance(value, python_types):
                 expected_label = " or ".join(expected_names)
                 return (

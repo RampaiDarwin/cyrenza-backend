@@ -226,9 +226,11 @@ class AnthropicProvider(LLMProvider):
                     }
                     # max_tokens covers both thinking + output — add budget on top
                     kwargs["max_tokens"] = max_tokens + thinking_budget
-            kwargs["temperature"] = 1  # Required by Anthropic when thinking is enabled
-        else:
-            kwargs["temperature"] = temperature
+        # Anthropic SDK 1.x removed ``temperature`` from the Messages stream
+        # contract. Sending it now fails before any request reaches either the
+        # direct API or Bedrock. Cyrenza retains the provider-neutral argument
+        # for OpenAI/Google, but Anthropic uses its supported thinking/output
+        # controls and otherwise relies on the model default.
 
         if tools:
             kwargs["tools"] = tools

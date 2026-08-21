@@ -264,6 +264,36 @@ async def create_policy_version(
     return _serialize_version(row)
 
 
+@router.get(
+    "/workspaces/{workspace_id}/firm-policy-sets/{policy_set_id}/versions",
+    response_model=list[PolicyVersionResponse],
+)
+async def list_policy_versions(
+    workspace_id: str,
+    policy_set_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Return every immutable version so administrators can inspect policy history."""
+
+    await require_workspace_member(workspace_id, auth, session)
+    policy_set = await _load_set(policy_set_id, workspace_id, auth, session)
+    rows = list(
+        (
+            await session.scalars(
+                select(FirmPolicyVersionRow)
+                .where(
+                    FirmPolicyVersionRow.tenant_id == auth.tenant_id,
+                    FirmPolicyVersionRow.workspace_id == workspace_id,
+                    FirmPolicyVersionRow.policy_set_id == policy_set.id,
+                )
+                .order_by(FirmPolicyVersionRow.version.desc())
+            )
+        ).all()
+    )
+    return [_serialize_version(row) for row in rows]
+
+
 @router.post(
     "/workspaces/{workspace_id}/firm-policy-sets/{policy_set_id}/versions/{version_id}/rules",
     status_code=201,
@@ -439,6 +469,35 @@ async def request_exception(
         raise HTTPException(409, str(exc)) from exc
     await session.commit()
     return _serialize_exception(row)
+
+
+@router.get(
+    "/deals/{deal_id}/policy-evaluations/{evaluation_id}/exceptions",
+    response_model=list[PolicyExceptionResponse],
+)
+async def list_policy_exceptions(
+    deal_id: str,
+    evaluation_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Expose the durable exception register for one deterministic evaluation."""
+
+    deal = await _load_deal(deal_id, auth, session)
+    evaluation = await _load_evaluation(evaluation_id, deal, auth, session)
+    rows = list(
+        (
+            await session.scalars(
+                select(DealPolicyExceptionRow)
+                .where(
+                    DealPolicyExceptionRow.tenant_id == auth.tenant_id,
+                    DealPolicyExceptionRow.policy_evaluation_id == evaluation.id,
+                )
+                .order_by(DealPolicyExceptionRow.created_at.desc())
+            )
+        ).all()
+    )
+    return [_serialize_exception(row) for row in rows]
 
 
 @router.post(
