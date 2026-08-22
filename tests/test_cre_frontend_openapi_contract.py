@@ -45,6 +45,10 @@ def test_primary_cre_product_endpoints_publish_explicit_response_contracts() -> 
             "/v1/deals/{deal_id}/decision-packages/{package_id}",
             "get",
         ): "DecisionPackageDetailResponse",
+        (
+            "/v1/deals/{deal_id}/decision-packages/{package_id}/activity",
+            "get",
+        ): "DecisionActivityResponse",
         ("/v1/vault/files", "get"): "VaultFileListResponse",
         ("/v1/vault/files/{file_id}", "get"): "VaultFileDetailResponse",
         ("/v1/vault/upload", "post"): "VaultUploadResponse",

@@ -226,6 +226,37 @@ class DecisionAuthorityResponse(BaseModel):
     reason: str
 
 
+DecisionActivityEventType = Literal[
+    "package_created",
+    "package_submitted",
+    "policy_evaluated",
+    "checkpoint_decided",
+    "decision_finalized",
+]
+
+
+class DecisionActivityEventResponse(BaseModel):
+    event_id: str
+    event_type: DecisionActivityEventType
+    occurred_at: datetime
+    actor_user_id: str | None = None
+    subject_type: Literal[
+        "decision_package",
+        "policy_evaluation",
+        "approval_checkpoint",
+        "investment_decision",
+    ]
+    subject_id: str
+    status: str
+    detail: dict[str, Any] = Field(default_factory=dict)
+
+
+class DecisionActivityResponse(BaseModel):
+    deal_id: str
+    package_id: str
+    events: list[DecisionActivityEventResponse]
+
+
 @router.get(
     "/deals/{deal_id}/decision-authority",
     response_model=DecisionAuthorityResponse,
@@ -400,6 +431,119 @@ async def get_decision_package(
             decision=decision,
         ),
         "policy_evaluations": [_serialize_policy_evaluation(row) for row in policy_evaluations],
+    }
+
+
+@router.get(
+    "/deals/{deal_id}/decision-packages/{package_id}/activity",
+    response_model=DecisionActivityResponse,
+)
+async def get_decision_package_activity(
+    deal_id: str,
+    package_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    """Return the backend-owned governance history for one Decision package."""
+    deal = await _load_deal(deal_id, auth, session)
+    package = await _load_package(package_id, deal, auth, session)
+    checkpoints = await _checkpoints(session, package.id)
+    policy_evaluations = await _package_policy_evaluations(session, package.id)
+    decision = await session.scalar(
+        select(DealInvestmentDecisionRow).where(
+            DealInvestmentDecisionRow.decision_package_id == package.id,
+        )
+    )
+
+    events: list[dict[str, Any]] = [
+        {
+            "event_id": f"decision-package:{package.id}:created",
+            "event_type": "package_created",
+            "occurred_at": package.created_at,
+            "actor_user_id": package.submitted_by_user_id,
+            "subject_type": "decision_package",
+            "subject_id": package.id,
+            "status": "draft",
+            "detail": {
+                "decision_gate_type": package.decision_gate_type,
+                "recommendation": package.recommendation,
+            },
+        },
+    ]
+    if package.submitted_at is not None:
+        events.append({
+            "event_id": f"decision-package:{package.id}:submitted",
+            "event_type": "package_submitted",
+            "occurred_at": package.submitted_at,
+            "actor_user_id": package.submitted_by_user_id,
+            "subject_type": "decision_package",
+            "subject_id": package.id,
+            "status": "submitted",
+            "detail": {
+                "checkpoint_count": len(checkpoints),
+                "authority_policy_version_id": package.authority_policy_version_id,
+                "authority_rule_id": package.authority_rule_id,
+            },
+        })
+    events.extend({
+        "event_id": f"policy-evaluation:{row.id}",
+        "event_type": "policy_evaluated",
+        "occurred_at": row.evaluated_at,
+        "actor_user_id": row.created_by_user_id,
+        "subject_type": "policy_evaluation",
+        "subject_id": row.id,
+        "status": row.status,
+        "detail": {
+            "policy_version_id": row.policy_version_id,
+            "evaluated_by": row.evaluated_by,
+            "result_count": len(row.results or []),
+        },
+    } for row in policy_evaluations)
+    events.extend({
+        "event_id": f"approval-checkpoint:{row.id}:decided",
+        "event_type": "checkpoint_decided",
+        "occurred_at": row.decided_at,
+        "actor_user_id": row.decided_by_user_id,
+        "subject_type": "approval_checkpoint",
+        "subject_id": row.id,
+        "status": row.status,
+        "detail": {
+            "sequence": row.sequence,
+            "name": row.name,
+            "authority_checkpoint_code": row.authority_checkpoint_code,
+            "required_role": row.required_role,
+            "assigned_user_id": row.assigned_user_id,
+            "decision_note": row.decision_note,
+            "conditions": row.conditions or [],
+        },
+    } for row in checkpoints if row.decided_at is not None)
+    if decision is not None:
+        events.append({
+            "event_id": f"investment-decision:{decision.id}:finalized",
+            "event_type": "decision_finalized",
+            "occurred_at": decision.decided_at,
+            "actor_user_id": decision.decided_by_user_id,
+            "subject_type": "investment_decision",
+            "subject_id": decision.id,
+            "status": decision.decision,
+            "detail": {
+                "decision_gate_type": decision.decision_gate_type,
+                "authority_mode": decision.authority_mode,
+                "authority_participant_user_ids": (
+                    decision.authority_participant_user_ids or []
+                ),
+                "rationale": decision.rationale,
+                "conditions": decision.conditions or [],
+            },
+        })
+    events.sort(key=lambda event: (
+        event["occurred_at"].isoformat(),
+        event["event_id"],
+    ))
+    return {
+        "deal_id": deal.id,
+        "package_id": package.id,
+        "events": events,
     }
 
 

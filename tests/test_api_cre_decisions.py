@@ -442,6 +442,37 @@ async def test_ic_package_approvals_and_conditional_final_decision(
     )
     assert detail.status_code == 200
     assert detail.json()["decision"]["decision_id"] == decision["decision_id"]
+    activity = await test_client.get(
+        f"/v1/deals/{deal_id}/decision-packages/{package_id}/activity",
+        headers=auth_headers(),
+    )
+    assert activity.status_code == 200, activity.text
+    activity_payload = activity.json()
+    assert activity_payload["deal_id"] == deal_id
+    assert activity_payload["package_id"] == package_id
+    activity_events = activity_payload["events"]
+    assert [event["event_type"] for event in activity_events].count(
+        "checkpoint_decided",
+    ) == 2
+    assert {
+        "package_created",
+        "package_submitted",
+        "policy_evaluated",
+        "checkpoint_decided",
+        "decision_finalized",
+    } <= {event["event_type"] for event in activity_events}
+    assert [event["occurred_at"] for event in activity_events] == sorted(
+        event["occurred_at"] for event in activity_events
+    )
+    final_activity = next(
+        event for event in activity_events
+        if event["event_type"] == "decision_finalized"
+    )
+    assert final_activity["actor_user_id"] == "test-user-123"
+    assert final_activity["status"] == "conditional"
+    assert final_activity["detail"]["conditions"] == [
+        "Complete anchor lease abstraction.",
+    ]
     provenance = await test_client.get(
         f"/v1/artifacts/{artifact_id}/provenance", headers=auth_headers(),
     )
