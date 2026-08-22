@@ -20,6 +20,13 @@ from cyrenza.cre.deal_documents import (
 )
 from cyrenza.cre.diligence import sync_material_variance_issues
 from cyrenza.cre.native_review_tables import has_native_table_for_document
+from cyrenza.cre.professional_work import (
+    ProfessionalWorkConflictError,
+    ProfessionalWorkNotFoundError,
+    attach_component,
+    link_property_to_deal,
+    list_deal_property_links,
+)
 from cyrenza.cre.queries import (
     deal_brief_read_model,
     deal_code_exists,
@@ -34,6 +41,7 @@ from cyrenza.cre.taxonomy import DEAL_ANALYSIS_TITLES, DEAL_DECISION_LABELS
 from cyrenza.models import (
     DealDiligenceIssueRow,
     DealDocumentRow,
+    DealProfessionalWorkRow,
     DealRow,
     DealVarianceRow,
     PropertyRow,
@@ -166,6 +174,7 @@ class DealCreate(_StrictModel):
     deal_type: DealType
     property_id: str | None = Field(None, max_length=36)
     property: DealPropertyCreate | None = None
+    additional_property_ids: list[str] = Field(default_factory=list, max_length=499)
     deal_code: str | None = Field(None, max_length=80)
     stage: DealStage = "intake"
     status: DealStatus = "active"
@@ -180,6 +189,14 @@ class DealCreate(_StrictModel):
     def property_source_is_unambiguous(self) -> DealCreate:
         if self.property_id and self.property:
             raise ValueError("Provide either property_id or property, not both")
+        if self.additional_property_ids and not (self.property_id or self.property):
+            raise ValueError(
+                "A multi-property Deal requires property_id or property as its primary Property",
+            )
+        if len(set(self.additional_property_ids)) != len(self.additional_property_ids):
+            raise ValueError("additional_property_ids must be unique")
+        if self.property_id and self.property_id in self.additional_property_ids:
+            raise ValueError("The primary Property cannot also be an additional Property")
         return self
 
 
@@ -220,6 +237,7 @@ class VarianceResolution(_StrictModel):
 
 
 class DiligenceIssueCreate(_StrictModel):
+    professional_work_id: str | None = Field(None, max_length=36)
     title: str = Field(..., min_length=1, max_length=255)
     category: Literal[
         "lease", "title", "environmental", "physical", "financial",
@@ -374,6 +392,7 @@ class PropertyListResponse(BaseModel):
 class DealMutationResponse(BaseModel):
     deal: DealResponse
     property: PropertyResponse | None = None
+    properties: list[PropertyResponse] = Field(default_factory=list)
     capabilities: DealCapabilitiesResponse
 
 
@@ -454,17 +473,28 @@ class DealNextActionResponse(BaseModel):
 
 
 class DealProfessionalWorkResponse(BaseModel):
-    work_id: str
-    kind: Literal["tabular_review", "analysis", "decision", "deliverable"]
-    work_type: str
+    professional_work_id: str
+    assignment_type: str
+    subject_type: str
     title: str
-    purpose: str | None = None
-    surface: Literal["tabular", "analysis", "decision", "deliverable"]
+    purpose: str
+    natural_surface: Literal["tabular", "analysis", "diligence", "deliverable"]
     status: str
-    review_status: str | None = None
     owner_user_id: str | None = None
     due_at: datetime | None = None
-    links: dict[str, Any]
+    version: int
+    component_links: dict[str, list[str]]
+    updated_at: datetime
+
+
+class DealDecisionGateResponse(BaseModel):
+    decision_package_id: str
+    decision_gate_type: str
+    status: str
+    recommendation: str
+    authority_policy_version_id: str | None = None
+    submitted_at: datetime | None = None
+    finalized_at: datetime | None = None
     updated_at: datetime
 
 
@@ -478,12 +508,14 @@ class DealBriefResponse(BaseModel):
     current_recommendation: str | None = None
     approval_position: dict[str, Any]
     professional_work: list[DealProfessionalWorkResponse]
+    decision_gates: list[DealDecisionGateResponse]
     next_actions: list[DealNextActionResponse]
 
 
 class DealDetailResponse(BaseModel):
     deal: DealResponse
     property: PropertyResponse | None = None
+    properties: list[PropertyResponse] = Field(default_factory=list)
     summary: DealTransactionSummaryResponse
     brief: DealBriefResponse
     capabilities: DealCapabilitiesResponse
@@ -492,6 +524,7 @@ class DealDetailResponse(BaseModel):
 class DealBriefEnvelope(BaseModel):
     deal: DealResponse
     property: PropertyResponse | None = None
+    properties: list[PropertyResponse] = Field(default_factory=list)
     brief: DealBriefResponse
     capabilities: DealCapabilitiesResponse
 
@@ -693,10 +726,18 @@ async def create_deal(
         body.workspace_id, auth, session, min_role="editor",
     )
     property_row = None
+    additional_properties: list[PropertyRow] = []
     if body.property_id:
         property_row = await _load_property_or_404(body.property_id, auth, session)
         if property_row.workspace_id != body.workspace_id:
             raise HTTPException(400, "Property and deal must be in the same workspace")
+    for additional_property_id in body.additional_property_ids:
+        additional = await _load_property_or_404(
+            additional_property_id, auth, session,
+        )
+        if additional.workspace_id != body.workspace_id:
+            raise HTTPException(400, "Every Deal Property must be in the same workspace")
+        additional_properties.append(additional)
 
     inline_property_code = (
         _clean_optional_code(body.property.property_code) if body.property else None
@@ -756,11 +797,34 @@ async def create_deal(
         created_by_user_id=auth.user_id,
     )
     session.add(row)
+    await session.flush()
+    if property_row:
+        await link_property_to_deal(
+            session,
+            deal=row,
+            property_row=property_row,
+            user_id=auth.user_id,
+            role="primary",
+            is_primary=True,
+        )
+    for position, additional in enumerate(additional_properties, start=1):
+        await link_property_to_deal(
+            session,
+            deal=row,
+            property_row=additional,
+            user_id=auth.user_id,
+            role="included_asset",
+            position=position,
+        )
     await session.commit()
     await session.refresh(row)
     return {
         "deal": _serialize_deal(row),
         "property": _serialize_property(property_row) if property_row else None,
+        "properties": [
+            _serialize_property(prop)
+            for prop in ([property_row] if property_row else []) + additional_properties
+        ],
         "capabilities": _serialize_deal_capabilities(member, row.deal_type),
     }
 
@@ -856,6 +920,7 @@ async def get_deal(
 ) -> dict[str, Any]:
     row = await _load_deal_or_404(deal_id, auth, session)
     property_row = await session.get(PropertyRow, row.property_id) if row.property_id else None
+    property_rows = await _deal_property_rows(session, row)
     summary = await deal_transaction_summary(
         session, tenant_id=auth.tenant_id, deal_id=row.id,
     )
@@ -872,6 +937,7 @@ async def get_deal(
     return {
         "deal": _serialize_deal(row),
         "property": _serialize_property(property_row) if property_row else None,
+        "properties": [_serialize_property(prop) for prop in property_rows],
         "summary": summary,
         "brief": brief,
         "capabilities": _serialize_deal_capabilities(member, row.deal_type),
@@ -889,6 +955,7 @@ async def get_deal_brief(
         await session.get(PropertyRow, row.property_id)
         if row.property_id else None
     )
+    property_rows = await _deal_property_rows(session, row)
     summary = await deal_transaction_summary(
         session, tenant_id=auth.tenant_id, deal_id=row.id,
     )
@@ -905,6 +972,7 @@ async def get_deal_brief(
     return {
         "deal": _serialize_deal(row),
         "property": _serialize_property(property_row) if property_row else None,
+        "properties": [_serialize_property(prop) for prop in property_rows],
         "brief": brief,
         "capabilities": _serialize_deal_capabilities(member, row.deal_type),
     }
@@ -1169,14 +1237,34 @@ async def create_diligence_issue(
     await _validate_issue_owner(
         body.owner_user_id, deal.workspace_id, auth, session,
     )
+    payload = body.model_dump()
+    professional_work_id = payload.pop("professional_work_id", None)
     row = DealDiligenceIssueRow(
         tenant_id=auth.tenant_id,
         workspace_id=deal.workspace_id,
         deal_id=deal.id,
         created_by_user_id=auth.user_id,
-        **body.model_dump(),
+        **payload,
     )
     session.add(row)
+    await session.flush()
+    if professional_work_id:
+        work = await session.get(DealProfessionalWorkRow, professional_work_id)
+        if work is None or work.tenant_id != auth.tenant_id or work.deal_id != deal.id:
+            raise HTTPException(404, "Professional work not found")
+        try:
+            await attach_component(
+                session,
+                work=work,
+                component_type="diligence_issue",
+                component_id=row.id,
+                role="finding",
+                user_id=auth.user_id,
+            )
+        except ProfessionalWorkNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ProfessionalWorkConflictError as exc:
+            raise HTTPException(409, str(exc)) from exc
     await session.commit()
     await session.refresh(row)
     owner = await session.get(UserRow, row.owner_user_id) if row.owner_user_id else None
@@ -1409,6 +1497,20 @@ def _serialize_property(row: PropertyRow) -> dict[str, Any]:
         "created_at": row.created_at,
         "updated_at": row.updated_at,
     }
+
+
+async def _deal_property_rows(session, deal: DealRow) -> list[PropertyRow]:
+    links = await list_deal_property_links(session, deal=deal)
+    if not links and deal.property_id:
+        prop = await session.get(PropertyRow, deal.property_id)
+        return [prop] if prop is not None else []
+    by_id = {
+        row.id: row
+        for row in list((await session.scalars(select(PropertyRow).where(
+            PropertyRow.id.in_([link.property_id for link in links]),
+        ))).all())
+    } if links else {}
+    return [by_id[link.property_id] for link in links if link.property_id in by_id]
 
 
 def _serialize_deal(row: DealRow) -> dict[str, Any]:

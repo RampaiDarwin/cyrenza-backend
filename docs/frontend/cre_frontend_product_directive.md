@@ -2,7 +2,7 @@
 
 **Status:** Superseded — do not continue building the fixed
 `Brief / Deal Room / Analysis / Decision` shell from this directive. See
-[`Cyrenza Product Truth Audit`](../research/cyrenza_product_truth_audit_2026-08-21.md).
+[`Cyrenza Deals Product Composition`](../product/deals_product_composition_2026-08-22.md).
 **Audience:** Product, design, frontend, and backend teams
 **Scope:** Authenticated Cyrenza application
 

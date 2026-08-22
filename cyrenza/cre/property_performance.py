@@ -10,6 +10,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.cre.production import create_deliverable, create_deliverable_version
+from cyrenza.cre.professional_work import link_property_to_deal
 from cyrenza.models import (
     DealRow,
     DealUnderwritingRunRow,
@@ -301,6 +302,14 @@ async def create_lifecycle_deal(
     )
     session.add(deal)
     await session.flush()
+    await link_property_to_deal(
+        session,
+        deal=deal,
+        property_row=prop,
+        user_id=user_id,
+        role="primary",
+        is_primary=True,
+    )
     session.add(
         PropertyLifecycleDealLinkRow(
             tenant_id=prop.tenant_id,

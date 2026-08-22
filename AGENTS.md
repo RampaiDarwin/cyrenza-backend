@@ -6,14 +6,28 @@ Cyrenza is a professional commercial real estate work platform. The product has
 four user-facing sections:
 
 - Home: the Cyrenza assistant and conversation history.
-- Deals: the system of record for active and completed CRE transactions.
+- Deals: the system of record for CRE transactions and the bounded
+  professional work used to advance them.
 - Vault: firm and Deal documents, extraction, search, and evidence.
-- Firm Intelligence: reusable firm decisions, assumptions, criteria,
-  benchmarks, risks, relationships, precedents, and actual outcomes.
+- Firm Intelligence: governed Firm Standards, Deal Precedent, and Performance
+  Learning.
 
 The interface stays small. Complexity belongs in the backend. A user can start
 work from Home, but Deal state remains authoritative and must be visible in the
 Deals APIs.
+
+The domain axes must remain separate:
+
+- `deal_type` identifies the transaction or capital matter.
+- `professional_work.assignment_type` identifies the bounded CRE instruction.
+- `professional_work.subject_type` identifies the Deal, Property group,
+  leases, or document set the instruction concerns.
+- `decision_package.decision_gate_type` identifies the human authority event.
+
+A Deal can link several Properties as a transaction-specific Property group.
+This does not create a Portfolio product. Tabular Reviews, deterministic
+Analysis, diligence findings, and deliverables are native components of
+professional work; Decision gates remain separate.
 
 ## Runtime
 
@@ -39,9 +53,9 @@ Core packages:
 - `cyrenza/security/`: authentication, tenant isolation, RLS, walls, audit,
   retention, and data sovereignty.
 
-## Deal Flow
+## Deal Production
 
-The primary transaction flow is:
+The engine can support this full transaction path where the Deal requires it:
 
 1. Create a property and Deal.
 2. Upload Deal documents to Vault.
@@ -54,8 +68,14 @@ The primary transaction flow is:
 8. Run deterministic underwriting and produce the live XLSX model.
 9. Prepare the investment or credit decision package.
 10. Record approval checkpoints and the final decision.
-11. Promote the decision, assumptions, risks, benchmarks, and eventual outcome
-    into Firm Intelligence.
+11. Record Decision precedent and eventual performance learning in Firm
+    Intelligence.
+
+This is not a universal frontend workflow. A Deal may have several bounded
+professional assignments and several Decision gates, and not every Deal must
+pass through every step. Observed Deal experience must never silently become a
+Firm Standard. The governed path is candidate, authorized review, draft policy
+version, and deliberate activation.
 
 Home may invoke these actions through tools using the conversation's active
 `deal_id`. Tools must never invent or ask the model to guess a Deal ID.
@@ -107,6 +127,8 @@ reflected in the baseline and validated against an empty PostgreSQL database.
 Primary CRE rows include:
 
 - `PropertyRow`, `DealRow`, `DealDocumentRow`
+- `DealPropertyLinkRow`, `DealProfessionalWorkRow`
+- `DealProfessionalWorkSubjectRow`, `DealProfessionalWorkComponentRow`
 - `ExtractedFieldRow`, `ExtractedFieldSourceRow`
 - `RentRollEntryRow`, `LeaseRecordRow`, `OperatingStatementLineRow`
 - `DealVarianceRow`, `DealDiligenceIssueRow`
@@ -114,6 +136,7 @@ Primary CRE rows include:
 - `DealDecisionPackageRow`, `DealApprovalCheckpointRow`
 - `DealInvestmentDecisionRow`, `DealUnderwritingPrecedentRow`
 - `FirmIntelligenceRecordRow`
+- `FirmStandardCandidateRow`, `FirmPolicySetRow`, `FirmPolicyVersionRow`
 
 Supporting rows cover identity, workspaces, conversations, Vault, artifacts,
 provenance, ingestion, memory, connectors, quotas, audit, templates, walls, and

@@ -16,6 +16,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     Float,
@@ -302,6 +303,280 @@ class DealRow(Base):
         Index("ix_deals_workspace_stage", "workspace_id", "stage"),
         Index("ix_deals_property_status", "property_id", "status"),
         Index("ix_deals_tenant_updated", "tenant_id", "updated_at"),
+    )
+
+
+class DealPropertyLinkRow(Base):
+    """A Property participating in a Deal without inventing a Portfolio object."""
+    __tablename__ = "deal_property_links"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    property_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("properties.id", ondelete="RESTRICT"), nullable=False,
+    )
+    role: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="included_asset",
+        server_default="included_asset",
+    )
+    is_primary: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false",
+    )
+    position: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    created_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint("deal_id", "property_id", name="uq_deal_property_link"),
+        CheckConstraint(
+            "(is_primary AND role = 'primary') OR "
+            "(NOT is_primary AND role <> 'primary')",
+            name="ck_deal_property_link_primary_role",
+        ),
+        Index(
+            "uq_deal_property_links_primary",
+            "deal_id",
+            unique=True,
+            postgresql_where=text("is_primary"),
+            sqlite_where=text("is_primary = 1"),
+        ),
+        Index("ix_deal_property_links_deal_position", "deal_id", "position"),
+        Index("ix_deal_property_links_property", "property_id", "deal_id"),
+    )
+
+
+class DealProfessionalWorkRow(Base):
+    """One bounded CRE instruction inside a Deal, independent of its outputs."""
+    __tablename__ = "deal_professional_work"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    assignment_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    subject_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    purpose: Mapped[str] = mapped_column(Text, nullable=False)
+    instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="scoped", server_default="scoped",
+    )
+    scope: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    exclusions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    expected_outputs: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    source_cutoff_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    due_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    owner_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1",
+    )
+    created_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False,
+    )
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_professional_work_deal_status", "deal_id", "status", "updated_at"),
+        Index("ix_professional_work_workspace_type", "workspace_id", "assignment_type"),
+        Index("ix_professional_work_owner_due", "owner_user_id", "due_at"),
+    )
+
+
+class DealProfessionalWorkRevisionRow(Base):
+    """An immutable scope revision for one professional instruction."""
+    __tablename__ = "deal_professional_work_revisions"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    professional_work_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_professional_work.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    change_summary: Mapped[str] = mapped_column(Text, nullable=False)
+    changed_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "professional_work_id", "version", name="uq_professional_work_revision",
+        ),
+        Index("ix_professional_work_revisions_work", "professional_work_id", "version"),
+    )
+
+
+class DealProfessionalWorkSubjectRow(Base):
+    """A relational Property, lease, or document subject of professional work."""
+    __tablename__ = "deal_professional_work_subjects"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    professional_work_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_professional_work.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    subject_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    property_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("properties.id", ondelete="RESTRICT"), nullable=True,
+    )
+    lease_record_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("lease_records.id", ondelete="RESTRICT"), nullable=True,
+    )
+    deal_document_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("deal_documents.id", ondelete="RESTRICT"), nullable=True,
+    )
+    role: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="primary", server_default="primary",
+    )
+    position: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    created_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "(CASE WHEN property_id IS NOT NULL THEN 1 ELSE 0 END + "
+            "CASE WHEN lease_record_id IS NOT NULL THEN 1 ELSE 0 END + "
+            "CASE WHEN deal_document_id IS NOT NULL THEN 1 ELSE 0 END) = 1",
+            name="ck_professional_work_subject_one_target",
+        ),
+        Index("ix_professional_work_subjects_work", "professional_work_id", "position"),
+        Index("ix_professional_work_subjects_property", "property_id", "professional_work_id"),
+    )
+
+
+class DealProfessionalWorkComponentRow(Base):
+    """A typed native component contributing to one professional assignment."""
+    __tablename__ = "deal_professional_work_components"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    professional_work_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_professional_work.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    component_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    tabular_review_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("deal_tabular_reviews.id", ondelete="CASCADE"), nullable=True,
+    )
+    analysis_run_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("deal_underwriting_runs.id", ondelete="CASCADE"), nullable=True,
+    )
+    diligence_issue_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("deal_diligence_issues.id", ondelete="CASCADE"), nullable=True,
+    )
+    deliverable_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("deal_production_deliverables.id", ondelete="CASCADE"), nullable=True,
+    )
+    role: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="primary", server_default="primary",
+    )
+    created_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "(CASE WHEN tabular_review_id IS NOT NULL THEN 1 ELSE 0 END + "
+            "CASE WHEN analysis_run_id IS NOT NULL THEN 1 ELSE 0 END + "
+            "CASE WHEN diligence_issue_id IS NOT NULL THEN 1 ELSE 0 END + "
+            "CASE WHEN deliverable_id IS NOT NULL THEN 1 ELSE 0 END) = 1",
+            name="ck_professional_work_component_one_target",
+        ),
+        Index("ix_professional_work_components_work", "professional_work_id", "component_type"),
+        Index("ix_professional_work_components_tabular", "tabular_review_id"),
+        Index("ix_professional_work_components_analysis", "analysis_run_id"),
+        Index("ix_professional_work_components_issue", "diligence_issue_id"),
+        Index("ix_professional_work_components_deliverable", "deliverable_id"),
     )
 
 
@@ -2407,6 +2682,72 @@ class FirmPolicyRuleRow(Base):
     __table_args__ = (
         UniqueConstraint("policy_version_id", "rule_code", name="uq_firm_policy_rule_code"),
         Index("ix_firm_policy_rules_version_position", "policy_version_id", "position"),
+    )
+
+
+class FirmStandardCandidateRow(Base):
+    """A reviewed proposal from firm experience; never an active Standard itself."""
+    __tablename__ = "firm_standard_candidates"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="SET NULL"), nullable=True,
+    )
+    source_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_object_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    rationale: Mapped[str] = mapped_column(Text, nullable=False)
+    proposed_scope: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    proposed_rule: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="proposed", server_default="proposed",
+    )
+    created_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False,
+    )
+    reviewed_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    promoted_policy_set_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("firm_policy_sets.id", ondelete="SET NULL"), nullable=True,
+    )
+    promoted_policy_version_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("firm_policy_versions.id", ondelete="SET NULL"), nullable=True,
+    )
+    promoted_policy_rule_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("firm_policy_rules.id", ondelete="SET NULL"), nullable=True,
+    )
+    promoted_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    promoted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_standard_candidates_workspace_status", "workspace_id", "status", "updated_at"),
+        Index("ix_standard_candidates_source", "source_type", "source_object_id"),
+        Index("ix_standard_candidates_deal", "deal_id", "created_at"),
     )
 
 

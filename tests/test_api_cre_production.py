@@ -134,6 +134,8 @@ async def test_professional_production_review_acceptance_and_metrics(test_client
     assert created.status_code == 201, created.text
     deliverable = created.json()
     deliverable_id = deliverable["deliverable_id"]
+    professional_work_id = deliverable["professional_work_id"]
+    assert professional_work_id
     assert deliverable["acceptance_requirements"] == [
         "source_integrity",
         "cre_structure",
@@ -157,6 +159,11 @@ async def test_professional_production_review_acceptance_and_metrics(test_client
     assert version["source_snapshot"]["document_count"] == 1
     assert version["source_snapshot"]["documents"][0]["content_hash"] == "a" * 64
     assert version["output_snapshot"]["artifact"]["artifact_id"] == artifact_id
+    work_in_review = await test_client.get(
+        f"/v1/deals/{deal_id}/professional-work/{professional_work_id}",
+        headers=headers,
+    )
+    assert work_in_review.json()["professional_work"]["status"] == "in_review"
 
     review = await test_client.post(
         f"/v1/deals/{deal_id}/production-deliverables/{deliverable_id}/versions/{version_id}/review-sessions",
@@ -297,6 +304,11 @@ async def test_professional_production_review_acceptance_and_metrics(test_client
     assert manifest["manifest_hash"]
     assert manifest["acceptance"]["institution_retains_final_authority"] is True
     assert len(manifest["professional_reviews"]) == 2
+    completed_work = await test_client.get(
+        f"/v1/deals/{deal_id}/professional-work/{professional_work_id}",
+        headers=headers,
+    )
+    assert completed_work.json()["professional_work"]["status"] == "completed"
 
     metrics = await test_client.get(
         f"/v1/deals/{deal_id}/production-deliverables/{deliverable_id}/versions/{version_id}/metrics",

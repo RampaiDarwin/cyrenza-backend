@@ -13,6 +13,15 @@ from cyrenza.cre.production import (
     complete_underwriting_professional_judgment,
     produce_underwriting_deliverable,
 )
+from cyrenza.cre.professional_work import (
+    attach_component,
+    create_professional_work,
+    transition_professional_work,
+)
+from cyrenza.cre.taxonomy import (
+    DEAL_ANALYSIS_ASSIGNMENT_TYPES,
+    DEAL_ANALYSIS_TITLES,
+)
 from cyrenza.cre.transaction_underwriting import (
     execute_transaction_underwriting,
     refresh_transaction_workbook_review,
@@ -23,6 +32,8 @@ from cyrenza.cre.underwriting import (
 )
 from cyrenza.models import (
     DealPolicyEvaluationRow,
+    DealProfessionalWorkComponentRow,
+    DealProfessionalWorkRow,
     DealRow,
     DealUnderwritingRunRow,
 )
@@ -32,6 +43,7 @@ from cyrenza.models import (
 class GovernedAnalysisResult:
     execution: Any
     policy_evaluations: list[DealPolicyEvaluationRow]
+    professional_work_id: str
 
 
 class AnalysisReviewError(ValueError):
@@ -50,9 +62,42 @@ async def run_governed_analysis(
     deal: DealRow,
     user_id: str,
     requested: dict[str, Any],
+    professional_work_id: str | None = None,
 ) -> GovernedAnalysisResult:
     """Run the Deal-specific engine and bind its output to policy/production."""
 
+    if professional_work_id:
+        work = await session.get(DealProfessionalWorkRow, professional_work_id)
+        if work is None or work.tenant_id != deal.tenant_id or work.deal_id != deal.id:
+            raise AnalysisReviewError("Professional work does not belong to the active Deal.")
+    else:
+        work = await create_professional_work(
+            session,
+            deal=deal,
+            user_id=user_id,
+            assignment_type=DEAL_ANALYSIS_ASSIGNMENT_TYPES[deal.deal_type],
+            subject_type="deal",
+            title=DEAL_ANALYSIS_TITLES[deal.deal_type],
+            purpose=(
+                f"Produce and professionally review the deterministic "
+                f"{DEAL_ANALYSIS_TITLES[deal.deal_type].lower()} for this Deal."
+            ),
+            expected_outputs=["analysis_results", "live_xlsx_model"],
+            owner_user_id=user_id,
+        )
+    if work.status in {"completed", "cancelled"}:
+        raise AnalysisReviewError(
+            "Completed or cancelled professional work cannot receive a new Analysis run.",
+        )
+    if work.status != "in_progress":
+        await transition_professional_work(
+            session,
+            work=work,
+            deal=deal,
+            user_id=user_id,
+            status="in_progress",
+            change_summary="Deterministic Analysis started",
+        )
     executor = (
         execute_acquisition_underwriting
         if deal.deal_type == "acquisition"
@@ -63,6 +108,14 @@ async def run_governed_analysis(
         deal=deal,
         user_id=user_id,
         requested=requested,
+    )
+    await attach_component(
+        session,
+        work=work,
+        component_type="analysis_run",
+        component_id=execution.run.id,
+        role="primary",
+        user_id=user_id,
     )
     policy_evaluations = await evaluate_active_policies(
         session,
@@ -77,11 +130,13 @@ async def run_governed_analysis(
         artifact=execution.artifact,
         user_id=user_id,
         policy_evaluations=policy_evaluations,
+        professional_work_id=work.id,
     )
     await session.commit()
     return GovernedAnalysisResult(
         execution=execution,
         policy_evaluations=policy_evaluations,
+        professional_work_id=work.id,
     )
 
 
@@ -137,6 +192,22 @@ async def review_governed_analysis(
         await refresh_underwriting_workbook_review(session, deal=deal, run=run)
     else:
         await refresh_transaction_workbook_review(session, deal=deal, run=run)
+    component = await session.scalar(select(
+        DealProfessionalWorkComponentRow,
+    ).where(
+        DealProfessionalWorkComponentRow.analysis_run_id == run.id,
+    ).limit(1))
+    if component is not None:
+        work = await session.get(DealProfessionalWorkRow, component.professional_work_id)
+        if work is not None and work.status not in {"completed", "cancelled"}:
+            await transition_professional_work(
+                session,
+                work=work,
+                deal=deal,
+                user_id=user_id,
+                status="completed" if review_status == "approved" else "in_progress",
+                change_summary=f"Analysis {review_status}",
+            )
     await session.commit()
     await session.refresh(run)
     return run

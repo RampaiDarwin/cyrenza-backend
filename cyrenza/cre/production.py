@@ -125,6 +125,7 @@ async def create_deliverable(
     source_cutoff_at: datetime | None,
     due_at: datetime | None,
     responsible_user_id: str | None,
+    professional_work_id: str | None = None,
 ) -> DealProductionDeliverableRow:
     requirements = acceptance_requirements or list(DEFAULT_ACCEPTANCE_REQUIREMENTS)
     unknown = set(requirements) - EVALUATION_TYPES
@@ -153,6 +154,21 @@ async def create_deliverable(
     )
     session.add(row)
     await session.flush()
+    if professional_work_id:
+        from cyrenza.cre.professional_work import attach_component
+        from cyrenza.models import DealProfessionalWorkRow
+
+        work = await session.get(DealProfessionalWorkRow, professional_work_id)
+        if work is None or work.tenant_id != deal.tenant_id or work.deal_id != deal.id:
+            raise ProductionNotFoundError("Professional work does not belong to this Deal")
+        await attach_component(
+            session,
+            work=work,
+            component_type="deliverable",
+            component_id=row.id,
+            role="output",
+            user_id=user_id,
+        )
     return row
 
 
@@ -224,6 +240,13 @@ async def create_deliverable_version(
     session.add(row)
     deliverable.status = "in_review"
     await session.flush()
+    await _sync_deliverable_professional_work(
+        session,
+        deliverable=deliverable,
+        user_id=user_id,
+        status="in_review",
+        change_summary=f"Deliverable version {next_version} produced for review",
+    )
     return row
 
 
@@ -646,6 +669,17 @@ async def accept_deliverable_version(
     version.status = decision
     deliverable.status = "accepted" if decision in {"accepted", "accepted_with_exceptions"} else "returned"
     await session.flush()
+    await _sync_deliverable_professional_work(
+        session,
+        deliverable=deliverable,
+        user_id=user_id,
+        status=(
+            "completed"
+            if decision in {"accepted", "accepted_with_exceptions"}
+            else "in_progress"
+        ),
+        change_summary=f"Deliverable {decision.replace('_', ' ')}",
+    )
     session.add(
         ProductionLearningEventRow(
             tenant_id=version.tenant_id,
@@ -668,6 +702,47 @@ async def accept_deliverable_version(
     )
     await session.flush()
     return AcceptanceResult(acceptance=acceptance, manifest=manifest)
+
+
+async def _sync_deliverable_professional_work(
+    session: AsyncSession,
+    *,
+    deliverable: DealProductionDeliverableRow,
+    user_id: str,
+    status: str,
+    change_summary: str,
+) -> None:
+    """Keep owning professional instructions aligned with deliverable state."""
+    from cyrenza.cre.professional_work import transition_professional_work
+    from cyrenza.models import (
+        DealProfessionalWorkComponentRow,
+        DealProfessionalWorkRow,
+        DealRow,
+    )
+
+    links = list((await session.scalars(select(
+        DealProfessionalWorkComponentRow,
+    ).where(
+        DealProfessionalWorkComponentRow.deliverable_id == deliverable.id,
+        DealProfessionalWorkComponentRow.role == "output",
+    ))).all())
+    if not links:
+        return
+    deal = await session.get(DealRow, deliverable.deal_id)
+    if deal is None:
+        return
+    for link in links:
+        work = await session.get(DealProfessionalWorkRow, link.professional_work_id)
+        if work is None or work.status in {"completed", "cancelled"}:
+            continue
+        await transition_professional_work(
+            session,
+            work=work,
+            deal=deal,
+            user_id=user_id,
+            status=status,
+            change_summary=change_summary,
+        )
 
 
 async def build_responsibility_manifest(
@@ -870,6 +945,7 @@ async def produce_underwriting_deliverable(
     artifact: ArtifactRow,
     user_id: str,
     policy_evaluations: list[Any],
+    professional_work_id: str | None = None,
 ) -> ProductionDeliverableVersionRow:
     """Bind a completed deterministic Analysis run to professional production."""
     if run.production_version_id:
@@ -902,6 +978,7 @@ async def produce_underwriting_deliverable(
         source_cutoff_at=run.completed_at,
         due_at=None,
         responsible_user_id=user_id,
+        professional_work_id=professional_work_id,
     )
     policy_ids = [row.policy_version_id for row in policy_evaluations]
     version = await create_deliverable_version(
@@ -1046,6 +1123,23 @@ async def produce_decision_deliverable(
         existing = await session.get(ProductionDeliverableVersionRow, package.production_version_id)
         if existing is not None:
             return existing
+    from cyrenza.cre.professional_work import create_professional_work
+
+    work = await create_professional_work(
+        session,
+        deal=deal,
+        user_id=user_id,
+        assignment_type="decision_materials",
+        subject_type="deal",
+        title=f"{package.decision_gate_type.replace('_', ' ').title()} decision materials",
+        purpose=(
+            f"Prepare the governed evidence and professional outputs required for the "
+            f"{package.decision_gate_type.replace('_', ' ')} Decision gate."
+        ),
+        expected_outputs=["decision_package", "decision_memo"],
+        source_cutoff_at=package.submitted_at,
+        owner_user_id=user_id,
+    )
     deliverable = await create_deliverable(
         session,
         deal=deal,
@@ -1073,6 +1167,7 @@ async def produce_decision_deliverable(
         source_cutoff_at=package.submitted_at,
         due_at=None,
         responsible_user_id=user_id,
+        professional_work_id=work.id,
     )
     version = await create_deliverable_version(
         session,

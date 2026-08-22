@@ -31,6 +31,7 @@ from cyrenza.routers import (
     cre_policy,
     cre_precedents,
     cre_production,
+    cre_professional_work,
     cre_property_performance,
     cre_tables,
     cre_tabular,
@@ -522,6 +523,7 @@ def create_app() -> FastAPI:
     app.include_router(cre_deals.router, prefix="/v1")
     app.include_router(cre_intake.router, prefix="/v1")
     app.include_router(cre_policy.router, prefix="/v1")
+    app.include_router(cre_professional_work.router, prefix="/v1")
     app.include_router(cre_precedents.router, prefix="/v1")
     app.include_router(cre_production.router, prefix="/v1")
     app.include_router(cre_property_performance.router, prefix="/v1")

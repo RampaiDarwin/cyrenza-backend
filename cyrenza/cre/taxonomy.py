@@ -68,6 +68,66 @@ DOCUMENT_KINDS = (
     "other",
 )
 
+DEAL_PROPERTY_ROLES = (
+    "primary",
+    "included_asset",
+    "collateral",
+    "related",
+)
+
+PROFESSIONAL_WORK_SUBJECT_TYPES = (
+    "deal",
+    "property",
+    "property_group",
+    "lease",
+    "document_set",
+)
+
+PROFESSIONAL_WORK_STATUSES = (
+    "scoped",
+    "in_progress",
+    "in_review",
+    "completed",
+    "cancelled",
+)
+
+# These are bounded CRE instructions, not workflow templates. The returned
+# surface lets the frontend open the native work environment without deriving
+# product logic from names.
+PROFESSIONAL_ASSIGNMENT_SURFACES = {
+    "deal_screening": "deliverable",
+    "rent_roll_review": "tabular",
+    "lease_review": "tabular",
+    "operating_statement_review": "tabular",
+    "reconciliation": "tabular",
+    "diligence_review": "diligence",
+    "acquisition_analysis": "analysis",
+    "refinance_analysis": "analysis",
+    "credit_analysis": "analysis",
+    "development_analysis": "analysis",
+    "lease_economics": "analysis",
+    "disposition_analysis": "analysis",
+    "workout_analysis": "analysis",
+    "asset_strategy_review": "analysis",
+    "lender_comparison": "tabular",
+    "bid_comparison": "tabular",
+    "draw_review": "tabular",
+    "structured_evidence_review": "tabular",
+    "decision_materials": "deliverable",
+    "other_cre_work": "deliverable",
+}
+
+DEAL_ANALYSIS_ASSIGNMENT_TYPES = {
+    "acquisition": "acquisition_analysis",
+    "refinance": "refinance_analysis",
+    "debt_placement": "credit_analysis",
+    "development": "development_analysis",
+    "lease_transaction": "lease_economics",
+    "disposition": "disposition_analysis",
+    "workout": "workout_analysis",
+    "asset_review": "asset_strategy_review",
+}
+
 DEAL_ANALYSIS_TITLES = {
     "acquisition": "Acquisition underwriting",
     "refinance": "Refinance analysis",
@@ -116,11 +176,16 @@ def assert_known_document_kind(document_kind: str) -> str:
 
 __all__ = [
     "ASSET_CLASSES",
+    "DEAL_PROPERTY_ROLES",
     "DEAL_ANALYSIS_TITLES",
+    "DEAL_ANALYSIS_ASSIGNMENT_TYPES",
     "DEAL_DECISION_LABELS",
     "DEAL_REQUIRED_EVIDENCE",
     "DEAL_TYPES",
     "DOCUMENT_KINDS",
+    "PROFESSIONAL_ASSIGNMENT_SURFACES",
+    "PROFESSIONAL_WORK_STATUSES",
+    "PROFESSIONAL_WORK_SUBJECT_TYPES",
     "assert_known_deal_type",
     "assert_known_document_kind",
 ]

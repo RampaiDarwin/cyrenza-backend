@@ -21,6 +21,12 @@ from cyrenza.cre.firm_policy import (
     request_policy_exception,
     validate_rule_definition,
 )
+from cyrenza.cre.standard_candidates import (
+    StandardCandidateConflictError,
+    create_standard_candidate,
+    decide_standard_candidate,
+    promote_standard_candidate,
+)
 from cyrenza.models import (
     DealDecisionPackageRow,
     DealPolicyEvaluationRow,
@@ -30,6 +36,7 @@ from cyrenza.models import (
     FirmPolicyRuleRow,
     FirmPolicySetRow,
     FirmPolicyVersionRow,
+    FirmStandardCandidateRow,
     ProductionDeliverableVersionRow,
     WorkspaceRow,
 )
@@ -98,6 +105,56 @@ class PolicyExceptionCreate(_StrictModel):
 class PolicyExceptionDecision(_StrictModel):
     decision: Literal["approved", "declined"]
     note: str = Field(..., min_length=3, max_length=10000)
+
+
+class StandardCandidateRuleInput(_StrictModel):
+    rule_code: str = Field(..., min_length=2, max_length=80, pattern="^[A-Za-z0-9_-]+$")
+    category: str = Field(..., min_length=2, max_length=64)
+    rule_type: Literal[
+        "required_evidence",
+        "threshold",
+        "required_scenario",
+        "prohibited_condition",
+        "escalation_trigger",
+        "required_approval",
+    ]
+    severity: Literal["information", "warning", "blocking"]
+    title: str = Field(..., min_length=3, max_length=255)
+    description: str = Field(..., min_length=3, max_length=10000)
+    definition: dict[str, Any]
+    failure_message: str = Field(..., min_length=3, max_length=4000)
+    exception_permitted: bool = False
+    required_approval_role: str | None = Field(None, max_length=80)
+    position: int = Field(0, ge=0, le=10000)
+
+    @model_validator(mode="after")
+    def valid_definition(self):
+        validate_rule_definition(self.rule_type, self.definition)
+        if self.exception_permitted and not self.required_approval_role:
+            raise ValueError("Exception-permitted rules require an approval role")
+        return self
+
+
+class StandardCandidateCreate(_StrictModel):
+    workspace_id: str = Field(..., min_length=1, max_length=36)
+    source_type: Literal[
+        "deal_precedent", "underwriting_precedent", "outcome", "production_learning",
+    ]
+    source_object_id: str = Field(..., min_length=1, max_length=64)
+    title: str = Field(..., min_length=3, max_length=255)
+    rationale: str = Field(..., min_length=10, max_length=10000)
+    proposed_scope: dict[str, Any] = Field(default_factory=dict)
+    proposed_rule: StandardCandidateRuleInput
+
+
+class StandardCandidateDecision(_StrictModel):
+    decision: Literal["approved", "rejected"]
+    note: str = Field(..., min_length=3, max_length=10000)
+
+
+class StandardCandidatePromotion(_StrictModel):
+    policy_set_id: str = Field(..., min_length=1, max_length=36)
+    change_summary: str = Field(..., min_length=10, max_length=4000)
 
 
 class PolicySetResponse(BaseModel):
@@ -176,6 +233,50 @@ class FirmStandardListResponse(BaseModel):
     limit: int
     has_more: bool
     standards: list[FirmStandardSummaryResponse]
+
+
+class StandardCandidateResponse(BaseModel):
+    candidate_id: str
+    workspace_id: str
+    deal_id: str | None
+    source_type: str
+    source_object_id: str
+    source_snapshot: dict[str, Any]
+    title: str
+    rationale: str
+    proposed_scope: dict[str, Any]
+    proposed_rule: dict[str, Any]
+    status: str
+    created_by_user_id: str
+    reviewed_by_user_id: str | None
+    review_note: str | None
+    reviewed_at: datetime | None
+    promoted_policy_set_id: str | None
+    promoted_policy_version_id: str | None
+    promoted_policy_rule_id: str | None
+    promoted_by_user_id: str | None
+    promoted_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class StandardCandidateEnvelope(BaseModel):
+    candidate: StandardCandidateResponse
+
+
+class StandardCandidateListResponse(BaseModel):
+    count: int
+    total: int
+    offset: int
+    limit: int
+    has_more: bool
+    candidates: list[StandardCandidateResponse]
+
+
+class StandardCandidatePromotionResponse(BaseModel):
+    candidate: StandardCandidateResponse
+    draft_version: PolicyVersionResponse
+    proposed_rule: PolicyRuleResponse
 
 
 class PolicyEvaluationResponse(BaseModel):
@@ -300,6 +401,172 @@ async def get_firm_standard(
     return {
         **_serialize_standard(version, policy_set, workspace, counts),
         "rules": [_serialize_rule(rule) for rule in rules],
+    }
+
+
+@router.post(
+    "/firm-intelligence/standard-candidates",
+    status_code=201,
+    response_model=StandardCandidateEnvelope,
+)
+async def propose_firm_standard_candidate(
+    body: StandardCandidateCreate = Body(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    await require_workspace_member(
+        body.workspace_id, auth, session, min_role="editor",
+    )
+    try:
+        row = await create_standard_candidate(
+            session,
+            tenant_id=auth.tenant_id,
+            workspace_id=body.workspace_id,
+            user_id=auth.user_id,
+            source_type=body.source_type,
+            source_object_id=body.source_object_id,
+            title=body.title,
+            rationale=body.rationale,
+            proposed_scope=body.proposed_scope,
+            proposed_rule=body.proposed_rule.model_dump(),
+        )
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    await session.commit()
+    return {"candidate": _serialize_candidate(row)}
+
+
+@router.get(
+    "/firm-intelligence/standard-candidates",
+    response_model=StandardCandidateListResponse,
+)
+async def list_firm_standard_candidates(
+    workspace_id: str | None = Query(None, max_length=36),
+    status: Literal[
+        "proposed", "approved", "rejected", "promoted", "withdrawn",
+    ] | None = Query(None),
+    source_type: Literal[
+        "deal_precedent", "underwriting_precedent", "outcome", "production_learning",
+    ] | None = Query(None),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    visible_ids = await _visible_workspace_ids(auth, session)
+    if workspace_id:
+        await require_workspace_member(workspace_id, auth, session)
+        visible_ids = [workspace_id]
+    if not visible_ids:
+        return {
+            "count": 0, "total": 0, "offset": offset, "limit": limit,
+            "has_more": False, "candidates": [],
+        }
+    query = select(FirmStandardCandidateRow).where(
+        FirmStandardCandidateRow.tenant_id == auth.tenant_id,
+        FirmStandardCandidateRow.workspace_id.in_(visible_ids),
+    )
+    if status:
+        query = query.where(FirmStandardCandidateRow.status == status)
+    if source_type:
+        query = query.where(FirmStandardCandidateRow.source_type == source_type)
+    total = int(await session.scalar(select(func.count()).select_from(
+        query.order_by(None).subquery(),
+    )) or 0)
+    rows = list((await session.scalars(
+        query.order_by(FirmStandardCandidateRow.updated_at.desc())
+        .offset(offset).limit(limit)
+    )).all())
+    return {
+        "count": len(rows),
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "has_more": offset + len(rows) < total,
+        "candidates": [_serialize_candidate(row) for row in rows],
+    }
+
+
+@router.get(
+    "/firm-intelligence/standard-candidates/{candidate_id}",
+    response_model=StandardCandidateEnvelope,
+)
+async def get_firm_standard_candidate(
+    candidate_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    row = await _load_candidate(candidate_id, auth, session)
+    await require_workspace_member(row.workspace_id, auth, session)
+    return {"candidate": _serialize_candidate(row)}
+
+
+@router.post(
+    "/firm-intelligence/standard-candidates/{candidate_id}/decision",
+    response_model=StandardCandidateEnvelope,
+)
+async def review_firm_standard_candidate(
+    candidate_id: str,
+    body: StandardCandidateDecision = Body(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    row = await _load_candidate(candidate_id, auth, session)
+    await require_workspace_member(row.workspace_id, auth, session, min_role="admin")
+    try:
+        await decide_standard_candidate(
+            session,
+            candidate=row,
+            user_id=auth.user_id,
+            decision=body.decision,
+            note=body.note,
+        )
+    except StandardCandidateConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    await session.commit()
+    await session.refresh(row)
+    return {"candidate": _serialize_candidate(row)}
+
+
+@router.post(
+    "/firm-intelligence/standard-candidates/{candidate_id}/promote",
+    response_model=StandardCandidatePromotionResponse,
+)
+async def promote_firm_standard_candidate(
+    candidate_id: str,
+    body: StandardCandidatePromotion = Body(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    row = await _load_candidate(candidate_id, auth, session)
+    await require_workspace_member(row.workspace_id, auth, session, min_role="admin")
+    policy_set = await session.get(FirmPolicySetRow, body.policy_set_id)
+    if (
+        policy_set is None
+        or policy_set.tenant_id != auth.tenant_id
+        or policy_set.workspace_id != row.workspace_id
+    ):
+        raise HTTPException(404, "Target Firm Standard not found")
+    try:
+        version, rule = await promote_standard_candidate(
+            session,
+            candidate=row,
+            policy_set=policy_set,
+            user_id=auth.user_id,
+            change_summary=body.change_summary,
+        )
+    except StandardCandidateConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    await session.commit()
+    await session.refresh(row)
+    await session.refresh(version)
+    await session.refresh(rule)
+    return {
+        "candidate": _serialize_candidate(row),
+        "draft_version": _serialize_version(version),
+        "proposed_rule": _serialize_rule(rule),
     }
 
 
@@ -674,6 +941,13 @@ async def _load_deal(deal_id, auth, session, *, min_role="viewer"):
     return row
 
 
+async def _load_candidate(candidate_id, auth, session):
+    row = await session.get(FirmStandardCandidateRow, candidate_id)
+    if row is None or row.tenant_id != auth.tenant_id:
+        raise HTTPException(404, "Firm Standard candidate not found")
+    return row
+
+
 async def _load_set(policy_set_id, workspace_id, auth, session):
     row = await session.get(FirmPolicySetRow, policy_set_id)
     if row is None or row.tenant_id != auth.tenant_id or row.workspace_id != workspace_id:
@@ -818,6 +1092,33 @@ def _serialize_version(row):
         "activated_by_user_id": row.activated_by_user_id,
         "activated_at": row.activated_at,
         "created_at": row.created_at,
+    }
+
+
+def _serialize_candidate(row):
+    return {
+        "candidate_id": row.id,
+        "workspace_id": row.workspace_id,
+        "deal_id": row.deal_id,
+        "source_type": row.source_type,
+        "source_object_id": row.source_object_id,
+        "source_snapshot": row.source_snapshot or {},
+        "title": row.title,
+        "rationale": row.rationale,
+        "proposed_scope": row.proposed_scope or {},
+        "proposed_rule": row.proposed_rule or {},
+        "status": row.status,
+        "created_by_user_id": row.created_by_user_id,
+        "reviewed_by_user_id": row.reviewed_by_user_id,
+        "review_note": row.review_note,
+        "reviewed_at": row.reviewed_at,
+        "promoted_policy_set_id": row.promoted_policy_set_id,
+        "promoted_policy_version_id": row.promoted_policy_version_id,
+        "promoted_policy_rule_id": row.promoted_policy_rule_id,
+        "promoted_by_user_id": row.promoted_by_user_id,
+        "promoted_at": row.promoted_at,
+        "created_at": row.created_at,
+        "updated_at": row.updated_at,
     }
 
 

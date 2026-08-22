@@ -23,6 +23,7 @@ from cyrenza.cre.underwriting_inputs import underwriting_input_schema
 from cyrenza.models import (
     ArtifactRow,
     DealPolicyEvaluationRow,
+    DealProfessionalWorkComponentRow,
     DealRow,
     DealUnderwritingRunRow,
     DealUnderwritingScenarioRow,
@@ -33,6 +34,8 @@ router = APIRouter(tags=["cre-underwriting"])
 
 class UnderwritingRunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    professional_work_id: str | None = Field(None, max_length=36)
 
     purchase_price: Decimal | None = Field(None, gt=0)
     cap_rate: Decimal | None = Field(None, gt=0, le=Decimal("0.25"))
@@ -215,6 +218,7 @@ class AnalysisInputSchemaResponse(BaseModel):
 class AnalysisRunResponse(BaseModel):
     run_id: str
     deal_id: str
+    professional_work_id: str | None = None
     status: str
     review_status: str
     review_note: str | None = None
@@ -313,11 +317,14 @@ async def create_underwriting_run(
 ) -> dict[str, Any]:
     deal = await _load_deal(deal_id, auth, session, min_role="editor")
     try:
+        requested = body.model_dump(exclude_none=True, exclude_unset=True)
+        professional_work_id = requested.pop("professional_work_id", None)
         governed = await run_governed_analysis(
             session,
             deal=deal,
             user_id=auth.user_id,
-            requested=body.model_dump(exclude_none=True, exclude_unset=True),
+            requested=requested,
+            professional_work_id=professional_work_id,
         )
     except UnderwritingReadinessError as exc:
         raise HTTPException(
@@ -331,7 +338,9 @@ async def create_underwriting_run(
     result = governed.execution
     policy_evaluations = governed.policy_evaluations
     return {
-        "run": _serialize_run(result.run),
+        "run": _serialize_run(
+            result.run, professional_work_id=governed.professional_work_id,
+        ),
         "scenarios": [_serialize_scenario(row) for row in result.scenarios],
         "artifact": _serialize_artifact(result.artifact),
         "policy_evaluations": [_serialize_policy_evaluation(row) for row in policy_evaluations],
@@ -366,7 +375,14 @@ async def list_underwriting_runs(
             )
         ).all()
     )
-    return {"count": len(rows), "runs": [_serialize_run(row) for row in rows]}
+    work_ids = await _professional_work_ids(session, [row.id for row in rows])
+    return {
+        "count": len(rows),
+        "runs": [
+            _serialize_run(row, professional_work_id=work_ids.get(row.id))
+            for row in rows
+        ],
+    }
 
 
 @router.get(
@@ -404,8 +420,9 @@ async def get_underwriting_run(
     )
     artifact = await session.get(ArtifactRow, run.model_artifact_id) if run.model_artifact_id else None
     policy_evaluations = await _policy_evaluations(session, run.id)
+    professional_work_id = await _professional_work_id(session, run.id)
     return {
-        "run": _serialize_run(run),
+        "run": _serialize_run(run, professional_work_id=professional_work_id),
         "scenarios": [_serialize_scenario(row) for row in scenarios],
         "artifact": _serialize_artifact(artifact) if artifact else None,
         "policy_evaluations": [_serialize_policy_evaluation(row) for row in policy_evaluations],
@@ -458,7 +475,12 @@ async def review_underwriting_run(
         ) from exc
     except AnalysisReviewError as exc:
         raise HTTPException(409, str(exc)) from exc
-    return {"run": _serialize_run(run)}
+    return {
+        "run": _serialize_run(
+            run,
+            professional_work_id=await _professional_work_id(session, run.id),
+        )
+    }
 
 
 async def _load_deal(deal_id, auth, session, *, min_role="viewer"):
@@ -469,10 +491,11 @@ async def _load_deal(deal_id, auth, session, *, min_role="viewer"):
     return deal
 
 
-def _serialize_run(row):
+def _serialize_run(row, *, professional_work_id=None):
     return {
         "run_id": row.id,
         "deal_id": row.deal_id,
+        "professional_work_id": professional_work_id,
         "status": row.status,
         "review_status": row.review_status,
         "review_note": row.review_note,
@@ -493,6 +516,28 @@ def _serialize_run(row):
         "started_at": row.started_at,
         "completed_at": row.completed_at,
         "created_at": row.created_at,
+    }
+
+
+async def _professional_work_id(session, run_id: str) -> str | None:
+    return await session.scalar(select(
+        DealProfessionalWorkComponentRow.professional_work_id,
+    ).where(
+        DealProfessionalWorkComponentRow.analysis_run_id == run_id,
+    ).limit(1))
+
+
+async def _professional_work_ids(session, run_ids: list[str]) -> dict[str, str]:
+    if not run_ids:
+        return {}
+    rows = list((await session.scalars(select(
+        DealProfessionalWorkComponentRow,
+    ).where(
+        DealProfessionalWorkComponentRow.analysis_run_id.in_(run_ids),
+    ))).all())
+    return {
+        str(row.analysis_run_id): str(row.professional_work_id)
+        for row in rows if row.analysis_run_id and row.professional_work_id
     }
 
 

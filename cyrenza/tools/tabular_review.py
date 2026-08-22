@@ -16,6 +16,11 @@ from cyrenza.cre.native_tables import (
     review_native_row,
     sync_native_document_review_status,
 )
+from cyrenza.cre.professional_work import (
+    attach_component,
+    create_professional_work,
+    transition_professional_work,
+)
 from cyrenza.cre.review_schemas import review_schema
 from cyrenza.cre.tables import (
     CreTableTargetNotFoundError,
@@ -277,6 +282,46 @@ class DealReviewTool(BaseTool):
             )
             ctx.db.add(created_review)
             await ctx.db.flush()
+            assignment_type = {
+                "lease": "lease_review",
+                "tenant": "lease_review",
+                "financial_line": "operating_statement_review",
+                "period": "operating_statement_review",
+                "lender": "lender_comparison",
+                "bid": "bid_comparison",
+                "draw": "draw_review",
+            }.get(row_type, "structured_evidence_review")
+            work = await create_professional_work(
+                ctx.db,
+                deal=deal,
+                user_id=ctx.user_id,
+                assignment_type=assignment_type,
+                subject_type="deal",
+                title=title,
+                purpose=str(
+                    args.get("purpose")
+                    or f"Review {title} against the governed Deal evidence."
+                ),
+                instructions=args.get("instructions"),
+                expected_outputs=["saved_tabular_review"],
+                owner_user_id=ctx.user_id,
+            )
+            await attach_component(
+                ctx.db,
+                work=work,
+                component_type="tabular_review",
+                component_id=created_review.id,
+                role="primary",
+                user_id=ctx.user_id,
+            )
+            await transition_professional_work(
+                ctx.db,
+                work=work,
+                deal=deal,
+                user_id=ctx.user_id,
+                status="in_progress",
+                change_summary="Tabular Review opened",
+            )
             record_activity(
                 ctx.db, created_review, activity_type="review_created",
                 actor_user_id=ctx.user_id, target_type="review",
@@ -287,6 +332,7 @@ class DealReviewTool(BaseTool):
             await ctx.db.commit()
             return ToolResult.success({
                 "deal_id": deal.id, "review_id": created_review.id,
+                "professional_work_id": work.id,
                 "title": created_review.title, "status": created_review.status,
             }, preview_text=f"Created Tabular Review: {created_review.title}")
 

@@ -16,6 +16,13 @@ from sqlalchemy.exc import IntegrityError
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import SSEResponse, require_workspace_member
+from cyrenza.cre.professional_work import (
+    ProfessionalWorkConflictError,
+    ProfessionalWorkNotFoundError,
+    attach_component,
+    create_professional_work,
+    transition_professional_work,
+)
 from cyrenza.cre.review_schemas import review_schema
 from cyrenza.cre.tabular import (
     TABULAR_RUN_TERMINAL,
@@ -36,6 +43,8 @@ from cyrenza.cre.tabular import (
 )
 from cyrenza.models import (
     DealDocumentRow,
+    DealProfessionalWorkComponentRow,
+    DealProfessionalWorkRow,
     DealRow,
     DealTabularActivityRow,
     DealTabularCellRevisionRow,
@@ -91,6 +100,7 @@ class TabularReviewCreate(_StrictModel):
     source_strategy: Literal["selected", "all_deal_documents", "row_grouped"] = "selected"
     template_id: str | None = Field(None, max_length=36)
     owner_user_id: str | None = Field(None, max_length=36)
+    professional_work_id: str | None = Field(None, max_length=36)
 
 
 class TabularReviewPatch(_StrictModel):
@@ -118,6 +128,7 @@ class TabularReviewSummary(_StrictModel):
     version: int
     template_id: str | None
     owner_user_id: str
+    professional_work_id: str | None = None
     row_count: int
     column_count: int
     completed_cell_count: int
@@ -560,6 +571,11 @@ async def _serialize_review(
             DealTabularCommentRow.status == "open",
         )
     )) or 0)
+    professional_work_id = await session.scalar(select(
+        DealProfessionalWorkComponentRow.professional_work_id,
+    ).where(
+        DealProfessionalWorkComponentRow.tabular_review_id == review.id,
+    ).limit(1))
     return {
         "id": review.id, "deal_id": review.deal_id,
         "workspace_id": review.workspace_id, "title": review.title,
@@ -570,6 +586,7 @@ async def _serialize_review(
         "status": review.status, "version": review.version,
         "template_id": review.template_id, "row_count": row_count,
         "owner_user_id": review.owner_user_id,
+        "professional_work_id": professional_work_id,
         "column_count": column_count, "completed_cell_count": completed,
         "attention_cell_count": attention, "open_comment_count": comments,
         "created_by_user_id": review.created_by_user_id,
@@ -677,6 +694,59 @@ async def create_tabular_review(
     )
     session.add(review)
     await session.flush()
+    work = None
+    if body.professional_work_id:
+        work = await session.get(DealProfessionalWorkRow, body.professional_work_id)
+        if work is None or work.tenant_id != auth.tenant_id or work.deal_id != deal.id:
+            raise HTTPException(404, "Professional work not found")
+    else:
+        assignment_type = {
+            "lease": "lease_review",
+            "tenant": "lease_review",
+            "financial_line": "operating_statement_review",
+            "period": "operating_statement_review",
+            "lender": "lender_comparison",
+            "bid": "bid_comparison",
+            "draw": "draw_review",
+        }.get(body.row_subject_type, "structured_evidence_review")
+        work = await create_professional_work(
+            session,
+            deal=deal,
+            user_id=auth.user_id,
+            assignment_type=assignment_type,
+            subject_type="deal",
+            title=body.title,
+            purpose=(
+                body.purpose
+                or (template.purpose if template else None)
+                or f"Review {body.title} against the governed Deal evidence."
+            ),
+            instructions=body.instructions or (template.instructions if template else None),
+            expected_outputs=["saved_tabular_review"],
+            owner_user_id=owner_user_id,
+        )
+    try:
+        await attach_component(
+            session,
+            work=work,
+            component_type="tabular_review",
+            component_id=review.id,
+            role="primary",
+            user_id=auth.user_id,
+        )
+    except ProfessionalWorkNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ProfessionalWorkConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if work.status == "scoped":
+        await transition_professional_work(
+            session,
+            work=work,
+            deal=deal,
+            user_id=auth.user_id,
+            status="in_progress",
+            change_summary="Tabular Review opened",
+        )
     if template:
         definitions = list(template.column_definitions or [])
         definition_keys = {str(item.get("key") or "") for item in definitions}

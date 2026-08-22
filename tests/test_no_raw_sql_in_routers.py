@@ -56,6 +56,7 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     "cre_deals.py": 0,
     "cre_policy.py": 0,
     "cre_precedents.py": 0,
+    "cre_professional_work.py": 0,
     "cre_production.py": 0,
     "cre_property_performance.py": 0,
     "cre_tabular.py": 0,

@@ -26,9 +26,15 @@ from cyrenza.cre.production import (
     start_review_session,
     transition_review_session,
 )
+from cyrenza.cre.professional_work import (
+    create_professional_work,
+    transition_professional_work,
+)
 from cyrenza.models import (
     ArtifactRow,
     DealProductionDeliverableRow,
+    DealProfessionalWorkComponentRow,
+    DealProfessionalWorkRow,
     DealRow,
     DeliverableAcceptanceRow,
     DeliverableEvaluationRow,
@@ -58,6 +64,7 @@ EvaluationType = Literal[
 
 
 class DeliverableCreate(_StrictModel):
+    professional_work_id: str | None = Field(None, max_length=36)
     deliverable_type: str = Field(..., min_length=2, max_length=64)
     title: str = Field(..., min_length=3, max_length=255)
     scope: dict[str, Any] = Field(default_factory=dict)
@@ -188,6 +195,7 @@ class ProductionCapabilities(BaseModel):
 class DeliverableResponse(BaseModel):
     deliverable_id: str
     deal_id: str
+    professional_work_id: str | None = None
     property_id: str | None
     deliverable_type: str
     title: str
@@ -414,17 +422,54 @@ async def create_production_deliverable(
     await require_workspace_member(deal.workspace_id, auth, session, min_role="editor")
     if body.responsible_user_id:
         await _require_workspace_user(body.responsible_user_id, deal.workspace_id, auth, session)
+    payload = body.model_dump()
+    professional_work_id = payload.pop("professional_work_id", None)
+    if professional_work_id:
+        work = await session.get(DealProfessionalWorkRow, professional_work_id)
+        if work is None or work.tenant_id != auth.tenant_id or work.deal_id != deal.id:
+            raise HTTPException(404, "Professional work not found")
+        if work.status in {"completed", "cancelled"}:
+            raise HTTPException(
+                409,
+                "Completed or cancelled professional work cannot receive a deliverable",
+            )
+    else:
+        work = await create_professional_work(
+            session,
+            deal=deal,
+            user_id=auth.user_id,
+            assignment_type="other_cre_work",
+            subject_type="deal",
+            title=body.title,
+            purpose=str(body.scope.get("purpose") or f"Produce and accept {body.title}."),
+            scope=body.scope,
+            exclusions=body.exclusions,
+            expected_outputs=[body.deliverable_type],
+            source_cutoff_at=body.source_cutoff_at,
+            due_at=body.due_at,
+            owner_user_id=body.responsible_user_id,
+        )
     try:
         row = await create_deliverable(
             session,
             deal=deal,
             user_id=auth.user_id,
-            **body.model_dump(),
+            professional_work_id=work.id,
+            **payload,
         )
+        if work.status == "scoped":
+            await transition_professional_work(
+                session,
+                work=work,
+                deal=deal,
+                user_id=auth.user_id,
+                status="in_progress",
+                change_summary="Professional deliverable opened",
+            )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     await session.commit()
-    return _serialize_deliverable(row)
+    return _serialize_deliverable(row, professional_work_id=work.id)
 
 
 @router.get(
@@ -448,7 +493,16 @@ async def list_production_deliverables(
     rows = list(
         (await session.scalars(query.order_by(DealProductionDeliverableRow.updated_at.desc()).limit(limit))).all()
     )
-    return {"count": len(rows), "deliverables": [_serialize_deliverable(r) for r in rows]}
+    work_ids = await _deliverable_work_ids(session, [row.id for row in rows])
+    return {
+        "count": len(rows),
+        "deliverables": [
+            _serialize_deliverable(
+                row, professional_work_id=work_ids.get(row.id),
+            )
+            for row in rows
+        ],
+    }
 
 
 @router.get(
@@ -463,7 +517,10 @@ async def get_production_deliverable(
 ):
     deal = await _load_deal(deal_id, auth, session)
     row = await _load_deliverable(deliverable_id, deal, auth, session)
-    return _serialize_deliverable(row)
+    work_ids = await _deliverable_work_ids(session, [row.id])
+    return _serialize_deliverable(
+        row, professional_work_id=work_ids.get(row.id),
+    )
 
 
 @router.post(
@@ -972,10 +1029,11 @@ def _capabilities(member, auth):
     }
 
 
-def _serialize_deliverable(row):
+def _serialize_deliverable(row, *, professional_work_id=None):
     return {
         "deliverable_id": row.id,
         "deal_id": row.deal_id,
+        "professional_work_id": professional_work_id,
         "property_id": row.property_id,
         "deliverable_type": row.deliverable_type,
         "title": row.title,
@@ -990,6 +1048,21 @@ def _serialize_deliverable(row):
         "created_by_user_id": row.created_by_user_id,
         "created_at": row.created_at,
         "updated_at": row.updated_at,
+    }
+
+
+async def _deliverable_work_ids(session, deliverable_ids: list[str]) -> dict[str, str]:
+    if not deliverable_ids:
+        return {}
+    rows = list((await session.scalars(select(
+        DealProfessionalWorkComponentRow,
+    ).where(
+        DealProfessionalWorkComponentRow.deliverable_id.in_(deliverable_ids),
+        DealProfessionalWorkComponentRow.role == "output",
+    ))).all())
+    return {
+        str(row.deliverable_id): str(row.professional_work_id)
+        for row in rows if row.deliverable_id and row.professional_work_id
     }
 
 

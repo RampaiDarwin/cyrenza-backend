@@ -15,9 +15,14 @@ from cyrenza.cre.production import (
     create_evaluation,
     create_finding,
 )
+from cyrenza.cre.professional_work import (
+    create_professional_work,
+    transition_professional_work,
+)
 from cyrenza.models import (
     ArtifactRow,
     DealProductionDeliverableRow,
+    DealProfessionalWorkRow,
     DealRow,
     DeliverableEvaluationRow,
     EvaluationFindingRow,
@@ -54,6 +59,7 @@ class ProfessionalProductionTool(BaseTool):
                     "enum": ["list", "get", "create", "produce"],
                 },
                 "deliverable_id": {"type": "string"},
+                "professional_work_id": {"type": "string"},
                 "deliverable_type": {"type": "string"},
                 "title": {"type": "string"},
                 "scope": {"type": "object"},
@@ -92,6 +98,32 @@ class ProfessionalProductionTool(BaseTool):
             })
         if action == "create":
             try:
+                work_id = str(args.get("professional_work_id") or "") or None
+                if work_id:
+                    work = await ctx.db.get(DealProfessionalWorkRow, work_id)
+                    if work is None or work.tenant_id != deal.tenant_id or work.deal_id != deal.id:
+                        return ToolResult.error(
+                            "Professional work not found in the active Deal.",
+                            code=ErrorCode.NOT_FOUND,
+                        )
+                else:
+                    title = str(args.get("title") or "")
+                    scope = dict(args.get("scope") or {})
+                    work = await create_professional_work(
+                        ctx.db,
+                        deal=deal,
+                        user_id=ctx.user_id,
+                        assignment_type="other_cre_work",
+                        subject_type="deal",
+                        title=title,
+                        purpose=str(scope.get("purpose") or f"Produce and accept {title}."),
+                        scope=scope,
+                        exclusions=list(args.get("exclusions") or []),
+                        expected_outputs=[str(args.get("deliverable_type") or "")],
+                        source_cutoff_at=_datetime(args.get("source_cutoff_at")),
+                        due_at=_datetime(args.get("due_at")),
+                        owner_user_id=args.get("responsible_user_id"),
+                    )
                 row = await create_deliverable(
                     ctx.db, deal=deal, user_id=ctx.user_id,
                     deliverable_type=str(args.get("deliverable_type") or ""),
@@ -103,9 +135,22 @@ class ProfessionalProductionTool(BaseTool):
                     source_cutoff_at=_datetime(args.get("source_cutoff_at")),
                     due_at=_datetime(args.get("due_at")),
                     responsible_user_id=args.get("responsible_user_id"),
+                    professional_work_id=work.id,
                 )
+                if work.status == "scoped":
+                    await transition_professional_work(
+                        ctx.db,
+                        work=work,
+                        deal=deal,
+                        user_id=ctx.user_id,
+                        status="in_progress",
+                        change_summary="Professional deliverable opened",
+                    )
                 await ctx.db.commit()
-                return ToolResult.success(_deliverable(row), preview_text=f"Production opened: {row.title}")
+                return ToolResult.success(
+                    {**_deliverable(row), "professional_work_id": work.id},
+                    preview_text=f"Production opened: {row.title}",
+                )
             except ValueError as exc:
                 await ctx.db.rollback()
                 return ToolResult.error(str(exc), code=ErrorCode.VALIDATION)

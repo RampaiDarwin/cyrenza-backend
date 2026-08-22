@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 
 from cyrenza.cre.deal_documents import link_vault_file_to_deal
+from cyrenza.cre.professional_work import link_property_to_deal
 from cyrenza.cre.taxonomy import (
     ASSET_CLASSES,
     DEAL_REQUIRED_EVIDENCE,
@@ -554,6 +555,15 @@ async def confirm_intake(
     )
     session.add(deal)
     await session.flush()
+    if property_row is not None:
+        await link_property_to_deal(
+            session,
+            deal=deal,
+            property_row=property_row,
+            user_id=user_id,
+            role="primary",
+            is_primary=True,
+        )
 
     source_folder = await _create_deal_folders(
         session,
