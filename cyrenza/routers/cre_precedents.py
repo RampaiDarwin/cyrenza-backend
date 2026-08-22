@@ -667,6 +667,30 @@ async def list_outcome_comparisons(
 
 
 @router.get(
+    "/firm-intelligence/outcome-comparisons/{record_id}",
+    response_model=OutcomeComparisonResponse,
+)
+async def get_outcome_comparison(
+    record_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    """Return one authoritative actual-versus-underwritten comparison."""
+    row = await session.get(FirmIntelligenceRecordRow, record_id)
+    if (
+        row is None
+        or row.tenant_id != auth.tenant_id
+        or row.record_type != "outcome"
+    ):
+        raise HTTPException(404, "Outcome comparison not found")
+    await require_workspace_member(
+        row.workspace_id, auth, session, min_role="viewer",
+    )
+    context = await _load_intelligence_context(session, [row])
+    return _serialize_outcome_comparison(row, context)
+
+
+@router.get(
     "/firm-intelligence/underwriting-precedents",
     response_model=UnderwritingPrecedentListResponse,
 )

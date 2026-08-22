@@ -288,3 +288,16 @@ async def test_firm_intelligence_is_cross_workspace_filterable_and_resolves_link
     assert comparison["actual_metrics"]["net_operating_income"] == 11_000_000
     assert comparison["variance_percentages"]["net_operating_income"] == 0.1
     assert comparison["references"]["deal"]["deal_id"] == deal.id
+
+    comparison_detail = await test_client.get(
+        f"/v1/firm-intelligence/outcome-comparisons/{outcome.id}",
+        headers=auth_headers(),
+    )
+    assert comparison_detail.status_code == 200, comparison_detail.text
+    assert comparison_detail.json() == comparison
+
+    non_outcome_detail = await test_client.get(
+        f"/v1/firm-intelligence/outcome-comparisons/{decision.id}",
+        headers=auth_headers(),
+    )
+    assert non_outcome_detail.status_code == 404

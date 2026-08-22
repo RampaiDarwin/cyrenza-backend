@@ -60,6 +60,10 @@ def test_primary_cre_product_endpoints_publish_explicit_response_contracts() -> 
             "/v1/firm-intelligence/outcome-comparisons",
             "get",
         ): "OutcomeComparisonListResponse",
+        (
+            "/v1/firm-intelligence/outcome-comparisons/{record_id}",
+            "get",
+        ): "OutcomeComparisonResponse",
     }
     for (path, method), model_name in expected_refs.items():
         if path == "/v1/workspaces":
