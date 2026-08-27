@@ -3,11 +3,16 @@
 This directory is the authoritative entry point for Cyrenza's product and
 technical architecture.
 
-Cyrenza is an enterprise commercial real estate work and execution platform
-powered by AI. It is not an AI platform with CRE labels. The product surface
-is Home, Deals, Vault, and Firm Intelligence. The backend may be sophisticated,
-but every production capability must directly support those surfaces, CRE
-execution, enterprise administration, or platform security.
+> **Company-category boundary:** Architecture documents define the product and
+> its implementation; they do not define the company or its public claims. The
+> company constitution and claim authority are
+> [`../strategy/cyrenza_company_decisions_2026-08-24.md`](../strategy/cyrenza_company_decisions_2026-08-24.md).
+
+Cyrenza's product is an enterprise commercial real estate production system
+powered in part by AI. It is not a generic AI platform with CRE labels. The
+product surface is Home, Deals, Vault, and Firm Intelligence. The backend may
+be sophisticated, but every production capability must directly support those
+surfaces, CRE execution, enterprise administration, or platform security.
 
 ## Authority
 
@@ -42,6 +47,12 @@ claimable merely because it appears in a roadmap or design document.
    and platform database privilege boundaries.
 8. [`phase_0_acceptance.md`](./phase_0_acceptance.md) records remaining Phase 0
    decisions and the gate into implementation.
+9. [`../product/cyrenza_platform_lifecycle.md`](../product/cyrenza_platform_lifecycle.md)
+   defines the firm, person, workspace, context, memory, and institutional
+   learning lifecycle.
+10. [`../audit/platform_depth_register_2026-08-27.md`](../audit/platform_depth_register_2026-08-27.md)
+    records which platform capabilities are code-tested, live-local,
+    environment-gated, or still empirical.
 
 The product-facing API boundary remains
 [`../api/four_section_contract.md`](../api/four_section_contract.md).

@@ -164,20 +164,20 @@ async def test_chat_completions_rejects_11th_concurrent_stream(monkeypatch) -> N
     class _Registry: ...
     app.state.agent_registry = _Registry()
 
-    client = TestClient(app)
     # MOCK ROT (fixed): omit agent_id. The workspace guard split — the
     # per-workspace agent allowlist (require_workspace_member no longer
     # covers it) now runs _resolve_agent_allowlist, which hits the DB
     # when agent_id is supplied. This test only exercises the 429
     # concurrent-stream branch (independent of agent_id), so we route
     # through autonomous selection and skip the allowlist DB read.
-    resp = client.post(
-        "/v1/chat/completions",
-        json={
-            "message": "hi", "workspace_id": "ws1",
-            "stream": True,
-        },
-    )
+    with TestClient(app) as client:
+        resp = client.post(
+            "/v1/chat/completions",
+            json={
+                "message": "hi", "workspace_id": "ws1",
+                "stream": True,
+            },
+        )
     assert resp.status_code == 429, resp.text
     detail = resp.json().get("detail", "")
     assert "Concurrent stream limit" in detail

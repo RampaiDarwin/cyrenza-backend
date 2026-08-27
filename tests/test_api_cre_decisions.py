@@ -442,6 +442,30 @@ async def test_ic_package_approvals_and_conditional_final_decision(
     )
     assert detail.status_code == 200
     assert detail.json()["decision"]["decision_id"] == decision["decision_id"]
+    precedent_list = await test_client.get(
+        "/v1/firm-intelligence/precedent",
+        headers=auth_headers(),
+        params={
+            "workspace_id": "test-ws-001",
+            "deal_type": "acquisition",
+            "decision": "conditional",
+        },
+    )
+    assert precedent_list.status_code == 200, precedent_list.text
+    assert precedent_list.json()["total"] == 1
+    assert precedent_list.json()["precedents"][0]["precedent_id"] == decision[
+        "decision_id"
+    ]
+    precedent_detail = await test_client.get(
+        f"/v1/firm-intelligence/precedent/{decision['decision_id']}",
+        headers=auth_headers(),
+    )
+    assert precedent_detail.status_code == 200, precedent_detail.text
+    assert precedent_detail.json()["authority"]["decision_package_id"] == package_id
+    assert precedent_detail.json()["approved_analysis"]["analysis_run_id"] == run_id
+    assert precedent_detail.json()["provenance"]["investment_decision_id"] == decision[
+        "decision_id"
+    ]
     activity = await test_client.get(
         f"/v1/deals/{deal_id}/decision-packages/{package_id}/activity",
         headers=auth_headers(),

@@ -21,7 +21,7 @@ from cyrenza.tools.firm_intelligence import FirmIntelligenceTool
 
 
 @pytest.mark.asyncio
-async def test_assistant_applies_policy_and_governs_exception(
+async def test_assistant_applies_policy_but_cannot_decide_exception(
     db_session, mock_redis,
 ) -> None:
     tenant_id = "assistant-policy-tenant"
@@ -175,11 +175,13 @@ async def test_assistant_applies_policy_and_governs_exception(
         "exception_decision": "approved",
         "note": "Approved only for the documented all-equity close.",
     }, ctx)
-    assert decided.is_error is False, decided.error_message
-    assert decided.data["evaluation"]["status"] == "passed"
+    assert decided.is_error is True
+    assert decided.error_code == "permission_denied"
+    assert exception["status"] == "pending"
 
 
 def test_assistant_policy_contract_cannot_author_or_activate_policy() -> None:
     actions = FirmIntelligenceTool().parameters["properties"]["action"]["enum"]
     assert "create_policy_set" not in actions
     assert "activate_policy_version" not in actions
+    assert "decide_policy_exception" not in actions

@@ -85,7 +85,7 @@ async def test_property_and_deal_workspace_lifecycle(test_client) -> None:
 
     deal = await _create_deal(test_client, property_row["property_id"])
     assert deal["deal_code"] == "CAPE-HX-2026"
-    assert deal["stage"] == "intake"
+    assert deal["stage"] == "screening"
     assert deal["currency"] == "ZAR"
 
     detail = await test_client.get(
@@ -100,6 +100,8 @@ async def test_property_and_deal_workspace_lifecycle(test_client) -> None:
     assert summary["table_review"]["rent_roll"] == {
         "total": 0,
         "reviewed": 0,
+        "human_reviewed": 0,
+        "system_validated": 0,
         "pending": 0,
         "rejected": 0,
     }
@@ -158,6 +160,421 @@ async def test_deal_openapi_uses_named_response_contracts(test_client) -> None:
 
     assert detail_schema["$ref"].endswith("/DealDetailResponse")
     assert list_schema["$ref"].endswith("/DealListResponse")
+
+
+@pytest.mark.asyncio
+async def test_deal_contract_and_non_property_subject_creation(test_client) -> None:
+    contract = await test_client.get(
+        "/v1/deals/contract",
+        params={"workspace_id": "test-ws-001"},
+        headers=auth_headers(),
+    )
+    assert contract.status_code == 200, contract.text
+    assert contract.json()["initial_stage_by_deal_type"] == {
+        "acquisition": "screening",
+        "refinance": "identified",
+        "debt_placement": "mandate",
+        "development": "opportunity",
+        "lease_transaction": "requirement",
+        "disposition": "hold_sell",
+        "workout": "watchlist",
+        "asset_review": "opened",
+    }
+
+    created = await test_client.post(
+        "/v1/deals",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "name": "Midtown Tenant Requirement",
+            "deal_type": "lease_transaction",
+            "subject_label": "Midtown office requirement",
+        },
+    )
+    assert created.status_code == 201, created.text
+    deal = created.json()["deal"]
+    assert deal["property_id"] is None
+    assert deal["subject_label"] == "Midtown office requirement"
+    assert deal["stage"] == "requirement"
+    assert deal["currency"] == "XXX"
+    assert deal["assigned_user_id"] == "test-user-123"
+
+    established_economics = await test_client.patch(
+        f"/v1/deals/{deal['deal_id']}",
+        headers=auth_headers(),
+        json={
+            "currency": "usd",
+            "headline_amount_type": "annual_base_rent",
+            "headline_amount": "720000",
+        },
+    )
+    assert established_economics.status_code == 200, established_economics.text
+    established_deal = established_economics.json()["deal"]
+    assert established_deal["currency"] == "USD"
+    assert established_deal["headline_amount_type"] == "annual_base_rent"
+    assert Decimal(established_deal["headline_amount"]) == Decimal("720000")
+
+    untyped_amount = await test_client.post(
+        "/v1/deals",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "name": "Untyped Asset Review",
+            "deal_type": "asset_review",
+            "subject_label": "Existing portfolio review",
+            "currency": "USD",
+            "headline_amount": "1000000",
+        },
+    )
+    assert untyped_amount.status_code == 422
+
+    lease_amount = await test_client.post(
+        "/v1/deals",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "name": "Midtown Lease Economics",
+            "deal_type": "lease_transaction",
+            "subject_label": "Midtown office requirement",
+            "currency": "USD",
+            "headline_amount_type": "occupancy_cost",
+            "headline_amount": "950000",
+        },
+    )
+    assert lease_amount.status_code == 201, lease_amount.text
+    lease_deal = lease_amount.json()["deal"]
+    assert lease_deal["headline_amount_type"] == "occupancy_cost"
+    assert Decimal(lease_deal["headline_amount"]) == Decimal("950000")
+    assert lease_deal["target_price"] is None
+
+    invalid_legacy_patch = await test_client.patch(
+        f"/v1/deals/{lease_deal['deal_id']}",
+        headers=auth_headers(),
+        json={"target_price": "1000000"},
+    )
+    assert invalid_legacy_patch.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_deal_record_lifecycle_preserves_commercial_state_and_activity(
+    test_client,
+) -> None:
+    property_row = await _create_property(test_client)
+    deal = await _create_deal(test_client, property_row["property_id"])
+    deal_id = deal["deal_id"]
+
+    completed = await test_client.patch(
+        f"/v1/deals/{deal_id}",
+        headers=auth_headers(),
+        json={"stage": "closed"},
+    )
+    assert completed.status_code == 200, completed.text
+    assert completed.json()["deal"]["stage"] == "closed"
+    assert completed.json()["deal"]["status"] == "completed"
+
+    archived = await test_client.patch(
+        f"/v1/deals/{deal_id}",
+        headers=auth_headers(),
+        json={"status": "archived"},
+    )
+    assert archived.status_code == 200, archived.text
+    assert archived.json()["deal"]["status"] == "archived"
+    assert "_cyrenza_lifecycle" not in archived.json()["deal"]["metadata"]
+
+    restored = await test_client.patch(
+        f"/v1/deals/{deal_id}",
+        headers=auth_headers(),
+        json={"status": "active"},
+    )
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["deal"]["status"] == "completed"
+
+    reopened = await test_client.patch(
+        f"/v1/deals/{deal_id}",
+        headers=auth_headers(),
+        json={"stage": "underwriting"},
+    )
+    assert reopened.status_code == 200, reopened.text
+    assert reopened.json()["deal"]["status"] == "active"
+
+    held = await test_client.patch(
+        f"/v1/deals/{deal_id}",
+        headers=auth_headers(),
+        json={"status": "on_hold"},
+    )
+    assert held.status_code == 200, held.text
+    await test_client.patch(
+        f"/v1/deals/{deal_id}",
+        headers=auth_headers(),
+        json={"status": "archived"},
+    )
+    restored_hold = await test_client.patch(
+        f"/v1/deals/{deal_id}",
+        headers=auth_headers(),
+        json={"status": "active"},
+    )
+    assert restored_hold.status_code == 200, restored_hold.text
+    assert restored_hold.json()["deal"]["status"] == "on_hold"
+
+    activity = await test_client.get(
+        f"/v1/deals/{deal_id}/activity",
+        headers=auth_headers(),
+    )
+    assert activity.status_code == 200, activity.text
+    event_types = {event["event_type"] for event in activity.json()["events"]}
+    assert {
+        "deal_created",
+        "deal_stage_changed",
+        "deal_archived",
+        "deal_restored",
+        "deal_status_changed",
+    } <= event_types
+
+
+@pytest.mark.asyncio
+async def test_deal_commercial_context_can_mature_after_creation(test_client) -> None:
+    created = await test_client.post(
+        "/v1/deals",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "name": "Northbank Debt Placement",
+            "deal_type": "debt_placement",
+            "subject_label": "Northbank financing requirement",
+        },
+    )
+    assert created.status_code == 201, created.text
+    deal_id = created.json()["deal"]["deal_id"]
+
+    origin = await test_client.put(
+        f"/v1/deals/{deal_id}/origin",
+        headers=auth_headers(),
+        json={
+            "channel": "borrower_relationship",
+            "relationship": "Northbank Holdings",
+            "reference": "2026 refinancing instruction",
+        },
+    )
+    assert origin.status_code == 200, origin.text
+    assert origin.json()["commercial_context"]["origin"]["channel"] == "borrower_relationship"
+
+    participant = await test_client.post(
+        f"/v1/deals/{deal_id}/participants",
+        headers=auth_headers(),
+        json={"role": "borrower", "name": "Northbank Holdings"},
+    )
+    assert participant.status_code == 201, participant.text
+    participant_row = participant.json()["commercial_context"]["participants"][0]
+
+    updated_participant = await test_client.patch(
+        f"/v1/deals/{deal_id}/participants/{participant_row['participant_id']}",
+        headers=auth_headers(),
+        json={"role": "sponsor", "name": "Northbank Capital"},
+    )
+    assert updated_participant.status_code == 200, updated_participant.text
+    assert updated_participant.json()["commercial_context"]["participants"][0]["name"] == "Northbank Capital"
+
+    deadline = await test_client.post(
+        f"/v1/deals/{deal_id}/critical-dates",
+        headers=auth_headers(),
+        json={
+            "date_type": "target_close",
+            "date": "2026-11-30",
+            "label": "Target funding",
+        },
+    )
+    assert deadline.status_code == 201, deadline.text
+    deadline_row = deadline.json()["commercial_context"]["critical_dates"][0]
+
+    revised_deadline = await test_client.patch(
+        f"/v1/deals/{deal_id}/critical-dates/{deadline_row['critical_date_id']}",
+        headers=auth_headers(),
+        json={"date": "2026-12-15", "label": "Revised funding"},
+    )
+    assert revised_deadline.status_code == 200, revised_deadline.text
+    assert revised_deadline.json()["commercial_context"]["critical_dates"][0]["date"] == "2026-12-15"
+
+    removed_participant = await test_client.delete(
+        f"/v1/deals/{deal_id}/participants/{participant_row['participant_id']}",
+        headers=auth_headers(),
+    )
+    assert removed_participant.status_code == 204
+    removed_deadline = await test_client.delete(
+        f"/v1/deals/{deal_id}/critical-dates/{deadline_row['critical_date_id']}",
+        headers=auth_headers(),
+    )
+    assert removed_deadline.status_code == 204
+    removed_origin = await test_client.delete(
+        f"/v1/deals/{deal_id}/origin",
+        headers=auth_headers(),
+    )
+    assert removed_origin.status_code == 204
+
+    context = await test_client.get(
+        f"/v1/deals/{deal_id}/commercial-context",
+        headers=auth_headers(),
+    )
+    assert context.status_code == 200, context.text
+    assert context.json()["commercial_context"]["origin"] is None
+    assert context.json()["commercial_context"]["participants"] == []
+    assert context.json()["commercial_context"]["critical_dates"] == []
+
+
+@pytest.mark.asyncio
+async def test_only_archived_empty_deals_can_be_permanently_deleted(test_client) -> None:
+    empty = await test_client.post(
+        "/v1/deals",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "name": "Mistaken Duplicate",
+            "deal_type": "asset_review",
+            "subject_label": "Duplicate record",
+        },
+    )
+    assert empty.status_code == 201, empty.text
+    empty_id = empty.json()["deal"]["deal_id"]
+    not_archived = await test_client.delete(
+        f"/v1/deals/{empty_id}", headers=auth_headers(),
+    )
+    assert not_archived.status_code == 409
+    await test_client.patch(
+        f"/v1/deals/{empty_id}",
+        headers=auth_headers(),
+        json={"status": "archived"},
+    )
+    deleted = await test_client.delete(
+        f"/v1/deals/{empty_id}", headers=auth_headers(),
+    )
+    assert deleted.status_code == 204, deleted.text
+    missing = await test_client.get(
+        f"/v1/deals/{empty_id}", headers=auth_headers(),
+    )
+    assert missing.status_code == 404
+
+    governed = await test_client.post(
+        "/v1/deals",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "name": "Governed Deal",
+            "deal_type": "acquisition",
+            "subject_label": "Governed subject",
+            "professional_work": {
+                "assignment_type": "deal_screening",
+                "title": "Initial screening",
+                "purpose": "Determine whether the opportunity should advance",
+            },
+        },
+    )
+    assert governed.status_code == 201, governed.text
+    governed_id = governed.json()["deal"]["deal_id"]
+    await test_client.patch(
+        f"/v1/deals/{governed_id}",
+        headers=auth_headers(),
+        json={"status": "archived"},
+    )
+    retained = await test_client.delete(
+        f"/v1/deals/{governed_id}", headers=auth_headers(),
+    )
+    assert retained.status_code == 409, retained.text
+    assert retained.json()["detail"]["blocking_records"] == {"professional_work": 1}
+
+
+@pytest.mark.asyncio
+async def test_deal_commercial_context_room_and_activity_are_composed_server_side(
+    test_client,
+) -> None:
+    created = await test_client.post(
+        "/v1/deals",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "name": "Northbank Logistics Acquisition",
+            "deal_type": "acquisition",
+            "subject_label": "Northbank Logistics Centre",
+            "currency": "USD",
+            "origin": {
+                "channel": "broker_email",
+                "relationship": "JLL industrial team",
+                "reference": "Northbank launch email",
+            },
+            "participants": [
+                {"role": "broker", "name": "JLL"},
+                {"role": "seller", "name": "Northbank Holdings"},
+            ],
+            "critical_dates": [{
+                "date_type": "bid_deadline",
+                "date": "2026-09-05",
+                "label": "First-round bid",
+            }],
+        },
+    )
+    assert created.status_code == 201, created.text
+    deal_id = created.json()["deal"]["deal_id"]
+
+    context = await test_client.get(
+        f"/v1/deals/{deal_id}/commercial-context", headers=auth_headers(),
+    )
+    assert context.status_code == 200, context.text
+    commercial_context = context.json()["commercial_context"]
+    assert {
+        key: commercial_context["origin"][key]
+        for key in ("channel", "relationship", "reference")
+    } == {
+            "channel": "broker_email",
+            "relationship": "JLL industrial team",
+            "reference": "Northbank launch email",
+        }
+    assert [
+        {"role": row["role"], "name": row["name"]}
+        for row in commercial_context["participants"]
+    ] == [
+        {"role": "broker", "name": "JLL"},
+        {"role": "seller", "name": "Northbank Holdings"},
+    ]
+    assert [{
+        "date_type": row["date_type"],
+        "date": row["date"],
+        "label": row["label"],
+    } for row in commercial_context["critical_dates"]] == [{
+            "date_type": "bid_deadline",
+            "date": "2026-09-05",
+            "label": "First-round bid",
+        }]
+    assert commercial_context["attention"] == []
+
+    filtered = await test_client.get(
+        "/v1/deals",
+        headers=auth_headers(),
+        params={
+            "workspace_id": "test-ws-001",
+            "origin_channel": "broker_email",
+            "counterparty": "Northbank",
+            "critical_date_type": "bid_deadline",
+        },
+    )
+    assert filtered.status_code == 200, filtered.text
+    assert [row["deal_id"] for row in filtered.json()["deals"]] == [deal_id]
+    assert filtered.json()["deals"][0]["critical_date"] == "2026-09-05"
+
+    room = await test_client.get(
+        f"/v1/deals/{deal_id}/deal-room", headers=auth_headers(),
+    )
+    assert room.status_code == 200, room.text
+    assert room.json()["evidence"] == []
+    assert room.json()["provenance"] == {
+        "canonical_source": "vault",
+        "deal_id": deal_id,
+        "evidence_contract": "deal_room_v1",
+    }
+
+    activity = await test_client.get(
+        f"/v1/deals/{deal_id}/activity", headers=auth_headers(),
+    )
+    assert activity.status_code == 200, activity.text
+    assert activity.json()["events"][0]["event_type"] == "deal_created"
+    assert activity.json()["events"][0]["object_type"] == "deal"
 
 
 @pytest.mark.asyncio

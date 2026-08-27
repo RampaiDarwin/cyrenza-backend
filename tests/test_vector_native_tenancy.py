@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -102,6 +102,20 @@ def test_collection_creation_enables_native_multi_tenancy() -> None:
         assert config.enabled is True
         assert config.autoTenantCreation is False
         assert config.autoTenantActivation is False
+
+
+@pytest.mark.asyncio
+async def test_process_vector_store_is_closed_and_released(monkeypatch) -> None:
+    import cyrenza.rag.vector_store as vector_store_module
+
+    store = MagicMock()
+    store.close = AsyncMock()
+    monkeypatch.setattr(vector_store_module, "_store", store)
+
+    await vector_store_module.close_vector_store()
+
+    store.close.assert_awaited_once()
+    assert vector_store_module._store is None
 
 
 @pytest.mark.asyncio

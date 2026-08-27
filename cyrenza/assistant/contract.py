@@ -24,7 +24,8 @@ class CapabilityFamily(StrEnum):
     DOCUMENT_INTELLIGENCE = "document_intelligence"
     INVESTMENT_ANALYSIS = "investment_analysis"
     DEBT_AND_CAPITAL = "debt_and_capital"
-    DECISION_EXECUTION = "decision_execution"
+    PROFESSIONAL_PRODUCTION = "professional_production"
+    DECISION_GOVERNANCE = "decision_governance"
     ASSET_OPERATIONS = "asset_operations"
     TRANSACTION_LIFECYCLE = "transaction_lifecycle"
     INSTITUTIONAL_INTELLIGENCE = "institutional_intelligence"
@@ -52,7 +53,8 @@ SKILL_CAPABILITY_MAP: dict[str, CapabilityFamily] = {
     "cre-deal-intake-lifecycle": CapabilityFamily.TRANSACTION_LIFECYCLE,
     "cre-evidence-review": CapabilityFamily.DOCUMENT_INTELLIGENCE,
     "cre-analysis-capital": CapabilityFamily.INVESTMENT_ANALYSIS,
-    "cre-decision-production": CapabilityFamily.DECISION_EXECUTION,
+    "cre-professional-production": CapabilityFamily.PROFESSIONAL_PRODUCTION,
+    "cre-decision-governance": CapabilityFamily.DECISION_GOVERNANCE,
     "cre-property-surveillance": CapabilityFamily.ASSET_OPERATIONS,
     "cre-firm-intelligence": CapabilityFamily.INSTITUTIONAL_INTELLIGENCE,
     "cre-market-valuation": CapabilityFamily.DEBT_AND_CAPITAL,
@@ -153,9 +155,11 @@ JURISDICTION:
 - Use the Deal's explicit jurisdiction and the applicable versioned
   jurisdiction pack. Do not mix South African, United States or other legal,
   tax, lending, measurement and leasing conventions casually.
-- South Africa is the first jurisdiction to be deeply validated. Where the
-  active pack is incomplete, identify the exact gap and require appropriate
-  professional review rather than importing a foreign convention by default.
+- Cyrenza, Inc. is not geographically limited. Jurisdictional capability is
+  promoted pack by pack on evidence and evaluation; no country is the implicit
+  default. Where the active pack is incomplete, identify the exact gap and
+  require appropriate professional review rather than importing another
+  jurisdiction's convention.
 
 EXECUTION:
 - Select internal CRE capabilities without exposing skill identities or asking

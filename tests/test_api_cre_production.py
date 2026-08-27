@@ -95,15 +95,14 @@ async def test_professional_production_review_acceptance_and_metrics(test_client
     deal_id, artifact_id = await _seed_deal_evidence_and_output(test_client)
     headers = auth_headers()
 
-    for party, role, cost in [
-        ("cyrenza", "CRE Analyst", "1000.00"),
-        ("customer", "Acquisitions Director", "1800.00"),
+    for role, cost in [
+        ("Acquisitions Analyst", "1000.00"),
+        ("Acquisitions Director", "1800.00"),
     ]:
         response = await test_client.post(
             "/v1/workspaces/test-ws-001/production-cost-rates",
             headers=headers,
             json={
-                "reviewer_party": party,
                 "role_name": role,
                 "hourly_cost": cost,
                 "currency": "ZAR",
@@ -118,6 +117,8 @@ async def test_professional_production_review_acceptance_and_metrics(test_client
         json={
             "deliverable_type": "acquisition_underwriting",
             "title": "Atlantic Quarter Acquisition Underwriting",
+            "evidence_class": "pilot_evidence",
+            "evaluation_mode": "live",
             "scope": {
                 "work": ["lease review", "NOI reconstruction", "underwriting"],
                 "currency": "ZAR",
@@ -136,6 +137,8 @@ async def test_professional_production_review_acceptance_and_metrics(test_client
     deliverable_id = deliverable["deliverable_id"]
     professional_work_id = deliverable["professional_work_id"]
     assert professional_work_id
+    assert deliverable["evidence_class"] == "pilot_evidence"
+    assert deliverable["evaluation_mode"] == "live"
     assert deliverable["acceptance_requirements"] == [
         "source_integrity",
         "cre_structure",
@@ -150,12 +153,14 @@ async def test_professional_production_review_acceptance_and_metrics(test_client
             "artifact_id": artifact_id,
             "output_context": {"underwriting_run_id": "run-atlantic-quarter"},
             "production_metadata": {"engine": "acquisition-v1"},
+            "manual_production_intervention_count": 0,
         },
     )
     assert produced.status_code == 201, produced.text
     version = produced.json()
     version_id = version["deliverable_version_id"]
     assert version["version"] == 1
+    assert version["manual_production_intervention_count"] == 0
     assert version["source_snapshot"]["document_count"] == 1
     assert version["source_snapshot"]["documents"][0]["content_hash"] == "a" * 64
     assert version["output_snapshot"]["artifact"]["artifact_id"] == artifact_id
@@ -165,12 +170,22 @@ async def test_professional_production_review_acceptance_and_metrics(test_client
     )
     assert work_in_review.json()["professional_work"]["status"] == "in_review"
 
+    legacy_internal_review = await test_client.post(
+        f"/v1/deals/{deal_id}/production-deliverables/{deliverable_id}/versions/{version_id}/review-sessions",
+        headers=headers,
+        json={
+            "reviewer_party": "cyrenza",
+            "reviewer_role": "Internal CRE Expert",
+            "review_layer": "specialist",
+        },
+    )
+    assert legacy_internal_review.status_code == 422, legacy_internal_review.text
+
     review = await test_client.post(
         f"/v1/deals/{deal_id}/production-deliverables/{deliverable_id}/versions/{version_id}/review-sessions",
         headers=headers,
         json={
-            "reviewer_role": "CRE Analyst",
-            "reviewer_party": "cyrenza",
+            "reviewer_role": "Acquisitions Analyst",
             "review_layer": "analyst",
         },
     )
@@ -190,7 +205,7 @@ async def test_professional_production_review_acceptance_and_metrics(test_client
             "affected_object_id": "anchor-lease",
             "source_links": {"vault_file_ids": ["file-production-rent-roll"]},
             "economic_impact": {"currency": "ZAR", "downside_value": 41_200_000},
-            "detected_by": "cyrenza_reviewer",
+            "detected_by": "cyrenza_check",
             "root_cause": "amendment_supersession_failure",
             "preventability": "Require a complete controlling-provision chain.",
         },
@@ -274,7 +289,6 @@ async def test_professional_production_review_acceptance_and_metrics(test_client
         headers=headers,
         json={
             "reviewer_role": "Acquisitions Director",
-            "reviewer_party": "customer",
             "review_layer": "customer_acceptance",
         },
     )
@@ -310,6 +324,55 @@ async def test_professional_production_review_acceptance_and_metrics(test_client
     )
     assert completed_work.json()["professional_work"]["status"] == "completed"
 
+    delegation = await test_client.post(
+        f"/v1/deals/{deal_id}/production-deliverables/{deliverable_id}/versions/"
+        f"{version_id}/delegation-signal",
+        headers=headers,
+        json={
+            "signal": "repeat_scope",
+            "note": "The design partner authorized the same scope for the next Deal.",
+        },
+    )
+    assert delegation.status_code == 201, delegation.text
+    assert delegation.json()["signal"] == "repeat_scope"
+
+    controlled = await test_client.post(
+        f"/v1/deals/{deal_id}/production-deliverables",
+        headers=headers,
+        json={
+            "deliverable_type": "acquisition_underwriting",
+            "title": "Controlled Fixture Underwriting",
+            "scope": {"purpose": "Regression fixture only"},
+            "exclusions": [],
+            "responsibility_boundary": {
+                "institution": "retain investment authority",
+            },
+        },
+    )
+    assert controlled.status_code == 201, controlled.text
+    assert controlled.json()["evidence_class"] == "controlled_proof"
+
+    readiness = await test_client.get(
+        "/v1/workspaces/test-ws-001/production-readiness"
+        "?deal_type=acquisition&deliverable_type=acquisition_underwriting",
+        headers=headers,
+    )
+    assert readiness.status_code == 200, readiness.text
+    proof = readiness.json()
+    assert proof["status"] == "insufficient_sample"
+    assert proof["sample"]["accepted_deliverables"] == 1
+    assert proof["sample"]["all_deliverables"] == 2
+    assert proof["sample"]["empirical_deliverables"] == 1
+    assert proof["sample"]["evidence_class_counts"] == {
+        "controlled_proof": 1,
+        "pilot_evidence": 1,
+    }
+    assert proof["rates"]["first_pass_customer_acceptance_rate"] == 1.0
+    assert proof["rates"]["zero_rework_acceptance_rate"] == 0.0
+    assert proof["rates"]["zero_intervention_completion_rate"] == 1.0
+    assert proof["delegation"]["signals"] == {"repeat_scope": 1}
+    assert proof["gates"]["accepted_sample"] is False
+
     metrics = await test_client.get(
         f"/v1/deals/{deal_id}/production-deliverables/{deliverable_id}/versions/{version_id}/metrics",
         headers=headers,
@@ -317,10 +380,8 @@ async def test_professional_production_review_acceptance_and_metrics(test_client
     assert metrics.status_code == 200, metrics.text
     assert metrics.json()["finding_counts"]["t3"] == 1
     assert metrics.json()["t3_t4_escape_count"] == 0
-    assert {item["party"] for item in metrics.json()["costs"]} == {
-        "cyrenza",
-        "customer",
-    }
+    assert {item["currency"] for item in metrics.json()["costs"]} == {"ZAR"}
+    assert "internal_review_minutes" not in metrics.json()
 
     detail = await test_client.get(
         f"/v1/deals/{deal_id}/production-deliverables/{deliverable_id}/versions/{version_id}",

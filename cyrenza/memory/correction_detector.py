@@ -54,7 +54,7 @@ class CorrectionDetection:
     is_correction: bool
     wrong_statement: str = ""        # what the agent said (if parseable)
     correct_fact: str = ""           # the user's correction
-    scope: str = "workspace"         # conversation | workspace | tenant
+    scope: str = "conversation"      # automatic corrections never outlive the conversation
     confidence: float = 0.0          # 0..1
 
     def summarised(self) -> str:
@@ -109,13 +109,11 @@ _SYSTEM = (
     "If so, extract:\n"
     "  * wrong_statement: what the agent said that's wrong.\n"
     "  * correct_fact: the correct information as the user stated it.\n"
-    "  * scope: 'conversation' (only this conversation), 'workspace' "
-    "(this firm's practice), or 'tenant' (firm-wide).\n"
     "  * confidence: 0..1 based on how explicit the correction is.\n\n"
     "Return ONLY a fenced JSON object:\n"
     "```json\n"
     '{"is_correction": true, "wrong_statement": "...", '
-    '"correct_fact": "...", "scope": "workspace", "confidence": 0.9}\n'
+    '"correct_fact": "...", "confidence": 0.9}\n'
     "```\n"
     "If the user is NOT correcting the agent, return:\n"
     "```json\n"
@@ -162,9 +160,6 @@ def _parse_classifier_output(raw: str) -> CorrectionDetection:
         return CorrectionDetection(is_correction=False)
     if not bool(data.get("is_correction")):
         return CorrectionDetection(is_correction=False)
-    scope = str(data.get("scope") or "workspace").strip().lower()
-    if scope not in ("conversation", "workspace", "tenant"):
-        scope = "workspace"
     try:
         confidence = float(data.get("confidence") or 0.0)
     except (TypeError, ValueError):
@@ -173,6 +168,6 @@ def _parse_classifier_output(raw: str) -> CorrectionDetection:
         is_correction=True,
         wrong_statement=str(data.get("wrong_statement") or "").strip()[:500],
         correct_fact=str(data.get("correct_fact") or "").strip()[:1000],
-        scope=scope,
+        scope="conversation",
         confidence=min(1.0, max(0.0, confidence)),
     )

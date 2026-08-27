@@ -81,7 +81,7 @@ async def start_connected_intake_import(
         raise ValueError("Connected source not found")
 
     existing_file_count = int((intake.document_summary or {}).get("file_count") or 0)
-    intake.source_type = "mixed" if existing_file_count else "connected_source"
+    intake.evidence_mode = "mixed" if existing_file_count else "connected"
     intake.status = "processing"
     await append_intake_event(
         session,
@@ -133,7 +133,7 @@ async def recover_interrupted_connected_intakes(
         select(DealIntakeRow)
         .where(
             DealIntakeRow.status == "processing",
-            DealIntakeRow.source_type.in_({"connected_source", "mixed"}),
+            DealIntakeRow.evidence_mode.in_({"connected", "mixed"}),
             DealIntakeRow.updated_at < stale_before,
         )
         .order_by(DealIntakeRow.updated_at)
@@ -244,6 +244,7 @@ async def run_connected_intake_import(
                 db=session,
                 redis=get_redis(),
                 encryption_key=get_settings().connector_encryption_key,
+                connector_id=config.id,
             )
             result = await connector.sync(
                 ctx,

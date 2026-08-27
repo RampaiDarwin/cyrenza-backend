@@ -14,6 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from dotenv import dotenv_values
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -28,6 +29,13 @@ from cyrenza.security.database_roles import (
 _IDENTIFIER = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 _PASSWORD_ENV = {
     role: f"{role.upper()}_PASSWORD" for role in LOGIN_ROLES
+}
+_DATABASE_URL_ENV = {
+    "cyrenza_migration": "MIGRATION_DATABASE_URL",
+    "cyrenza_runtime": "DATABASE_URL",
+    "cyrenza_identity": "IDENTITY_DATABASE_URL",
+    "cyrenza_worker": "WORKER_DATABASE_URL",
+    "cyrenza_platform": "PLATFORM_DATABASE_URL",
 }
 
 
@@ -46,18 +54,41 @@ def _arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def _role_passwords_from_environment() -> dict[str, str]:
+    """Resolve role secrets from overrides or the canonical database URLs."""
+    repository_values = dotenv_values(Path(__file__).resolve().parents[2] / ".env")
+
+    def _value(name: str) -> str:
+        return os.environ.get(name) or str(repository_values.get(name) or "")
+
+    passwords: dict[str, str] = {}
+    for role, variable in _PASSWORD_ENV.items():
+        password = _value(variable)
+        if not password:
+            role_url = _value(_DATABASE_URL_ENV[role])
+            if role_url:
+                parsed = make_url(role_url)
+                if parsed.username != role:
+                    raise SystemExit(
+                        f"{_DATABASE_URL_ENV[role]} must use the {role} role"
+                    )
+                password = parsed.password or ""
+        if len(password) < 16:
+            raise SystemExit(
+                f"{variable} or {_DATABASE_URL_ENV[role]} must provide a "
+                "password containing at least 16 characters"
+            )
+        passwords[role] = password
+    return passwords
+
+
 async def _run(admin_url: str, database: str) -> None:
     if not admin_url or "postgresql" not in admin_url:
         raise SystemExit("CYRENZA_DATABASE_ADMIN_URL must be a PostgreSQL URL")
     if not _IDENTIFIER.fullmatch(database):
         raise SystemExit("--database must be a safe lowercase PostgreSQL identifier")
 
-    passwords = {}
-    for role, variable in _PASSWORD_ENV.items():
-        password = os.environ.get(variable, "")
-        if len(password) < 16:
-            raise SystemExit(f"{variable} must contain at least 16 characters")
-        passwords[role] = password
+    passwords = _role_passwords_from_environment()
 
     admin_engine = create_async_engine(admin_url, isolation_level="AUTOCOMMIT")
     try:

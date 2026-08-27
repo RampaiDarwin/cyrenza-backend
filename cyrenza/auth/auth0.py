@@ -286,6 +286,24 @@ async def resolve_auth0_identity(
     if is_platform_workforce(tenant) != expected_workforce:
         raise HTTPException(403, "Auth0 Organization identity boundary mismatch")
 
+    # A Cyrenza identity belongs to exactly one firm. Auth0 can represent one
+    # subject in several Organizations, so the application must enforce the
+    # stricter Cyrenza account boundary before tenant-scoped RLS is bound.
+    existing_identity = (await session.execute(
+        select(UserRow).where(
+            UserRow.external_id == claims.subject,
+            UserRow.identity_provider == "auth0",
+        )
+    )).scalar_one_or_none()
+    if existing_identity is not None and existing_identity.tenant_id != tenant.id:
+        raise HTTPException(409, "This Cyrenza account already belongs to another firm")
+    if claims.email and claims.email_verified:
+        existing_email = (await session.execute(
+            select(UserRow).where(func.lower(UserRow.email) == claims.email)
+        )).scalar_one_or_none()
+        if existing_email is not None and existing_email.tenant_id != tenant.id:
+            raise HTTPException(409, "This Cyrenza account already belongs to another firm")
+
     # The Organization lookup is deliberately unscoped so it can establish
     # the tenant boundary. Bind that boundary to this already-open identity
     # transaction before reading RLS-protected users or invitations.
@@ -307,6 +325,7 @@ async def resolve_auth0_identity(
         )
     )).scalar_one_or_none()
     events: list[str] = []
+    accepted_invitation = None
 
     if user is None:
         if not claims.email or not claims.email_verified:
@@ -361,6 +380,7 @@ async def resolve_auth0_identity(
 
         invitation.status = "accepted"
         invitation.accepted_at = now
+        accepted_invitation = invitation
         events.append("identity.provisioned")
 
         await session.flush()
@@ -368,33 +388,58 @@ async def resolve_auth0_identity(
     if user.status != "active":
         raise HTTPException(403, "Cyrenza identity is inactive")
 
-    workspace_ids = (await session.execute(
-        select(WorkspaceRow.id).where(
-            WorkspaceRow.tenant_id == tenant.id,
-            WorkspaceRow.is_active.is_(True),
-            WorkspaceRow.is_personal.is_(False),
-        )
-    )).scalars().all()
-    existing_workspace_ids = set((await session.execute(
-        select(WorkspaceMemberRow.workspace_id).where(
-            WorkspaceMemberRow.tenant_id == tenant.id,
-            WorkspaceMemberRow.user_id == user.id,
-            WorkspaceMemberRow.workspace_id.in_(workspace_ids),
-        )
-    )).scalars().all()) if workspace_ids else set()
-    workspace_role = (
-        "admin" if user.role in ("owner", "admin") else "editor"
+    from cyrenza.workspaces.lifecycle import (
+        apply_invitation_workspace_assignments,
+        ensure_personal_workspace,
     )
-    for workspace_id in workspace_ids:
-        if workspace_id not in existing_workspace_ids:
-            session.add(WorkspaceMemberRow(
-                tenant_id=tenant.id,
-                workspace_id=workspace_id,
-                user_id=user.id,
-                role=workspace_role,
-            ))
-    if workspace_ids and existing_workspace_ids != set(workspace_ids):
-        events.append("identity.workspace_membership_provisioned")
+
+    _personal_workspace, personal_workspace_created = await ensure_personal_workspace(
+        session,
+        user=user,
+    )
+    if personal_workspace_created:
+        events.append("identity.personal_workspace_provisioned")
+
+    if accepted_invitation is not None:
+        applied_workspaces, skipped_workspaces = (
+            await apply_invitation_workspace_assignments(
+                session,
+                invitation=accepted_invitation,
+                user=user,
+            )
+        )
+        if applied_workspaces:
+            events.append("identity.shared_workspace_membership_provisioned")
+        if skipped_workspaces:
+            events.append("identity.shared_workspace_assignment_unavailable")
+
+    # The first firm owner is deliberately attached to the system-managed firm
+    # workspace created during firm provisioning. Regular users receive no
+    # shared access until a workspace administrator grants it explicitly.
+    if user.role == "owner":
+        firm_workspaces = (await session.execute(
+            select(WorkspaceRow).where(
+                WorkspaceRow.tenant_id == tenant.id,
+                WorkspaceRow.is_active.is_(True),
+                WorkspaceRow.is_personal.is_(False),
+            )
+        )).scalars().all()
+        for workspace in firm_workspaces:
+            existing_membership = (await session.execute(
+                select(WorkspaceMemberRow.id).where(
+                    WorkspaceMemberRow.tenant_id == tenant.id,
+                    WorkspaceMemberRow.workspace_id == workspace.id,
+                    WorkspaceMemberRow.user_id == user.id,
+                )
+            )).scalar_one_or_none()
+            if existing_membership is None:
+                session.add(WorkspaceMemberRow(
+                    tenant_id=tenant.id,
+                    workspace_id=workspace.id,
+                    user_id=user.id,
+                    role="owner",
+                ))
+                events.append("identity.shared_workspace_membership_provisioned")
 
     updated_profile = _profile_updates(user.profile or {}, claims)
     if updated_profile != (user.profile or {}):

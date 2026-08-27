@@ -38,7 +38,9 @@ if str(ROOT) not in sys.path:
 
 DEV_EMAIL = "dev@cyrenza.com"
 DEV_WORKSPACE_ID = "dev-workspace"
-SEED_AGENT = "cre-investment-memo"
+# Persist only Cyrenza's public Assistant identity. Capability packs are an
+# internal runtime concern and must not leak into seeded customer history.
+SEED_AGENT = "cyrenza"
 LONG_THREAD_MESSAGES = 220
 
 # Deterministic, varied CRE deal-desk turns. Cycled with an index so the

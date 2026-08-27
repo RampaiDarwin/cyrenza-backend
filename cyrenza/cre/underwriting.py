@@ -26,6 +26,7 @@ from cyrenza.cre.financial_engine import (
     size_loan,
     value_from_cap,
 )
+from cyrenza.cre.review_validation import inadmissible_row_clause
 from cyrenza.models import (
     ArtifactProvenanceRow,
     ArtifactRow,
@@ -308,7 +309,7 @@ async def _readiness(session, deal, documents, requested):
                 model.tenant_id == deal.tenant_id,
                 model.deal_id == deal.id,
                 model.deal_document_id.in_(document_ids),
-                model.review_status.notin_({"approved", "corrected"}),
+                inadmissible_row_clause(model),
             )
         ) or 0)
         checks.append(_check(
@@ -321,7 +322,7 @@ async def _readiness(session, deal, documents, requested):
             f"{name}_review",
             review_pending == 0,
             True,
-            f"{review_pending} {name.replace('_', ' ')} row(s) remain unreviewed.",
+            f"{review_pending} {name.replace('_', ' ')} row(s) require professional review.",
         ))
     if not documents["leases"]:
         warnings.append("No extracted lease abstracts are included in this run snapshot.")

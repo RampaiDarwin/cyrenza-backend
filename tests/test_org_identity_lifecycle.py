@@ -132,7 +132,7 @@ async def test_owner_can_transfer_firm_ownership_to_active_member(db_session):
     await db_session.commit()
 
     result = await org.transfer_ownership(
-        _Request({"target_user_id": successor.id}),  # type: ignore[arg-type]
+        org.FirmOwnershipTransferRequest(target_user_id=successor.id),
         AuthContext(
             user_id=owner.id,
             tenant_id=tenant.id,

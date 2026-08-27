@@ -1,13 +1,15 @@
-"""Artifact endpoints — download, preview, delete, versions."""
+"""Artifact endpoints — working material, download, preview and versions."""
 
+import io
 from datetime import UTC, datetime
 from typing import Any, Literal
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from starlette.datastructures import Headers, UploadFile
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
@@ -114,6 +116,7 @@ class ConversationArtifactResponse(BaseModel):
     size_bytes: int
     download_url: str | None = None
     preview_url: str | None = None
+    material_state: str | None = None
     created_at: datetime
 
 
@@ -141,6 +144,31 @@ class WorkspaceArtifactListResponse(BaseModel):
     offset: int
 
 
+class ArtifactSaveToVaultRequest(BaseModel):
+    folder_id: str | None = Field(None, max_length=36)
+
+
+class ArtifactSaveToVaultResponse(BaseModel):
+    artifact_id: str
+    vault_file_id: str
+    indexing_status: str
+    already_saved: bool
+
+
+class ArtifactContinueAsWorkRequest(BaseModel):
+    deal_id: str = Field(..., min_length=1, max_length=36)
+    instruction: str = Field(..., min_length=3, max_length=12000)
+
+
+class ArtifactContinueAsWorkResponse(BaseModel):
+    artifact_id: str
+    deal_id: str
+    professional_work_id: str
+    deliverable_id: str
+    deliverable_version_id: str
+    already_promoted: bool
+
+
 def _content_disposition(disposition: str, filename: str) -> str:
     """Build a header-safe ``Content-Disposition`` value.
 
@@ -152,15 +180,13 @@ def _content_disposition(disposition: str, filename: str) -> str:
     the raw title cannot be latin-1 encoded into the header.
     """
     ascii_name = filename.encode("ascii", "ignore").decode("ascii").strip() or "artifact"
-    return (
-        f"{disposition}; filename=\"{ascii_name}\"; "
-        f"filename*=UTF-8''{quote(filename)}"
-    )
+    return f"{disposition}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename)}"
 
 
 # ---------------------------------------------------------------------------
 # Workspace membership helper for artifact-id endpoints
 # ---------------------------------------------------------------------------
+
 
 async def _artifact_workspace_id(session, artifact) -> str | None:
     """Return the direct workspace scope or derive it from the conversation.
@@ -171,14 +197,41 @@ async def _artifact_workspace_id(session, artifact) -> str | None:
     if artifact.workspace_id:
         return artifact.workspace_id
     from cyrenza.models import ConversationRow
+
     if not artifact.conversation_id:
         return None
     conv = await session.get(ConversationRow, artifact.conversation_id)
     return conv.workspace_id if conv else None
 
 
+async def _artifact_for_mutation(artifact_id: str, auth: AuthContext, session):
+    from cyrenza.models import ArtifactRow
+
+    artifact = await session.get(ArtifactRow, artifact_id)
+    if (
+        artifact is None
+        or artifact.tenant_id != auth.tenant_id
+        or artifact.deleted_at is not None
+        or not artifact.is_latest
+    ):
+        raise HTTPException(404, "Artifact not found")
+    workspace_id = await _artifact_workspace_id(session, artifact)
+    if not workspace_id:
+        raise HTTPException(409, "Artifact is not attached to a workspace")
+    return artifact, workspace_id
+
+
+def _require_conversation_working_material(artifact) -> None:
+    if (artifact.metadata_ or {}).get("material_state") != ("conversation_working_material"):
+        raise HTTPException(
+            409,
+            "Only conversation working material can use this action",
+        )
+
+
 @router.get(
-    "/artifacts/{artifact_id}", response_model=ArtifactMetadataResponse,
+    "/artifacts/{artifact_id}",
+    response_model=ArtifactMetadataResponse,
 )
 async def get_artifact_metadata(
     artifact_id: str,
@@ -224,6 +277,285 @@ async def get_artifact_metadata(
         "review_status": artifact.review_status,
         "reviewed_at": artifact.reviewed_at,
         "review_issues": artifact.review_issues or [],
+    }
+
+
+@router.post(
+    "/artifacts/{artifact_id}/save-to-vault",
+    response_model=ArtifactSaveToVaultResponse,
+)
+async def save_artifact_to_vault(
+    artifact_id: str,
+    body: ArtifactSaveToVaultRequest = Body(
+        default_factory=lambda: ArtifactSaveToVaultRequest(folder_id=None),
+    ),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Deliberately retain conversation working material in the firm's Vault.
+
+    This does not create a Deal, start Professional Work, or treat the produced
+    document as authoritative Deal evidence. It creates an ordinary Vault file
+    and lets the normal security, ingestion, OCR and indexing pipeline run.
+    """
+    from cyrenza.models import PendingIngestionRow, VaultFileRow
+    from cyrenza.observability.task_manager import spawn
+    from cyrenza.routers.vault import check_storage_quota
+    from cyrenza.security.audit import log_security_event
+    from cyrenza.vault.ingestion_task import ingest_vault_file
+    from cyrenza.vault.safename import sanitize_filename
+    from cyrenza.vault.storage import read_file_bytes, store_file
+
+    artifact, workspace_id = await _artifact_for_mutation(artifact_id, auth, session)
+    await require_workspace_member(
+        workspace_id,
+        auth,
+        session,
+        min_role="editor",
+    )
+    _require_conversation_working_material(artifact)
+    metadata = dict(artifact.metadata_ or {})
+    existing_file_id = str(metadata.get("vault_file_id") or "")
+    if existing_file_id:
+        existing = await session.get(VaultFileRow, existing_file_id)
+        if (
+            existing is not None
+            and existing.tenant_id == auth.tenant_id
+            and existing.workspace_id == workspace_id
+            and existing.deleted_at is None
+            and existing.is_latest
+        ):
+            return {
+                "artifact_id": artifact.id,
+                "vault_file_id": existing.id,
+                "indexing_status": existing.indexing_status,
+                "already_saved": True,
+            }
+
+    await check_storage_quota(auth.tenant_id, session)
+    content = await read_file_bytes(artifact.storage_path)
+    filename = sanitize_filename(f"{artifact.title}.{artifact.format}")
+    upload = UploadFile(
+        file=io.BytesIO(content),
+        filename=filename,
+        headers=Headers(
+            {
+                "content-type": _MIME_TYPES.get(
+                    artifact.format,
+                    "application/octet-stream",
+                )
+            }
+        ),
+    )
+    try:
+        stored = await store_file(
+            upload,
+            tenant_id=auth.tenant_id,
+            workspace_id=workspace_id,
+            user_id=auth.user_id,
+            folder_id=body.folder_id,
+            db=session,
+        )
+    finally:
+        await upload.close()
+
+    vault_file = await session.get(VaultFileRow, stored.file_id)
+    if vault_file is None:
+        raise HTTPException(500, "Vault file was not created")
+    vault_file.metadata_ = {
+        **dict(vault_file.metadata_ or {}),
+        "origin": "conversation_working_material",
+        "originating_artifact_id": artifact.id,
+        "originating_conversation_id": artifact.conversation_id,
+    }
+    artifact.metadata_ = {
+        **metadata,
+        "vault_file_id": vault_file.id,
+        "saved_to_vault_at": datetime.now(UTC).isoformat(),
+        "saved_to_vault_by_user_id": auth.user_id,
+    }
+    pending = PendingIngestionRow(
+        file_id=vault_file.id,
+        tenant_id=auth.tenant_id,
+        workspace_id=workspace_id,
+        storage_path=vault_file.storage_path,
+        filename=vault_file.filename,
+        document_type=vault_file.document_type,
+        status="pending",
+    )
+    session.add(pending)
+    await log_security_event(
+        "file.saved_from_working_material",
+        auth.tenant_id,
+        auth.user_id,
+        resource_type="vault_file",
+        resource_id=vault_file.id,
+        details={"artifact_id": artifact.id, "filename": vault_file.filename},
+        db=session,
+    )
+    await session.commit()
+    spawn("vault_ingest_file", ingest_vault_file(pending_id=pending.id))
+    return {
+        "artifact_id": artifact.id,
+        "vault_file_id": vault_file.id,
+        "indexing_status": vault_file.indexing_status,
+        "already_saved": False,
+    }
+
+
+@router.post(
+    "/artifacts/{artifact_id}/continue-as-professional-work",
+    response_model=ArtifactContinueAsWorkResponse,
+)
+async def continue_artifact_as_professional_work(
+    artifact_id: str,
+    body: ArtifactContinueAsWorkRequest,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Promote working material into explicit, governed Deal work.
+
+    The user selects the Deal and supplies the next instruction. The artifact
+    then becomes the first version of a Deal deliverable inside bounded
+    Professional Work. Nothing is promoted implicitly by the model.
+    """
+    from cyrenza.cre.production import create_deliverable, create_deliverable_version
+    from cyrenza.cre.professional_work import (
+        create_professional_work,
+        transition_professional_work,
+    )
+    from cyrenza.models import (
+        DealProductionDeliverableRow,
+        DealProfessionalWorkRow,
+        DealRow,
+        ProductionDeliverableVersionRow,
+    )
+
+    artifact, workspace_id = await _artifact_for_mutation(artifact_id, auth, session)
+    await require_workspace_member(
+        workspace_id,
+        auth,
+        session,
+        min_role="editor",
+    )
+    deal = await session.get(DealRow, body.deal_id)
+    if (
+        deal is None
+        or deal.tenant_id != auth.tenant_id
+        or deal.workspace_id != workspace_id
+        or deal.status == "archived"
+    ):
+        raise HTTPException(404, "Deal not found")
+
+    promotion = dict((artifact.metadata_ or {}).get("professional_work_promotion") or {})
+    if promotion.get("deal_id") == deal.id:
+        work = await session.get(DealProfessionalWorkRow, promotion.get("professional_work_id"))
+        deliverable = await session.get(
+            DealProductionDeliverableRow,
+            promotion.get("deliverable_id"),
+        )
+        version = await session.get(
+            ProductionDeliverableVersionRow,
+            promotion.get("deliverable_version_id"),
+        )
+        if work is not None and deliverable is not None and version is not None:
+            return {
+                "artifact_id": artifact.id,
+                "deal_id": deal.id,
+                "professional_work_id": work.id,
+                "deliverable_id": deliverable.id,
+                "deliverable_version_id": version.id,
+                "already_promoted": True,
+            }
+    _require_conversation_working_material(artifact)
+    if artifact.deal_id and artifact.deal_id != deal.id:
+        raise HTTPException(409, "Artifact is already governed by another Deal")
+
+    artifact.workspace_id = workspace_id
+    artifact.deal_id = deal.id
+    work = await create_professional_work(
+        session,
+        deal=deal,
+        user_id=auth.user_id,
+        assignment_type="other_cre_work",
+        subject_type="deal",
+        title=artifact.title,
+        purpose=body.instruction,
+        instructions=body.instruction,
+        scope={
+            "origin": "conversation_working_material",
+            "originating_artifact_id": artifact.id,
+            "originating_conversation_id": artifact.conversation_id,
+        },
+        expected_outputs=[artifact.artifact_type or artifact.format],
+        owner_user_id=auth.user_id,
+    )
+    deliverable = await create_deliverable(
+        session,
+        deal=deal,
+        user_id=auth.user_id,
+        professional_work_id=work.id,
+        deliverable_type=artifact.artifact_type or "working_document",
+        title=artifact.title,
+        evidence_class="client_evidence",
+        evaluation_mode="live",
+        scope={
+            "purpose": body.instruction,
+            "originating_artifact_id": artifact.id,
+        },
+        exclusions=[],
+        responsibility_boundary={
+            "cyrenza": "Produce and validate the reviewable work.",
+            "client": "Provide institutional judgment and final authority.",
+        },
+        acceptance_requirements=None,
+        source_cutoff_at=None,
+        due_at=None,
+        responsible_user_id=auth.user_id,
+    )
+    version = await create_deliverable_version(
+        session,
+        deliverable=deliverable,
+        user_id=auth.user_id,
+        artifact=artifact,
+        output_context={
+            "origin": "conversation_working_material",
+            "instruction": body.instruction,
+        },
+        policy_version_ids=[],
+        production_metadata={"promoted_by_user_id": auth.user_id},
+        change_summary="Working material continued as Professional Work",
+        produced_by="cyrenza",
+    )
+    await transition_professional_work(
+        session,
+        work=work,
+        deal=deal,
+        user_id=auth.user_id,
+        status="in_progress",
+        change_summary="Working material promoted by the user",
+    )
+    artifact.metadata_ = {
+        **dict(artifact.metadata_ or {}),
+        "material_state": "authoritative_deal_work",
+        "authoritative_deal_work": True,
+        "professional_work_promotion": {
+            "deal_id": deal.id,
+            "professional_work_id": work.id,
+            "deliverable_id": deliverable.id,
+            "deliverable_version_id": version.id,
+            "promoted_at": datetime.now(UTC).isoformat(),
+            "promoted_by_user_id": auth.user_id,
+        },
+    }
+    await session.commit()
+    return {
+        "artifact_id": artifact.id,
+        "deal_id": deal.id,
+        "professional_work_id": work.id,
+        "deliverable_id": deliverable.id,
+        "deliverable_version_id": version.id,
+        "already_promoted": False,
     }
 
 
@@ -343,10 +675,7 @@ async def get_artifact_provenance(
             "source_type": r.source_type,
             "chunk_id": r.chunk_id,
             "source_file_id": r.source_file_id,
-            "open_url": (
-                f"/v1/vault/files/{r.source_file_id}/signed-url"
-                if r.source_file_id else None
-            ),
+            "open_url": (f"/v1/vault/files/{r.source_file_id}/signed-url" if r.source_file_id else None),
             "page": r.page,
             "line_range": r.line_range,
             "quoted_text": r.quoted_text,
@@ -358,7 +687,8 @@ async def get_artifact_provenance(
 
 
 @router.get(
-    "/artifacts/{artifact_id}/preview", response_model=ArtifactPreviewResponse,
+    "/artifacts/{artifact_id}/preview",
+    response_model=ArtifactPreviewResponse,
 )
 async def get_artifact_preview(
     artifact_id: str,
@@ -389,14 +719,14 @@ async def get_artifact_preview(
     if preview_url:
         try:
             from cyrenza.vault.storage import read_file_bytes
+
             base = f"artifacts/{artifact.tenant_id}/{artifact_id}"
             if "preview.png" in preview_url:
                 raw = await read_file_bytes(f"{base}/preview.png")
                 if raw:
                     import base64
-                    preview_url = (
-                        "data:image/png;base64," + base64.b64encode(raw).decode()
-                    )
+
+                    preview_url = "data:image/png;base64," + base64.b64encode(raw).decode()
             elif "preview.txt" in preview_url:
                 raw = await read_file_bytes(f"{base}/preview.txt")
                 if raw:
@@ -483,9 +813,13 @@ async def list_artifact_versions(
 
     return [
         {
-            "artifact_id": a.id, "title": a.title, "format": a.format,
-            "version": a.version, "is_latest": a.is_latest,
-            "size_bytes": a.size_bytes, "created_at": a.created_at,
+            "artifact_id": a.id,
+            "title": a.title,
+            "format": a.format,
+            "version": a.version,
+            "is_latest": a.is_latest,
+            "size_bytes": a.size_bytes,
+            "created_at": a.created_at,
             "preview_url": a.preview_url,
         }
         for a in result.scalars().all()
@@ -542,24 +876,21 @@ async def artifact_revisions_diff(
         cur = chain[i]
         prev_status = (prev.review_status or "not_reviewed").lower()
         cur_status = (cur.review_status or "not_reviewed").lower()
-        transitions.append({
-            "from_artifact_id": prev.id,
-            "to_artifact_id": cur.id,
-            "from_version": prev.version,
-            "to_version": cur.version,
-            "size_bytes_delta": (cur.size_bytes or 0) - (prev.size_bytes or 0),
-            "quality_score_delta": (
-                (cur.quality_score or 0.0) - (prev.quality_score or 0.0)
-            ),
-            "review_status_transition": (
-                f"{prev_status} → {cur_status}"
-                if prev_status != cur_status else prev_status
-            ),
-            "review_issue_count_delta": (
-                _issue_count(cur) - _issue_count(prev)
-            ),
-            "title_changed": (prev.title or "") != (cur.title or ""),
-        })
+        transitions.append(
+            {
+                "from_artifact_id": prev.id,
+                "to_artifact_id": cur.id,
+                "from_version": prev.version,
+                "to_version": cur.version,
+                "size_bytes_delta": (cur.size_bytes or 0) - (prev.size_bytes or 0),
+                "quality_score_delta": ((cur.quality_score or 0.0) - (prev.quality_score or 0.0)),
+                "review_status_transition": (
+                    f"{prev_status} → {cur_status}" if prev_status != cur_status else prev_status
+                ),
+                "review_issue_count_delta": (_issue_count(cur) - _issue_count(prev)),
+                "title_changed": (prev.title or "") != (cur.title or ""),
+            }
+        )
     return {
         "artifact_id": artifact_id,
         "chain_length": len(chain),
@@ -584,7 +915,10 @@ async def list_conversation_artifacts(
     if not conv or conv.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Conversation not found")
     await require_workspace_member(
-        conv.workspace_id, auth, session, min_role="viewer",
+        conv.workspace_id,
+        auth,
+        session,
+        min_role="viewer",
     )
 
     stmt = (
@@ -601,9 +935,14 @@ async def list_conversation_artifacts(
 
     return [
         {
-            "artifact_id": a.id, "title": a.title, "format": a.format,
-            "version": a.version, "size_bytes": a.size_bytes,
-            "download_url": a.download_url, "preview_url": a.preview_url,
+            "artifact_id": a.id,
+            "title": a.title,
+            "format": a.format,
+            "version": a.version,
+            "size_bytes": a.size_bytes,
+            "download_url": a.download_url,
+            "preview_url": a.preview_url,
+            "material_state": (a.metadata_ or {}).get("material_state"),
             "created_at": a.created_at,
         }
         for a in result.scalars().all()
@@ -626,6 +965,7 @@ async def list_conversation_artifacts(
 # Pagination: limit (capped at 200) + offset.
 # Visibility: deleted_at IS NULL AND is_latest == True (matches the per-
 # conversation endpoint's contract).
+
 
 @router.get(
     "/workspaces/{workspace_id}/artifacts",

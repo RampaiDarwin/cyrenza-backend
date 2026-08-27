@@ -33,6 +33,7 @@ class ConnectorContext:
     db: Any  # AsyncSession
     redis: Any  # Redis client
     encryption_key: str = ""
+    connector_id: str | None = None
 
 
 @dataclass
@@ -66,7 +67,9 @@ class SyncResult:
 
     @property
     def status(self) -> str:
-        if self.files_failed == 0 and self.files_synced > 0:
+        # A healthy incremental sync may legitimately find no changed files.
+        # "No changes" is successful observation, not a connector failure.
+        if self.files_failed == 0:
             return "success"
         if self.files_synced == 0:
             return "failed"
@@ -177,6 +180,8 @@ class BaseConnector(ABC):
         ctx: ConnectorContext,
         folder: str | None = None,
         *,
+        source_reference: str | None = None,
+        source_path: str | None = None,
         firm_knowledge_class: str | None = None,
         provenance_source: str | None = None,
     ) -> str:
@@ -213,6 +218,9 @@ class BaseConnector(ABC):
             folder=folder or f"_connectors/{self.connector_type}",
             session=ctx.db,
             source_connector=self.connector_type,
+            source_connector_id=ctx.connector_id,
+            source_reference=source_reference,
+            source_path=source_path,
             firm_knowledge_class=firm_knowledge_class,
             provenance_source=(
                 provenance_source or ProvenanceSource.CONNECTOR_SYNC.value

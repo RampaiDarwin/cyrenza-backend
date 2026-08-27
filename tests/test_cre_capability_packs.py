@@ -18,7 +18,7 @@ def _documents() -> list[dict]:
     return [yaml.safe_load(path.read_text()) for path in sorted(CRE.glob("*.yaml"))]
 
 
-def test_exactly_seven_declared_cre_capability_packs_load() -> None:
+def test_exactly_eight_declared_cre_capability_packs_load() -> None:
     documents = _documents()
     assert {item["agent_id"] for item in documents} == set(SKILL_CAPABILITY_MAP)
     registry = AgentRegistry(str(DEFINITIONS))

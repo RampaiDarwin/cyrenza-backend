@@ -1208,9 +1208,10 @@ class VectorStore:
             return []
 
     async def close(self) -> None:
-        if self._client:
-            self._client.close()
-            self._client = None
+        client = self._client
+        self._client = None
+        if client:
+            client.close()
 
 
 # Module singleton
@@ -1223,3 +1224,12 @@ async def get_vector_store() -> VectorStore:
         _store = VectorStore()
         await _store.connect()
     return _store
+
+
+async def close_vector_store() -> None:
+    """Close and release the process-wide Weaviate client."""
+    global _store
+    store = _store
+    _store = None
+    if store is not None:
+        await store.close()

@@ -7,6 +7,10 @@ from typing import Any
 from sqlalchemy import delete, func, or_, select
 
 from cyrenza.cre.deal_documents import sync_deal_document_review_status
+from cyrenza.cre.review_validation import (
+    SYSTEM_VALIDATION_PASSED,
+    apply_core_row_validation,
+)
 from cyrenza.models import (
     DealDocumentRow,
     LeaseRecordRow,
@@ -108,6 +112,8 @@ async def replace_table_rows(
     rows: list,
 ) -> None:
     model = _TABLE_MODELS[table_name]
+    for row in rows:
+        apply_core_row_validation(row, table_name)
     await session.execute(
         delete(model).where(
             model.tenant_id == tenant_id,
@@ -119,6 +125,11 @@ async def replace_table_rows(
     document.extraction_status = "extracted"
     document.review_status = "unreviewed"
     await session.flush()
+    await sync_deal_document_review_status(
+        session,
+        tenant_id=tenant_id,
+        deal_document_id=document.id,
+    )
 
 
 async def fetch_table_rows(
@@ -129,6 +140,7 @@ async def fetch_table_rows(
     table_name: str,
     deal_document_id: str | None = None,
     review_status: str | None = None,
+    validation_status: str | None = None,
     filters: dict | None = None,
     q: str | None = None,
     sort: str,
@@ -145,6 +157,8 @@ async def fetch_table_rows(
         stmt = stmt.where(model.deal_document_id == deal_document_id)
     if review_status:
         stmt = stmt.where(model.review_status == review_status)
+    if validation_status:
+        stmt = stmt.where(model.validation_status == validation_status)
     for field_name, value in (filters or {}).items():
         if value is not None:
             stmt = stmt.where(getattr(model, field_name) == value)
@@ -199,7 +213,16 @@ async def sync_document_review_status(
         raise CreTableTargetNotFoundError(str(exc)) from exc
 
 
-def mark_row_reviewed(row, *, user_id: str, review_status: str) -> None:
+def mark_row_reviewed(
+    row, *, user_id: str, review_status: str, table_name: str,
+) -> None:
+    if review_status in {"approved", "corrected"}:
+        validation = apply_core_row_validation(row, table_name)
+        if validation != SYSTEM_VALIDATION_PASSED:
+            raise ValueError(
+                "A customer review cannot override failed system validation; "
+                "correct the supported evidence or re-run extraction"
+            )
     row.review_status = review_status
     if review_status == "unreviewed":
         row.reviewed_by_user_id = None

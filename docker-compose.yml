@@ -1,43 +1,19 @@
 services:
   # ---------------------------------------------------------------------------
-  # Cyrenza API
-  # ---------------------------------------------------------------------------
-  api:
-    build: .
-    ports:
-      - "8000:8000"
-    env_file: .env
-    environment:
-      ENVIRONMENT: production
-      DATABASE_URL: postgresql+asyncpg://cyrenza:cyrenza@postgres:5432/cyrenza
-      REDIS_URL: redis://redis:6379/0
-      WEAVIATE_URL: http://weaviate:8080
-      WEAVIATE_API_KEY: "${WEAVIATE_API_KEY:-weaviate-dev-key}"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      weaviate:
-        condition: service_healthy
-    volumes:
-      - vault_data:/app/data/vault
-
-  # ---------------------------------------------------------------------------
   # PostgreSQL
   # ---------------------------------------------------------------------------
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: cyrenza
-      POSTGRES_PASSWORD: cyrenza
-      POSTGRES_DB: cyrenza
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: replace-local-admin-password
+      POSTGRES_DB: postgres
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U cyrenza"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -123,4 +99,3 @@ volumes:
   weaviate_data:
   minio_data:
   clamav_data:
-  vault_data:

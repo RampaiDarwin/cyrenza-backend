@@ -31,7 +31,12 @@ pytestmark = pytest.mark.real_redis
 
 
 def _redis_url() -> str:
-    return os.environ.get("CYRENZA_TEST_REDIS_URL", "redis://localhost:6379/15")
+    url = os.environ.get("CYRENZA_TEST_REDIS_URL", "").strip()
+    if not url:
+        pytest.skip(
+            "real_redis tests require an explicit disposable CYRENZA_TEST_REDIS_URL"
+        )
+    return url
 
 
 @pytest_asyncio.fixture

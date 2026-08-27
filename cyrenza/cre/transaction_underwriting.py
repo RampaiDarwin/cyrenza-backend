@@ -7,6 +7,7 @@ silently applying acquisition economics to another Deal type.
 from __future__ import annotations
 
 import io
+import json
 import re
 import uuid
 from datetime import UTC, datetime
@@ -18,7 +19,15 @@ from openpyxl.styles import Font, PatternFill
 from sqlalchemy import func, select
 
 from cyrenza.cre.financial_engine import annual_debt_service, debt_yield, dscr, size_loan
+from cyrenza.cre.review_validation import (
+    admissible_row_clause,
+    inadmissible_row_clause,
+)
 from cyrenza.cre.taxonomy import DEAL_ANALYSIS_TITLES
+from cyrenza.cre.transaction_depth import (
+    deepen_transaction_analysis,
+    depth_contract,
+)
 from cyrenza.cre.underwriting import UnderwritingExecutionResult, UnderwritingReadinessError
 from cyrenza.models import (
     ArtifactProvenanceRow,
@@ -225,7 +234,7 @@ async def _readiness(session, deal, documents, requested):
                 DealReviewTableRow.tenant_id == deal.tenant_id,
                 DealReviewTableRow.deal_id == deal.id,
                 DealReviewTableRow.table_name == table_name,
-                DealReviewTableRow.review_status.notin_({"approved", "corrected"}),
+                inadmissible_row_clause(DealReviewTableRow),
             )
         ) or 0)
         checks.extend([
@@ -235,9 +244,41 @@ async def _readiness(session, deal, documents, requested):
             ),
             _check(
                 f"{table_name}_review", review_pending == 0, True,
-                f"{review_pending} {table_name.replace('-', ' ')} row(s) remain unreviewed.",
+                f"{review_pending} {table_name.replace('-', ' ')} row(s) require professional review.",
             ),
         ])
+    depth_checks = []
+    for table_name in _depth_native_tables(deal.deal_type):
+        total_rows = int(await session.scalar(
+            select(func.count()).select_from(DealReviewTableRow).where(
+                DealReviewTableRow.tenant_id == deal.tenant_id,
+                DealReviewTableRow.deal_id == deal.id,
+                DealReviewTableRow.table_name == table_name,
+            )
+        ) or 0)
+        review_pending = int(await session.scalar(
+            select(func.count()).select_from(DealReviewTableRow).where(
+                DealReviewTableRow.tenant_id == deal.tenant_id,
+                DealReviewTableRow.deal_id == deal.id,
+                DealReviewTableRow.table_name == table_name,
+                inadmissible_row_clause(DealReviewTableRow),
+            )
+        ) or 0)
+        depth_checks.append({
+            "name": f"professional_depth:{table_name}",
+            "passed": total_rows > 0 and review_pending == 0,
+            "blocking": False,
+            "detail": (
+                None
+                if total_rows > 0 and review_pending == 0
+                else (
+                    f"{table_name} has {total_rows} row(s), with "
+                    f"{review_pending} requiring professional review."
+                )
+            ),
+            "row_count": total_rows,
+            "review_pending_count": review_pending,
+        })
     if deal.deal_type not in {"development", "lease_transaction"}:
         table_specs = (
             ("rent_roll", RentRollEntryRow, documents.get("rent_roll")),
@@ -261,7 +302,7 @@ async def _readiness(session, deal, documents, requested):
                     model.tenant_id == deal.tenant_id,
                     model.deal_id == deal.id,
                     model.deal_document_id == document.id,
-                    model.review_status.notin_({"approved", "corrected"}),
+                    inadmissible_row_clause(model),
                 )
             ) or 0)
             checks.extend([
@@ -271,7 +312,7 @@ async def _readiness(session, deal, documents, requested):
                 ),
                 _check(
                     f"{name}_review", review_pending == 0, True,
-                    f"{review_pending} {name.replace('_', ' ')} row(s) remain unreviewed.",
+                    f"{review_pending} {name.replace('_', ' ')} row(s) require professional review.",
                 ),
             ])
     available_inputs = await _derive_native_assumptions(
@@ -333,6 +374,16 @@ async def _readiness(session, deal, documents, requested):
             "variance": requested.get("variance_override_reason"),
             "diligence": requested.get("diligence_override_reason"),
         },
+        "professional_depth": {
+            "status": (
+                "complete_evidence"
+                if all(check["passed"] for check in depth_checks)
+                else "limited_evidence"
+            ),
+            "ready": all(check["passed"] for check in depth_checks),
+            "checks": depth_checks,
+            "contract": depth_contract(deal.deal_type),
+        },
     }
 
 
@@ -356,7 +407,7 @@ async def _derive_assumptions(session, deal, documents, requested):
             OperatingStatementLineRow.tenant_id == deal.tenant_id,
             OperatingStatementLineRow.deal_id == deal.id,
             OperatingStatementLineRow.deal_document_id == statement.id,
-            OperatingStatementLineRow.review_status.in_({"approved", "corrected"}),
+            admissible_row_clause(OperatingStatementLineRow),
         ))).all())
         noi = sum(
             float(row.normalized_amount if row.normalized_amount is not None else row.amount)
@@ -375,7 +426,7 @@ async def _derive_assumptions(session, deal, documents, requested):
                     RentRollEntryRow.tenant_id == deal.tenant_id,
                     RentRollEntryRow.deal_id == deal.id,
                     RentRollEntryRow.deal_document_id == rent_document.id,
-                    RentRollEntryRow.review_status.in_({"approved", "corrected"}),
+                    admissible_row_clause(RentRollEntryRow),
                 ))).all())
                 income += sum(
                     float(row.base_rent_annual or 0)
@@ -404,13 +455,13 @@ async def _derive_assumptions(session, deal, documents, requested):
 
 async def _native_source_snapshot(session, deal) -> dict[str, Any]:
     snapshot: dict[str, Any] = {}
-    for table_name in _required_native_tables(deal.deal_type):
+    for table_name in _depth_native_tables(deal.deal_type):
         rows = list((await session.scalars(
             select(DealReviewTableRow).where(
                 DealReviewTableRow.tenant_id == deal.tenant_id,
                 DealReviewTableRow.deal_id == deal.id,
                 DealReviewTableRow.table_name == table_name,
-                DealReviewTableRow.review_status.in_({"approved", "corrected"}),
+                admissible_row_clause(DealReviewTableRow),
             ).order_by(DealReviewTableRow.record_key)
         )).all())
         if not rows:
@@ -470,34 +521,48 @@ async def _derive_native_assumptions(session, deal, values):
         ),
     }
     contract = mapping.get(deal.deal_type)
-    if not contract:
-        return values
-    table_name, field_mapping = contract
-    rows = list((await session.scalars(
-        select(DealReviewTableRow).where(
-            DealReviewTableRow.tenant_id == deal.tenant_id,
-            DealReviewTableRow.deal_id == deal.id,
-            DealReviewTableRow.table_name == table_name,
-            DealReviewTableRow.review_status.in_({"approved", "corrected"}),
-        ).order_by(DealReviewTableRow.record_key)
-    )).all())
-    if not rows:
-        return values
-    if deal.deal_type == "development":
-        for target, categories in field_mapping.items():
-            total = sum(
-                float((row.values or {}).get("revised_budget") or 0)
+    if contract:
+        table_name, field_mapping = contract
+        rows = list((await session.scalars(
+            select(DealReviewTableRow).where(
+                DealReviewTableRow.tenant_id == deal.tenant_id,
+                DealReviewTableRow.deal_id == deal.id,
+                DealReviewTableRow.table_name == table_name,
+                admissible_row_clause(DealReviewTableRow),
+            ).order_by(DealReviewTableRow.record_key)
+        )).all())
+        if deal.deal_type == "development":
+            for target, categories in field_mapping.items():
+                total = sum(
+                    float((row.values or {}).get("revised_budget") or 0)
+                    for row in rows
+                    if str((row.values or {}).get("category") or "")
+                    .strip().lower().replace(" ", "_") in categories
+                )
+                if total:
+                    values.setdefault(target, total)
+        elif rows:
+            source = rows[0].values or {}
+            for target, source_key in field_mapping.items():
+                if source.get(source_key) is not None:
+                    values.setdefault(target, source[source_key])
+    professional_inputs: dict[str, list[dict[str, Any]]] = {}
+    for table_name in _depth_native_tables(deal.deal_type):
+        rows = list((await session.scalars(
+            select(DealReviewTableRow).where(
+                DealReviewTableRow.tenant_id == deal.tenant_id,
+                DealReviewTableRow.deal_id == deal.id,
+                DealReviewTableRow.table_name == table_name,
+                admissible_row_clause(DealReviewTableRow),
+            ).order_by(DealReviewTableRow.record_key)
+        )).all())
+        if rows:
+            professional_inputs[table_name] = [
+                {"record_key": row.record_key, **dict(row.values or {})}
                 for row in rows
-                if str((row.values or {}).get("category") or "")
-                .strip().lower().replace(" ", "_") in categories
-            )
-            if total:
-                values.setdefault(target, total)
-    else:
-        source = rows[0].values or {}
-        for target, source_key in field_mapping.items():
-            if source.get(source_key) is not None:
-                values.setdefault(target, source[source_key])
+            ]
+    if professional_inputs:
+        values["professional_inputs"] = professional_inputs
     return values
 
 
@@ -507,6 +572,10 @@ def _required_native_tables(deal_type: str) -> tuple[str, ...]:
         "lease_transaction": ("lease-proposals",),
         "workout": ("debt-terms",),
     }.get(deal_type, ())
+
+
+def _depth_native_tables(deal_type: str) -> tuple[str, ...]:
+    return tuple(depth_contract(deal_type)["review_tables"])
 
 
 def _scenario_inputs(deal_type, base, requested):
@@ -563,7 +632,7 @@ def _scenario_inputs(deal_type, base, requested):
     return [("base", dict(base)), ("downside", downside), ("upside", upside)]
 
 
-def _calculate(deal_type, values):
+def _calculate_baseline(deal_type, values):
     if deal_type in {"refinance", "debt_placement"}:
         value = float(values.get("property_value") or values.get("target_price") or 0)
         noi = float(values.get("noi") or 0)
@@ -789,6 +858,14 @@ def _calculate(deal_type, values):
     }
 
 
+def _calculate(deal_type, values):
+    return deepen_transaction_analysis(
+        deal_type,
+        values,
+        _calculate_baseline(deal_type, values),
+    )
+
+
 async def _persist_workbook(session, *, deal, run, scenarios):
     from cyrenza.vault.storage import store_artifact
     title = f"{deal.name} - {DEAL_ANALYSIS_TITLES[deal.deal_type]}"
@@ -864,14 +941,21 @@ def _build_workbook(deal, run, scenarios):
     assumptions.append([f"{deal.name} - {DEAL_ANALYSIS_TITLES[deal.deal_type]}"])
     assumptions.append(["Assumption", "Value"])
     for key, value in sorted((run.assumptions or {}).items()):
-        assumptions.append([key.replace("_", " ").title(), value])
+        assumptions.append([
+            key.replace("_", " ").title(),
+            json.dumps(value, sort_keys=True, default=str)
+            if isinstance(value, (dict, list)) else value,
+        ])
         assumptions.cell(assumptions.max_row, 2).fill = _INPUT
     assumptions.column_dimensions["A"].width = 34
     assumptions.column_dimensions["B"].width = 22
     assumptions.freeze_panes = "A3"
 
     summary = workbook.create_sheet("Scenario Summary")
-    metric_keys = sorted({key for row in scenarios for key in (row.metrics or {})})
+    metric_keys = sorted({
+        key for row in scenarios for key, value in (row.metrics or {}).items()
+        if _is_scalar(value)
+    })
     summary.append(["Scenario", *[key.replace("_", " ").title() for key in metric_keys]])
     for row in scenarios:
         summary.append([row.scenario_name, *[(row.metrics or {}).get(key) for key in metric_keys]])
@@ -899,12 +983,65 @@ def _build_workbook(deal, run, scenarios):
     review.column_dimensions["A"].width = 24
     review.column_dimensions["B"].width = 72
 
+    base_metrics: dict[str, Any] = next(
+        (row.metrics for row in scenarios if row.scenario_name == "base"),
+        {},
+    ) or {}
+    analysis_detail = base_metrics.get("analysis_detail")
+    _append_analysis_detail_sheets(
+        workbook,
+        analysis_detail if isinstance(analysis_detail, dict) else {},
+    )
+
     for sheet in workbook.worksheets:
         for cell in sheet[1]:
             cell.font = _HEADER
     output = io.BytesIO()
     workbook.save(output)
     return output.getvalue()
+
+
+def _append_analysis_detail_sheets(workbook, detail: dict[str, Any]) -> None:
+    names = {
+        "development_monthly": "Development Monthly",
+        "budget_reconciliation": "Budget Reconciliation",
+        "programme": "Programme",
+        "absorption": "Absorption",
+        "lender_comparison": "Lender Comparison",
+        "lease_proposal_comparison": "Lease Comparison",
+        "bid_comparison": "Bid Comparison",
+        "realized_return_reconstruction": "Return Reconstruction",
+        "recovery_alternatives": "Recovery Alternatives",
+        "covenant_position": "Covenant Position",
+        "hold_cash_flow": "Hold Cash Flow",
+        "alternatives": "Asset Alternatives",
+        "actual_vs_budget": "Actual vs Budget",
+        "capital_plan": "Capital Plan",
+    }
+    for key, value in detail.items():
+        if key not in names or value is None or value == [] or value == {}:
+            continue
+        rows = value if isinstance(value, list) else [value]
+        if not rows or not all(isinstance(row, dict) for row in rows):
+            continue
+        columns = sorted({column for row in rows for column in row})
+        sheet = workbook.create_sheet(names[key][:31])
+        sheet.append([column.replace("_", " ").title() for column in columns])
+        for row in rows:
+            sheet.append([
+                json.dumps(row.get(column), sort_keys=True, default=str)
+                if isinstance(row.get(column), (dict, list)) else row.get(column)
+                for column in columns
+            ])
+        sheet.freeze_panes = "A2"
+        for cell in sheet[1]:
+            cell.font = _HEADER
+        for column in range(1, len(columns) + 1):
+            sheet.column_dimensions[sheet.cell(1, column).column_letter].width = 22
+
+
+def _is_scalar(value: Any) -> bool:
+    return value is None or isinstance(value, (str, int, float, bool))
 
 
 def _check(name, passed, blocking, detail):

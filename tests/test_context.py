@@ -347,11 +347,10 @@ class TestProvenance:
         assert f.provenance.confidence == 0.85
 
     def test_composite_score_calculation(self):
-        # M3.1 — composite_score scales the base formula
+        # composite_score scales the base formula
         # (relevance·0.4 + importance·0.35 + recency·0.25) by the fragment's
-        # memory-layer weight. 2026-06-13 (north-star pillar 1): firm is
-        # now 1.20 (firm work product — the moat — out-weights personal
-        # memory in the contestable tier); individual dropped to 1.10.
+        # context-provenance weight. Evidence is 1.20 so source material
+        # outranks personal presentation preferences in the contestable tier.
         f = ContextFragment(
             content="Test",
             fragment_type=FragmentType.SOURCE,
@@ -360,8 +359,8 @@ class TestProvenance:
             importance_score=1.0,
             recency_score=1.0,
         )
-        assert f.layer == "firm"
-        assert f.composite_score == pytest.approx(1.20)  # base 1.0 × firm 1.20
+        assert f.layer == "evidence"
+        assert f.composite_score == pytest.approx(1.20)
 
         f2 = ContextFragment(
             content="Test2",
@@ -373,10 +372,9 @@ class TestProvenance:
         )
         assert f2.composite_score == 0.0
 
-        # Individual-layer fragments (USER_PROFILE / MEMORY) now carry
-        # 1.10 — below firm work product. Firm grounding wins the contest;
-        # the user's own documents this turn are handled separately by the
-        # sacred tier, not by this weight.
+        # Controlled personal preferences carry 1.10, below evidence. The
+        # user's current source documents are handled separately by the
+        # protected tier, not by this weight.
         f3 = ContextFragment(
             content="Profile",
             fragment_type=FragmentType.USER_PROFILE,
@@ -385,9 +383,9 @@ class TestProvenance:
             importance_score=1.0,
             recency_score=1.0,
         )
-        assert f3.layer == "individual"
+        assert f3.layer == "personal_preference"
         assert f3.composite_score == pytest.approx(1.10)
-        assert f3.composite_score < f.composite_score  # firm beats personal memory
+        assert f3.composite_score < f.composite_score
 
 
 # =============================================================================
@@ -726,7 +724,7 @@ class TestCtxCacheJsonRoundTrip:
 # ---------------------------------------------------------------------------
 # Sacred tier — context north-star pillars 1-2 (2026-06-13). The documents
 # THIS turn is about (INLINE attachments + VAULT references) are seated
-# before the scored contest and never lose a budget slot to memory/RAG.
+# before the scored contest and never lose a budget slot to unrelated context.
 # ---------------------------------------------------------------------------
 
 
@@ -745,20 +743,26 @@ def _frag(ftype, *, sid, tokens, content=None, rel=0.5, imp=0.5, rec=0.5):
 
 
 class TestSacredTier:
-    def test_attached_doc_survives_against_high_score_memory(self):
+    def test_attached_doc_survives_against_high_score_personal_context(self):
         from cyrenza.pipeline.context import (
             FragmentType,
             pack_fragments_to_budget,
         )
-        # A memory pegged to max score vs a modest-scoring attached doc.
-        # Budget only fits one. Pre-fix the memory would win; the sacred
+        # A personal preference pegged to max score vs a modest-scoring
+        # attached doc. Budget only fits one. The protected
         # tier must seat the attached doc regardless.
-        memory = _frag(FragmentType.MEMORY, sid="mem", tokens=120,
-                       rel=1.0, imp=1.0, rec=1.0)
+        preference = _frag(
+            FragmentType.USER_PROFILE,
+            sid="preference",
+            tokens=120,
+            rel=1.0,
+            imp=1.0,
+            rec=1.0,
+        )
         attached = _frag(FragmentType.VAULT, sid="rent_roll", tokens=120,
                          rel=0.3, imp=0.3, rec=0.3)
         packed = pack_fragments_to_budget(
-            [memory, attached], token_budget=400,
+            [preference, attached], token_budget=400,
             system_prompt_tokens=0, new_message_tokens=0,
         )
         ids = {p.provenance.source_id for p in packed}
@@ -791,9 +795,11 @@ class TestSacredTier:
         # (available <= 0). Pre-fix this returned [] — the agent went
         # blind. Now the sacred floor still seats the task's document.
         attached = _frag(FragmentType.VAULT, sid="deal_doc", tokens=80)
-        memory = _frag(FragmentType.MEMORY, sid="mem", tokens=80, rel=1.0)
+        preference = _frag(
+            FragmentType.USER_PROFILE, sid="preference", tokens=80, rel=1.0,
+        )
         packed = pack_fragments_to_budget(
-            [attached, memory], token_budget=1000,
+            [attached, preference], token_budget=1000,
             system_prompt_tokens=950, new_message_tokens=200,
         )
         ids = {p.provenance.source_id for p in packed}
@@ -805,9 +811,11 @@ class TestSacredTier:
             pack_fragments_to_budget,
         )
         # No sacred fragments + budget cliff → empty (unchanged behavior).
-        mem = _frag(FragmentType.MEMORY, sid="mem", tokens=80)
+        preference = _frag(
+            FragmentType.USER_PROFILE, sid="preference", tokens=80,
+        )
         packed = pack_fragments_to_budget(
-            [mem], token_budget=1000,
+            [preference], token_budget=1000,
             system_prompt_tokens=950, new_message_tokens=200,
         )
         assert packed == []

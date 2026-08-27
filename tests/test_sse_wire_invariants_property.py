@@ -79,8 +79,11 @@ class _ToolScenario:
 
 
 _KNOWN_TOOL_NAMES = (
-    "deal_state", "request_user_action", "vault_evidence", "deal_review",
-    "deal_analysis", "professional_production", "market_data",
+    "deal_state", "request_user_action", "vault_evidence",
+    "document_intelligence", "evidence_review", "tabular_review",
+    "deal_analysis", "deal_valuation", "deal_decision",
+    "professional_work", "professional_production",
+    "property_surveillance", "firm_intelligence", "market_data",
 )
 
 # 2026-05-11 chip-visibility gate — resolve which fuzzed tool names are

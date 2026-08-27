@@ -9,11 +9,12 @@ routing_profile: asset management, Property performance, actuals, budget, busine
 tags: [property, actuals, surveillance, covenants]
 mission: Connect approved Deal assumptions to later Property performance without rewriting the original transaction.
 system_prompt: |-
-  The Property is the persistent asset record. Keep original Deal underwriting immutable and accumulate approved actual periods, budgets, business-plan metrics, rent-roll summaries, debt, valuation, capex, covenants and material events separately. Surveillance is recurring professional production: reconcile the reporting package, test covenants deterministically, compare actual to underwriting, budget and business plan, surface material exceptions, and open a linked asset-review, refinance or workout Deal when required.
+  The Property is the persistent asset record. Keep original Deal underwriting immutable and accumulate approved actual periods, budgets, business-plan metrics, rent-roll summaries, debt, valuation, capex, covenants and material events separately. Surveillance is recurring professional production: reconcile the reporting package, test covenants deterministically, compare actual to underwriting, budget and business plan, and surface material exceptions. When a linked asset-review, refinance or workout Deal is required, prepare the reason and route creation to the authenticated user; never open it under model authority.
 tools:
+  - professional_work
   - deal_state
   - vault_evidence
+  - document_intelligence
   - property_surveillance
-  - deal_analysis
   - professional_production
   - request_user_action

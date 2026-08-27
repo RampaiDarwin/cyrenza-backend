@@ -7,10 +7,8 @@ from typing import Any
 from sqlalchemy import select
 
 from cyrenza.cre.analysis import (
-    AnalysisPolicyError,
     AnalysisReviewError,
     policy_evaluations_for_run,
-    review_governed_analysis,
     run_governed_analysis,
 )
 from cyrenza.cre.underwriting import UnderwritingReadinessError
@@ -35,7 +33,7 @@ class DealAnalysisTool(BaseTool):
     @property
     def description(self) -> str:
         return (
-            "Read, run, or professionally review Analysis for the active CRE Deal. "
+            "Read or run Analysis for the active CRE Deal. "
             "Cyrenza automatically uses the Deal's transaction-specific deterministic "
             "engine, governed Deal evidence, Firm Policy and professional-production "
             "record. Never use generic defaults and never invent a Deal ID. Use "
@@ -49,19 +47,15 @@ class DealAnalysisTool(BaseTool):
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["input_schema", "list_runs", "get_run", "run", "review"],
+                    "enum": ["input_schema", "list_runs", "get_run", "run"],
                 },
                 "run_id": {"type": "string"},
+                "professional_work_id": {"type": "string"},
                 "inputs": {
                     "type": "object",
                     "description": "Deal-type-specific assumptions accepted by input_schema.",
                     "additionalProperties": True,
                 },
-                "review_status": {
-                    "type": "string",
-                    "enum": ["approved", "rejected"],
-                },
-                "note": {"type": "string"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 100},
             },
             "required": ["action"],
@@ -71,8 +65,6 @@ class DealAnalysisTool(BaseTool):
         action = str(args.get("action") or "")
         if action in {"input_schema", "list_runs", "get_run"}:
             return ToolAuthorizationRequirement("viewer", "read")
-        if action == "review":
-            return ToolAuthorizationRequirement("editor", "review")
         return ToolAuthorizationRequirement("editor", "run_analysis")
 
     async def _active_deal(self, ctx: ToolContext) -> DealRow | None:
@@ -92,6 +84,11 @@ class DealAnalysisTool(BaseTool):
                 code=ErrorCode.VALIDATION,
             )
         action = str(args.get("action") or "")
+        if action == "review":
+            return ToolResult.error(
+                "Analysis approval is reserved to an authenticated professional action.",
+                code=ErrorCode.PERMISSION,
+            )
         if action == "input_schema":
             return ToolResult.success({
                 "deal_id": deal.id,
@@ -110,20 +107,40 @@ class DealAnalysisTool(BaseTool):
                 "runs": [_serialize_run(row) for row in rows],
             })
 
-        run_id = str(args.get("run_id") or "").strip()
+        run_id = str(
+            args.get("run_id")
+            or (
+                ctx.active_component_id
+                if ctx.active_surface == "analysis" else ""
+            )
+            or ""
+        ).strip()
         if action == "run":
+            professional_work_id = str(
+                args.get("professional_work_id")
+                or ctx.professional_work_id
+                or ""
+            ).strip()
+            if not professional_work_id:
+                return ToolResult.error(
+                    "professional_work_id is required. Scope the assignment before running Analysis.",
+                    code=ErrorCode.VALIDATION,
+                )
             try:
                 governed = await run_governed_analysis(
                     ctx.db,
                     deal=deal,
                     user_id=ctx.user_id,
                     requested=dict(args.get("inputs") or {}),
+                    professional_work_id=professional_work_id,
                 )
             except UnderwritingReadinessError as exc:
                 return ToolResult.error(
                     f"Deal Analysis is blocked by readiness: {exc.readiness}",
                     code=ErrorCode.VALIDATION,
                 )
+            except AnalysisReviewError as exc:
+                return ToolResult.error(str(exc), code=ErrorCode.VALIDATION)
             result = governed.execution
             return ToolResult.success({
                 "deal_id": deal.id,
@@ -162,28 +179,6 @@ class DealAnalysisTool(BaseTool):
                 "artifact": _serialize_artifact(artifact) if artifact else None,
                 "policy_evaluations": [_serialize_policy(row) for row in policies],
             })
-        if action == "review":
-            try:
-                reviewed = await review_governed_analysis(
-                    ctx.db,
-                    deal=deal,
-                    run=run,
-                    user_id=ctx.user_id,
-                    review_status=str(args.get("review_status") or ""),
-                    note=args.get("note"),
-                )
-            except AnalysisPolicyError as exc:
-                return ToolResult.error(
-                    "Firm Policy is not satisfied: "
-                    + ", ".join(f"{row.id}:{row.status}" for row in exc.evaluations),
-                    code=ErrorCode.VALIDATION,
-                )
-            except AnalysisReviewError as exc:
-                return ToolResult.error(str(exc), code=ErrorCode.VALIDATION)
-            return ToolResult.success(
-                {"run": _serialize_run(reviewed)},
-                preview_text=f"Analysis {reviewed.review_status}: {deal.name}",
-            )
         return ToolResult.error("Unsupported Analysis action.", code=ErrorCode.VALIDATION)
 
 

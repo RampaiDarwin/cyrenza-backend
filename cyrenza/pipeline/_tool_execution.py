@@ -97,6 +97,7 @@ async def execute_round_tool_calls(
     db: Any,
     redis: Any,
     conv: Any,
+    conversation_id: str | None = None,
     message_id: str,
     accumulated_text: str,
     system_prompt: str,
@@ -355,6 +356,7 @@ async def execute_round_tool_calls(
         # of the parent generator propagates through the awaits in
         # the race loop; the BaseException branch cancels both the
         # exec task and the in-flight queue.get task to clean up.
+        _professional_context = getattr(request, "professional_context", None)
         # supervised: raced with progress queue; both tasks are cancelled below
         _exec_task = asyncio.create_task(tool_registry.execute(
             tool_id=tc["name"],
@@ -364,9 +366,37 @@ async def execute_round_tool_calls(
             workspace_id=request.workspace_id,
             db=db,
             redis=redis,
-            conversation_id=conv.id if conv else None,
+            # A domain tool may commit or roll back the shared AsyncSession.
+            # Never reach back through the ORM Conversation row after that
+            # boundary: it may have been expired and a synchronous attribute
+            # read would attempt async IO (MissingGreenlet). The pipeline
+            # supplies the immutable identifier captured before tool work.
+            conversation_id=(
+                conversation_id
+                if conversation_id is not None
+                else (conv.id if conv else None)
+            ),
             message_id=message_id,
             deal_id=getattr(request, "deal_id", None),
+            professional_work_id=(
+                _professional_context.professional_work_id
+                if _professional_context is not None else None
+            ),
+            active_surface=(
+                _professional_context.surface
+                if _professional_context is not None else None
+            ),
+            active_component_id=(
+                _professional_context.component_id
+                if _professional_context is not None else None
+            ),
+            active_selection=(
+                _professional_context.selection.model_dump(mode="json")
+                if (
+                    _professional_context is not None
+                    and _professional_context.selection is not None
+                ) else None
+            ),
             accumulated_text=accumulated_text,
             agent_prompt=system_prompt,
             agent_name=agent.name,
@@ -563,6 +593,12 @@ async def execute_round_tool_calls(
         tc["result_is_error"] = result.is_error
         tc["result_full_size_bytes"] = full_size
         tc["execution_time_ms"] = round(result.execution_time_ms, 1)
+        if result.presentation:
+            from cyrenza.pipeline.presentation import normalize_assistant_presentation
+
+            result.presentation = normalize_assistant_presentation(result.presentation)
+        if result.presentation:
+            tc["presentation"] = result.presentation
 
         # Track tool timing + success for Prometheus metrics.
         tool_timings.append({
@@ -623,6 +659,7 @@ async def execute_round_tool_calls(
             output_data=getattr(result, "data", None),
             error_message=getattr(result, "error_message", None),
             preview_text=getattr(result, "preview_text", None),
+            presentation=getattr(result, "presentation", None),
         )
         try:
             _result_event.data["display_label"] = await _enrich_label(
@@ -637,7 +674,10 @@ async def execute_round_tool_calls(
         # rationale: chip enrichment is advisory; never crash the stream
         except Exception:
             pass
-        if _is_visible:
+        # Silent orchestration tools still may return a deliberate professional
+        # presentation. Emit that result without exposing a working-log chip or
+        # the tool's raw data.
+        if _is_visible or result.presentation:
             yield _result_event.to_sse()
 
         # Phase D (2026-05-15) — dialogue-bridge hook. When a tool
@@ -665,6 +705,16 @@ async def execute_round_tool_calls(
                     default_option_id=_directive.get("default_option_id"),
                     allow_freeform=bool(_directive.get("allow_freeform", False)),
                     timeout_seconds=_directive.get("timeout_seconds"),
+                    action_kind=_directive.get("action_kind"),
+                    reason=_directive.get("reason"),
+                    required_document_kinds=list(
+                        _directive.get("required_document_kinds") or []
+                    ),
+                    accepted_extensions=list(
+                        _directive.get("accepted_extensions") or []
+                    ),
+                    multiple=bool(_directive.get("multiple", True)),
+                    target=dict(_directive.get("target") or {}),
                 )
                 # Annotate the directive ``kind`` so the FE can render
                 # ask_user differently from pause_at_checkpoint without

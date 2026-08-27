@@ -1,15 +1,24 @@
 """Reviewable rent-roll, operating-statement and lease table APIs."""
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
+from cyrenza.cre.deal_documents import schedule_deal_document_ingestion
+from cyrenza.cre.document_processing import enqueue_ready_deal_document
+from cyrenza.cre.document_production import (
+    DocumentMappingConflictError,
+    activate_mapping,
+    create_mapping_version,
+    serialize_mapping,
+)
 from cyrenza.cre.native_tables import (
     NativeReviewTableConflictError,
     NativeReviewTableNotFoundError,
@@ -35,17 +44,22 @@ from cyrenza.cre.tables import (
     sync_document_review_status,
 )
 from cyrenza.models import (
+    DealDocumentExtractionRunRow,
     DealDocumentRow,
+    DealProductionExceptionRow,
     DealRow,
+    FirmDocumentMappingRow,
     LeaseRecordRow,
     OperatingStatementLineRow,
     PropertyRow,
     RentRollEntryRow,
+    VaultFileRow,
 )
 
 router = APIRouter(tags=["cre-tables"])
 
 ReviewStatus = Literal["unreviewed", "approved", "corrected", "rejected"]
+ValidationStatus = Literal["pending", "passed", "requires_review"]
 TableName = Literal["rent-roll", "operating-statement", "leases"]
 AreaUnit = Literal["sqm", "sqft"]
 RecoveryStructure = Literal[
@@ -288,6 +302,8 @@ class CoreReviewRowResponse(BaseModel):
     source_locator: dict[str, Any]
     raw_values: dict[str, Any]
     confidence: float | None = None
+    validation_status: ValidationStatus
+    validation_findings: list[dict[str, Any]] = Field(default_factory=list)
     review_status: ReviewStatus
     reviewed_by_user_id: str | None = None
     reviewed_at: datetime | None = None
@@ -334,6 +350,8 @@ class NativeReviewRowResponse(BaseModel):
     source_locator: dict[str, Any]
     raw_values: dict[str, Any]
     confidence: float | None = None
+    validation_status: ValidationStatus
+    validation_findings: list[dict[str, Any]] = Field(default_factory=list)
     review_status: ReviewStatus
     reviewed_by_user_id: str | None = None
     reviewed_at: datetime | None = None
@@ -364,6 +382,86 @@ class NativeBulkReviewResponse(BaseModel):
     review_status: Literal["approved", "rejected"]
     row_count: int
     rows: list[NativeReviewRowResponse]
+
+
+class DocumentMappingCreate(_StrictModel):
+    workspace_id: str = Field(..., min_length=1, max_length=36)
+    name: str = Field(..., min_length=2, max_length=160)
+    document_kind: str = Field(..., min_length=2, max_length=48)
+    table_name: str = Field(..., min_length=2, max_length=64)
+    match_headers: list[str] = Field(..., min_length=1, max_length=100)
+    field_mapping: dict[str, str] = Field(..., min_length=1, max_length=100)
+    deal_type: str | None = Field(None, max_length=48)
+    asset_class: str | None = Field(None, max_length=48)
+    notes: str | None = Field(None, max_length=4000)
+
+
+class DocumentMappingResponse(BaseModel):
+    mapping_id: str
+    workspace_id: str
+    name: str
+    version: int
+    status: Literal["draft", "active", "retired"]
+    document_kind: str
+    table_name: str
+    deal_type: str | None = None
+    asset_class: str | None = None
+    match_headers: list[str]
+    field_mapping: dict[str, str]
+    notes: str | None = None
+    created_by_user_id: str
+    activated_by_user_id: str | None = None
+    activated_at: datetime | None = None
+    retired_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ExtractionRunResponse(BaseModel):
+    extraction_run_id: str
+    deal_document_id: str
+    extractor: str
+    status: str
+    mapping_ids: list[str]
+    coverage: dict[str, Any]
+    row_count: int
+    exception_count: int
+    error: str | None = None
+    completed_at: datetime
+    created_at: datetime
+
+
+class DocumentReextractionQueuedResponse(BaseModel):
+    deal_id: str
+    deal_document_id: str
+    extraction_status: Literal["pending"]
+
+
+class ProductionExceptionResponse(BaseModel):
+    production_exception_id: str
+    deal_id: str
+    deal_document_id: str
+    extraction_run_id: str | None = None
+    table_name: str
+    category: str
+    route: Literal[
+        "system_production", "client_evidence", "professional_judgment",
+    ]
+    severity: str
+    status: Literal["open", "resolved"]
+    title: str
+    detail: str
+    context: dict[str, Any]
+    assigned_user_id: str | None = None
+    resolution: str | None = None
+    resolved_by_user_id: str | None = None
+    resolved_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ProductionExceptionResolve(_StrictModel):
+    resolution: str = Field(..., min_length=3, max_length=4000)
 
 
 @router.get(
@@ -444,6 +542,7 @@ async def get_rent_roll(
     deal_id: str,
     deal_document_id: str | None = Query(None),
     review_status: ReviewStatus | None = Query(None),
+    validation_status: ValidationStatus | None = Query(None),
     occupancy_status: str | None = Query(None, max_length=32),
     q: str | None = Query(None, min_length=2, max_length=120),
     sort: Literal[
@@ -464,6 +563,7 @@ async def get_rent_roll(
         table_name="rent_roll",
         deal_document_id=deal_document_id,
         review_status=review_status,
+        validation_status=validation_status,
         filters={"occupancy_status": occupancy_status},
         q=q,
         sort=sort,
@@ -487,7 +587,9 @@ async def review_rent_roll_entry(
 ) -> dict[str, Any]:
     deal = await _load_deal(deal_id, auth, session, min_role="editor")
     row = await _load_row(session, auth, deal.id, "rent_roll", row_id)
-    _apply_review_update(row, body, auth.user_id)
+    _apply_review_update(
+        row, body, auth.user_id, table_name="rent_roll",
+    )
     await session.flush()
     await sync_document_review_status(
         session,
@@ -551,6 +653,7 @@ async def get_operating_statement(
     deal_id: str,
     deal_document_id: str | None = Query(None),
     review_status: ReviewStatus | None = Query(None),
+    validation_status: ValidationStatus | None = Query(None),
     statement_basis: Literal["actual", "budget", "pro_forma"] | None = Query(None),
     normalized_category: str | None = Query(None, max_length=80),
     q: str | None = Query(None, min_length=2, max_length=120),
@@ -572,6 +675,7 @@ async def get_operating_statement(
         table_name="operating_statement",
         deal_document_id=deal_document_id,
         review_status=review_status,
+        validation_status=validation_status,
         filters={
             "statement_basis": statement_basis,
             "normalized_category": normalized_category,
@@ -598,7 +702,9 @@ async def review_operating_statement_line(
 ) -> dict[str, Any]:
     deal = await _load_deal(deal_id, auth, session, min_role="editor")
     row = await _load_row(session, auth, deal.id, "operating_statement", row_id)
-    _apply_review_update(row, body, auth.user_id)
+    _apply_review_update(
+        row, body, auth.user_id, table_name="operating_statement",
+    )
     await session.flush()
     await sync_document_review_status(
         session,
@@ -663,6 +769,7 @@ async def get_lease_table(
     deal_id: str,
     deal_document_id: str | None = Query(None),
     review_status: ReviewStatus | None = Query(None),
+    validation_status: ValidationStatus | None = Query(None),
     record_type: Literal[
         "base_lease", "amendment", "current_effective",
     ] | None = Query(None),
@@ -686,6 +793,7 @@ async def get_lease_table(
         table_name="lease",
         deal_document_id=deal_document_id,
         review_status=review_status,
+        validation_status=validation_status,
         filters={"record_type": record_type, "is_current": is_current},
         q=q,
         sort=sort,
@@ -709,7 +817,9 @@ async def review_lease_record(
 ) -> dict[str, Any]:
     deal = await _load_deal(deal_id, auth, session, min_role="editor")
     row = await _load_row(session, auth, deal.id, "lease", row_id)
-    _apply_review_update(row, body, auth.user_id)
+    _apply_review_update(
+        row, body, auth.user_id, table_name="lease",
+    )
     await session.flush()
     await sync_document_review_status(
         session,
@@ -754,11 +864,15 @@ async def review_table_rows(
         for row_id in body.row_ids
     ]
     for row in rows:
-        mark_row_reviewed(
-            row,
-            user_id=auth.user_id,
-            review_status=body.review_status,
-        )
+        try:
+            mark_row_reviewed(
+                row,
+                user_id=auth.user_id,
+                review_status=body.review_status,
+                table_name=internal_name,
+            )
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     await session.flush()
     for deal_document_id in {row.deal_document_id for row in rows}:
@@ -857,6 +971,7 @@ async def get_native_review_table(
     table_name: str,
     deal_document_id: str | None = Query(None),
     review_status: ReviewStatus | None = Query(None),
+    validation_status: ValidationStatus | None = Query(None),
     q: str | None = Query(None, min_length=2, max_length=120),
     sort: str = Query("record_key", min_length=1, max_length=80),
     order: Literal["asc", "desc"] = Query("asc"),
@@ -873,6 +988,7 @@ async def get_native_review_table(
             table_name=table_name,
             deal_document_id=deal_document_id,
             review_status=review_status,
+            validation_status=validation_status,
             q=q,
             sort=sort,
             order=order,
@@ -991,6 +1107,218 @@ async def bulk_review_native_rows(
     }
 
 
+@router.post(
+    "/document-mappings",
+    response_model=DocumentMappingResponse,
+    status_code=201,
+)
+async def create_document_mapping(
+    body: DocumentMappingCreate = Body(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    await require_workspace_member(
+        body.workspace_id, auth, session, min_role="admin",
+    )
+    try:
+        row = await create_mapping_version(
+            session,
+            tenant_id=auth.tenant_id,
+            workspace_id=body.workspace_id,
+            user_id=auth.user_id,
+            **body.model_dump(exclude={"workspace_id"}),
+        )
+    except (DocumentMappingConflictError, ValueError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    await session.commit()
+    await session.refresh(row)
+    return serialize_mapping(row)
+
+
+@router.get(
+    "/document-mappings",
+    response_model=list[DocumentMappingResponse],
+)
+async def list_document_mappings(
+    workspace_id: str = Query(..., min_length=1, max_length=36),
+    document_kind: str | None = Query(None, max_length=48),
+    table_name: str | None = Query(None, max_length=64),
+    status: Literal["draft", "active", "retired"] | None = Query(None),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> list[dict[str, Any]]:
+    await require_workspace_member(workspace_id, auth, session)
+    stmt = select(FirmDocumentMappingRow).where(
+        FirmDocumentMappingRow.tenant_id == auth.tenant_id,
+        FirmDocumentMappingRow.workspace_id == workspace_id,
+    )
+    if document_kind:
+        stmt = stmt.where(FirmDocumentMappingRow.document_kind == document_kind)
+    if table_name:
+        stmt = stmt.where(FirmDocumentMappingRow.table_name == table_name)
+    if status:
+        stmt = stmt.where(FirmDocumentMappingRow.status == status)
+    rows = list((await session.scalars(
+        stmt.order_by(FirmDocumentMappingRow.name, FirmDocumentMappingRow.version.desc())
+    )).all())
+    return [serialize_mapping(row) for row in rows]
+
+
+@router.post(
+    "/document-mappings/{mapping_id}/activate",
+    response_model=DocumentMappingResponse,
+)
+async def activate_document_mapping(
+    mapping_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    row = await session.get(FirmDocumentMappingRow, mapping_id)
+    if row is None or row.tenant_id != auth.tenant_id:
+        raise HTTPException(404, "Document mapping not found")
+    await require_workspace_member(row.workspace_id, auth, session, min_role="admin")
+    try:
+        await activate_mapping(session, mapping=row, user_id=auth.user_id)
+    except DocumentMappingConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    await session.commit()
+    await session.refresh(row)
+    return serialize_mapping(row)
+
+
+@router.post(
+    "/deals/{deal_id}/documents/{document_id}/reextract",
+    status_code=202,
+    response_model=DocumentReextractionQueuedResponse,
+)
+async def reextract_deal_document(
+    deal_id: str,
+    document_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    deal = await _load_deal(deal_id, auth, session, min_role="editor")
+    document = await session.get(DealDocumentRow, document_id)
+    if (
+        document is None
+        or document.tenant_id != auth.tenant_id
+        or document.deal_id != deal.id
+    ):
+        raise HTTPException(404, "Deal document not found")
+    vault_file = await session.get(VaultFileRow, document.vault_file_id)
+    if vault_file is None or vault_file.tenant_id != auth.tenant_id:
+        raise HTTPException(409, "Canonical Vault file no longer exists")
+    document.extraction_status = "pending"
+    metadata = dict(document.metadata_ or {})
+    metadata.pop("cre_extraction_error", None)
+    document.metadata_ = metadata
+    processing_run = await enqueue_ready_deal_document(
+        session, document=document, vault_file=vault_file, force=True,
+    )
+    await session.commit()
+    if processing_run is not None:
+        schedule_deal_document_ingestion(
+            document, vault_file, run_id=processing_run.id,
+        )
+    return {
+        "deal_id": deal.id,
+        "deal_document_id": document.id,
+        "extraction_status": "pending",
+    }
+
+
+@router.get(
+    "/deals/{deal_id}/documents/{document_id}/extraction-runs",
+    response_model=list[ExtractionRunResponse],
+)
+async def list_document_extraction_runs(
+    deal_id: str,
+    document_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> list[dict[str, Any]]:
+    deal = await _load_deal(deal_id, auth, session)
+    document = await session.get(DealDocumentRow, document_id)
+    if (
+        document is None
+        or document.tenant_id != auth.tenant_id
+        or document.deal_id != deal.id
+    ):
+        raise HTTPException(404, "Deal document not found")
+    rows = list((await session.scalars(
+        select(DealDocumentExtractionRunRow).where(
+            DealDocumentExtractionRunRow.tenant_id == auth.tenant_id,
+            DealDocumentExtractionRunRow.deal_document_id == document.id,
+        ).order_by(DealDocumentExtractionRunRow.created_at.desc())
+    )).all())
+    return [_serialize_extraction_run(row) for row in rows]
+
+
+@router.get(
+    "/deals/{deal_id}/production-exceptions",
+    response_model=list[ProductionExceptionResponse],
+)
+async def list_production_exceptions(
+    deal_id: str,
+    status: Literal["open", "resolved"] | None = Query("open"),
+    route: Literal[
+        "system_production", "client_evidence", "professional_judgment",
+    ] | None = Query(None),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> list[dict[str, Any]]:
+    deal = await _load_deal(deal_id, auth, session)
+    stmt = select(DealProductionExceptionRow).where(
+        DealProductionExceptionRow.tenant_id == auth.tenant_id,
+        DealProductionExceptionRow.deal_id == deal.id,
+    )
+    if status:
+        stmt = stmt.where(DealProductionExceptionRow.status == status)
+    if route:
+        stmt = stmt.where(DealProductionExceptionRow.route == route)
+    rows = list((await session.scalars(
+        stmt.order_by(
+            DealProductionExceptionRow.severity.desc(),
+            DealProductionExceptionRow.created_at,
+        )
+    )).all())
+    return [_serialize_production_exception(row) for row in rows]
+
+
+@router.patch(
+    "/deals/{deal_id}/production-exceptions/{exception_id}/resolve",
+    response_model=ProductionExceptionResponse,
+)
+async def resolve_production_exception(
+    deal_id: str,
+    exception_id: str,
+    body: ProductionExceptionResolve = Body(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    deal = await _load_deal(deal_id, auth, session, min_role="editor")
+    row = await session.get(DealProductionExceptionRow, exception_id)
+    if (
+        row is None
+        or row.tenant_id != auth.tenant_id
+        or row.deal_id != deal.id
+    ):
+        raise HTTPException(404, "Production exception not found")
+    if row.route == "system_production":
+        raise HTTPException(
+            409,
+            "System-production exceptions can only be closed by successful "
+            "system execution; customer resolution cannot override them.",
+        )
+    row.status = "resolved"
+    row.resolution = body.resolution
+    row.resolved_by_user_id = auth.user_id
+    row.resolved_at = datetime.now(UTC)
+    await session.commit()
+    await session.refresh(row)
+    return _serialize_production_exception(row)
+
+
 async def _load_deal(
     deal_id: str, auth: AuthContext, session, *, min_role: str = "viewer",
 ) -> DealRow:
@@ -1032,7 +1360,9 @@ def _ensure_unique_keys(keys: list[str]) -> None:
         raise HTTPException(400, "record_key values must be unique within a source document")
 
 
-def _apply_review_update(row, body: BaseModel, user_id: str) -> None:
+def _apply_review_update(
+    row, body: BaseModel, user_id: str, *, table_name: str,
+) -> None:
     changes = body.model_dump(exclude_unset=True)
     review_status = changes.pop("review_status")
     if review_status == "corrected" and not changes:
@@ -1041,7 +1371,15 @@ def _apply_review_update(row, body: BaseModel, user_id: str) -> None:
         raise HTTPException(400, "Row values may only change with review_status=corrected")
     for field_name, value in changes.items():
         setattr(row, field_name, value)
-    mark_row_reviewed(row, user_id=user_id, review_status=review_status)
+    try:
+        mark_row_reviewed(
+            row,
+            user_id=user_id,
+            review_status=review_status,
+            table_name=table_name,
+        )
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 def _table_rows_response(deal_id, rows, total, offset, limit):
@@ -1074,10 +1412,51 @@ def _serialize_native(row) -> dict[str, Any]:
         "source_locator": row.source_locator or {},
         "raw_values": row.raw_values or {},
         "confidence": row.confidence,
+        "validation_status": row.validation_status,
+        "validation_findings": row.validation_findings or [],
         "review_status": row.review_status,
         "reviewed_by_user_id": row.reviewed_by_user_id,
         "reviewed_at": row.reviewed_at,
         "created_by_user_id": row.created_by_user_id,
+        "created_at": row.created_at,
+        "updated_at": row.updated_at,
+    }
+
+
+def _serialize_extraction_run(row) -> dict[str, Any]:
+    return {
+        "extraction_run_id": row.id,
+        "deal_document_id": row.deal_document_id,
+        "extractor": row.extractor,
+        "status": row.status,
+        "mapping_ids": row.mapping_ids or [],
+        "coverage": row.coverage or {},
+        "row_count": row.row_count,
+        "exception_count": row.exception_count,
+        "error": row.error,
+        "completed_at": row.completed_at,
+        "created_at": row.created_at,
+    }
+
+
+def _serialize_production_exception(row) -> dict[str, Any]:
+    return {
+        "production_exception_id": row.id,
+        "deal_id": row.deal_id,
+        "deal_document_id": row.deal_document_id,
+        "extraction_run_id": row.extraction_run_id,
+        "table_name": row.table_name,
+        "category": row.category,
+        "route": row.route,
+        "severity": row.severity,
+        "status": row.status,
+        "title": row.title,
+        "detail": row.detail,
+        "context": row.context or {},
+        "assigned_user_id": row.assigned_user_id,
+        "resolution": row.resolution,
+        "resolved_by_user_id": row.resolved_by_user_id,
+        "resolved_at": row.resolved_at,
         "created_at": row.created_at,
         "updated_at": row.updated_at,
     }

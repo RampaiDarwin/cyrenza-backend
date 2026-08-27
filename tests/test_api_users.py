@@ -62,6 +62,41 @@ class TestUpdateUserProfile:
         assert resp.status_code == 200
         assert resp.json()["username"] == "newname"
 
+    @pytest.mark.asyncio
+    async def test_professional_preferences_are_typed_and_separate(self, test_client):
+        await test_client.put(
+            "/v1/users/me",
+            headers=auth_headers(),
+            json={"preferences": {"theme": "dark"}},
+        )
+        updated = await test_client.put(
+            "/v1/users/me/professional-preferences",
+            headers=auth_headers(),
+            json={
+                "enabled": True,
+                "preferred_area_unit": "sqm",
+                "preferred_currency": "ZAR",
+                "response_detail": "concise",
+                "citation_presentation": "footnotes",
+                "output_conventions": ["Show values in millions when material."],
+            },
+        )
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["preferred_currency"] == "ZAR"
+        assert "never become Deal facts" in updated.json()["authority_boundary"]
+
+        profile = await test_client.get("/v1/users/me", headers=auth_headers())
+        assert profile.json()["preferences"]["theme"] == "dark"
+        assert profile.json()["preferences"]["professional"][
+            "preferred_area_unit"
+        ] == "sqm"
+
+        reset = await test_client.delete(
+            "/v1/users/me/professional-preferences", headers=auth_headers(),
+        )
+        assert reset.status_code == 200
+        assert reset.json()["preferred_area_unit"] == "firm_default"
+
 
 def test_user_profile_openapi_contract_is_typed(test_client):
     schema = test_client._transport.app.openapi()
@@ -70,6 +105,12 @@ def test_user_profile_openapi_contract_is_typed(test_client):
             "200"
         ]["content"]["application/json"]["schema"]
         assert response_schema["$ref"].endswith("/UserProfileResponse")
+    paths = schema["paths"]
+    assert paths["/v1/users/me/professional-preferences"]["get"]["responses"][
+        "200"
+    ]["content"]["application/json"]["schema"]["$ref"].endswith(
+        "/ProfessionalPreferencesResponse",
+    )
 
 
 class TestChangePassword:

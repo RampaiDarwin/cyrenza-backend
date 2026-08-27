@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -96,3 +97,28 @@ def test_empty_input_returns_empty(monkeypatch):
     _patch(monkeypatch)  # no key, but empty input must short-circuit before any check
     assert E.embed_batch([]) == []
     assert asyncio.run(E.async_embed_batch([])) == []
+
+
+def test_sync_client_closes_when_embedding_fails(monkeypatch):
+    _patch(monkeypatch, openai_api_key="sk-test")
+    client = MagicMock()
+    client.embeddings.create.side_effect = RuntimeError("provider failed")
+    monkeypatch.setattr(E, "_client", lambda *_args, **_kwargs: client)
+
+    with pytest.raises(RuntimeError, match="provider failed"):
+        E.embed_batch(["hello"])
+
+    client.close.assert_called_once_with()
+
+
+def test_async_client_closes_when_embedding_fails(monkeypatch):
+    _patch(monkeypatch, openai_api_key="sk-test")
+    client = MagicMock()
+    client.embeddings.create = AsyncMock(side_effect=RuntimeError("provider failed"))
+    client.close = AsyncMock()
+    monkeypatch.setattr(E, "_client", lambda *_args, **_kwargs: client)
+
+    with pytest.raises(RuntimeError, match="provider failed"):
+        asyncio.run(E.async_embed_batch(["hello"]))
+
+    client.close.assert_awaited_once_with()

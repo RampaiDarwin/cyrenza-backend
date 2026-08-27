@@ -88,6 +88,8 @@ class LLMProvider(ABC):
     Interface for LLM providers. Each yields normalized StreamEvents.
     """
 
+    _client: Any
+
     @property
     @abstractmethod
     def name(self) -> str: ...
@@ -112,6 +114,19 @@ class LLMProvider(ABC):
         thinking_effort: str | None = None,  # "high", "medium", "low" — for adaptive thinking
         tool_choice: Any = None,  # Phase A3 — None | "auto" | "any" | {"type": "tool", "name": "..."}
     ) -> AsyncIterator[StreamEvent]: ...
+
+    async def close(self) -> None:
+        """Release the persistent provider transport, if one was created."""
+        client = getattr(self, "_client", None)
+        self._client = None
+        if client is None:
+            return
+        close = getattr(client, "close", None)
+        if close is None:
+            return
+        result = close()
+        if asyncio.iscoroutine(result):
+            await result
 
 
 # =============================================================================
@@ -874,6 +889,24 @@ def get_provider(name: str) -> LLMProvider:
         else:
             raise ValueError(f"Unknown LLM provider: {name}")
     return _providers[name]
+
+
+async def close_llm_providers() -> None:
+    """Close and release every process-wide Assistant provider client."""
+    providers = list(_providers.values())
+    _providers.clear()
+    for provider in providers:
+        try:
+            await provider.close()
+        # One third-party cleanup failure must not prevent the remaining
+        # provider transports from being released during shutdown.
+        # rationale: shutdown cleanup is best-effort across independent providers
+        except Exception as exc:
+            logger.warning(
+                "llm_provider_close_failed",
+                provider=provider.name,
+                error=str(exc)[:200],
+            )
 
 
 async def _validated_stream(

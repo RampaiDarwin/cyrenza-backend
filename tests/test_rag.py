@@ -102,8 +102,11 @@ class TestEmbedText:
     """Tests for embedding functions with mocked OpenAI."""
 
     @patch("openai.OpenAI")
-    def test_embed_batch_calls_openai(self, mock_openai_cls):
+    def test_embed_batch_calls_openai(self, mock_openai_cls, monkeypatch):
+        from cyrenza.config import get_settings
         from cyrenza.rag.embeddings import embed_batch
+
+        monkeypatch.setattr(get_settings(), "openai_api_key", "test-key")
 
         mock_response = MagicMock()
         mock_response.data = [
@@ -116,10 +119,14 @@ class TestEmbedText:
         assert len(result) == 2
         assert result[0] == [0.1, 0.2, 0.3]
         assert result[1] == [0.4, 0.5, 0.6]
+        mock_openai_cls.return_value.close.assert_called_once_with()
 
     @patch("openai.OpenAI")
-    def test_embed_text_uses_cache(self, mock_openai_cls):
+    def test_embed_text_uses_cache(self, mock_openai_cls, monkeypatch):
+        from cyrenza.config import get_settings
         from cyrenza.rag.embeddings import embed_text
+
+        monkeypatch.setattr(get_settings(), "openai_api_key", "test-key")
 
         mock_response = MagicMock()
         mock_response.data = [MagicMock(embedding=[0.1, 0.2, 0.3])]

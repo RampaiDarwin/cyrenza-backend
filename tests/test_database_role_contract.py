@@ -34,6 +34,9 @@ def test_identity_role_cannot_read_cre_business_data() -> None:
     }
     for forbidden in ("deals", "vault_files", "firm_intelligence_records"):
         assert forbidden not in IDENTITY_TABLE_PRIVILEGES
+    assert IDENTITY_TABLE_PRIVILEGES["workspaces"] == (
+        "SELECT", "INSERT", "UPDATE",
+    )
 
 
 def test_platform_rls_policies_cover_every_tenant_table_it_can_access() -> None:

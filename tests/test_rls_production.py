@@ -2,8 +2,8 @@
 
 These tests prove that even if application code forgets ``WHERE
 tenant_id = X``, RLS still hides the other tenant's rows. They run
-against a real PostgreSQL instance configured by ``CYRENZA_TEST_DB_URL``
-(default ``postgresql+asyncpg://postgres:postgres@localhost:5432/cyrenza_test``).
+against a disposable real PostgreSQL instance configured explicitly by
+``CYRENZA_TEST_DB_URL``. The test never guesses a developer database.
 
 Skipped in the default unit-test job. Runs in the dedicated
 ``rls-integration`` CI job that boots a Postgres 15 service container.
@@ -24,10 +24,11 @@ pytestmark = pytest.mark.real_db
 
 
 def _test_db_url() -> str:
-    url = os.environ.get(
-        "CYRENZA_TEST_DB_URL",
-        "postgresql+asyncpg://postgres:postgres@localhost:5432/cyrenza_test",
-    )
+    url = os.environ.get("CYRENZA_TEST_DB_URL", "").strip()
+    if not url:
+        pytest.skip(
+            "real_db tests require an explicit disposable CYRENZA_TEST_DB_URL"
+        )
     if "postgresql" not in url:
         pytest.skip("real_db tests require PostgreSQL; got " + url)
     return url

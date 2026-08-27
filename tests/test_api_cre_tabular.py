@@ -75,6 +75,39 @@ async def _wait_for_run(test_client, deal_id: str, review_id: str, run_id: str):
 
 
 @pytest.mark.asyncio
+async def test_tabular_composes_deal_documents_without_manual_rows(test_client) -> None:
+    deal_id, document_ids = await _deal_with_documents(test_client)
+    created = await test_client.post(
+        f"/v1/deals/{deal_id}/tabular-reviews",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "title": "Document comparison",
+            "row_subject_type": "document",
+            "source_strategy": "all_deal_documents",
+        },
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["row_count"] == 2
+    review_id = created.json()["id"]
+    grid = await test_client.get(
+        f"/v1/deals/{deal_id}/tabular-reviews/{review_id}/grid",
+        headers=auth_headers(),
+    )
+    assert grid.status_code == 200, grid.text
+    assert {row["subject_id"] for row in grid.json()["rows"]} == set(document_ids)
+    assert len(grid.json()["row_sources"]) == 2
+
+    recomposed = await test_client.post(
+        f"/v1/deals/{deal_id}/tabular-reviews/{review_id}/compose",
+        headers=auth_headers(),
+        json={},
+    )
+    assert recomposed.status_code == 200, recomposed.text
+    assert recomposed.json()["created_rows"] == 0
+
+
+@pytest.mark.asyncio
 async def test_complete_tabular_review_governance_promotion_and_export(test_client) -> None:
     from cyrenza.models import (
         ExtractedFieldRow,
@@ -92,7 +125,7 @@ async def test_complete_tabular_review_governance_promotion_and_export(test_clie
             "purpose": "Determine current-effective anchor lease economics",
             "row_subject_type": "document_group",
             "instructions": "Read the base lease with every amendment as one legal chain.",
-            "source_strategy": "row_grouped",
+            "source_strategy": "selected",
         },
     )
     assert created.status_code == 201, created.text
@@ -240,6 +273,38 @@ async def test_complete_tabular_review_governance_promotion_and_export(test_clie
         json={"action": "lock", "cell_ids": [cap_cell["id"]]},
     )
     assert locked.status_code == 200, locked.text
+
+    position = await test_client.get(
+        f"/v1/deals/{deal_id}/tabular-reviews/{review_id}/position",
+        headers=reviewer_headers,
+    )
+    assert position.status_code == 200, position.text
+    assert position.json()["can_accept"] is True
+    assert position.json()["blocking_exception_count"] == 0
+    accepted = await test_client.post(
+        f"/v1/deals/{deal_id}/tabular-reviews/{review_id}/acceptance",
+        headers=reviewer_headers,
+        json={
+            "decision": "accepted",
+            "note": "The completed schedule has no unresolved material exceptions.",
+        },
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["status"] == "accepted"
+    assert accepted.json()["accepted_by_user_id"] == "tabular-reviewer"
+
+    output_context = await test_client.get(
+        f"/v1/deals/{deal_id}/tabular-reviews/{review_id}/output-context",
+        headers=reviewer_headers,
+    )
+    assert output_context.status_code == 200, output_context.text
+    assert output_context.json()["production_ready"] is True
+    assert output_context.json()["rows"][0]["values"] == {
+        "rebuilt_noi": 42_000_000,
+        "purchase_price": 480_000_000,
+        "going_in_cap_rate": pytest.approx(0.0875),
+    }
+    assert output_context.json()["exceptions"] == []
 
     promoted = await test_client.post(
         f"/v1/deals/{deal_id}/tabular-reviews/{review_id}/promote",
@@ -716,6 +781,12 @@ async def test_tabular_service_streams_sources_and_marks_dependents_stale(db_ses
         conditions=[{"column_id": "c1", "operator": "equals", "value": "2032-03-31"}],
         created_by_user_id="u",
     )
+    transitive = DealTabularColumnRow(
+        id="c4", tenant_id="t", workspace_id="w", deal_id="d", review_id="r",
+        key="notice_risk", label="Notice risk", instruction="Assess notice risk",
+        data_type="text", mode="analysis", position=3,
+        dependency_column_ids=["c2"], created_by_user_id="u",
+    )
     subject = DealTabularSubjectRow(
         id="row", tenant_id="t", workspace_id="w", deal_id="d", review_id="r",
         record_key="anchor", label="Anchor", subject_type="document_group",
@@ -730,9 +801,20 @@ async def test_tabular_service_streams_sources_and_marks_dependents_stale(db_ses
         idempotency_key="run-12345678", target_column_ids=["c1"], target_row_ids=["row"],
         total_cells=1, created_by_user_id="u",
     )
+    direct_dependent_cell = DealTabularCellRow(
+        id="dependent-cell", tenant_id="t", workspace_id="w", deal_id="d",
+        review_id="r", row_id="row", column_id="c2", value="12 months",
+        execution_status="completed",
+    )
+    transitive_dependent_cell = DealTabularCellRow(
+        id="transitive-cell", tenant_id="t", workspace_id="w", deal_id="d",
+        review_id="r", row_id="row", column_id="c4", value="Low",
+        execution_status="completed",
+    )
     db_session.add_all([
         tenant, user, workspace, deal, file, document, review,
-        first, dependent, conditional, subject, source, run,
+        first, dependent, conditional, transitive, subject, source, run,
+        direct_dependent_cell, transitive_dependent_cell,
     ])
     await db_session.commit()
 
@@ -750,13 +832,35 @@ async def test_tabular_service_streams_sources_and_marks_dependents_stale(db_ses
             }],
         }
 
-    async def fake_source_payloads(session, row_id):
-        return [{"deal_document_id": "doc", "filename": "lease.pdf", "content": "lease text"}]
+    async def fake_source_payloads(session, row_id, column):
+        return [{
+            "source_key": "deal_document:doc",
+            "source_type": "deal_document",
+            "source_id": "doc",
+            "deal_document_id": "doc",
+            "filename": "lease.pdf",
+            "content": (
+                "The term expires on 31 March 2032. "
+                "The renewal option notice is 12 months."
+            ),
+            "source_hash": "lease-v1",
+            "citation_marker": None,
+        }]
 
     from unittest.mock import patch
     with patch("cyrenza.cre.tabular._source_payloads", fake_source_payloads):
-        result = await execute_run(db_session, "run", executor=executor)
+        streamed_events = []
+
+        async def collect_event(event_type, payload):
+            streamed_events.append((event_type, payload))
+
+        result = await execute_run(
+            db_session, "run", executor=executor, event_callback=collect_event,
+        )
     assert result.status == "completed"
+    assert [event_type for event_type, _ in streamed_events] == [
+        "run_started", "cell_completed", "run_completed",
+    ]
     cell = await db_session.scalar(select(DealTabularCellRow).where(
         DealTabularCellRow.row_id == "row", DealTabularCellRow.column_id == "c1",
     ))
@@ -766,6 +870,10 @@ async def test_tabular_service_streams_sources_and_marks_dependents_stale(db_ses
     ).order_by(DealTabularCellSourceRow.page_number))).all())
     assert [item.page_number for item in evidence] == [14, 15]
     assert evidence[0].quoted_text == "expires on 31 March 2032"
+    await db_session.refresh(direct_dependent_cell)
+    await db_session.refresh(transitive_dependent_cell)
+    assert direct_dependent_cell.execution_status == "stale"
+    assert transitive_dependent_cell.execution_status == "stale"
     events = list((await db_session.scalars(select(DealTabularRunEventRow).where(
         DealTabularRunEventRow.run_id == "run",
     ).order_by(DealTabularRunEventRow.sequence))).all())
@@ -803,3 +911,59 @@ async def test_tabular_service_streams_sources_and_marks_dependents_stale(db_ses
         DealTabularCellRow.column_id == "c3",
     ))
     assert conditional_cell.value == "12 months"
+
+    conflict_column = DealTabularColumnRow(
+        id="c5", tenant_id="t", workspace_id="w", deal_id="d", review_id="r",
+        key="current_rent", label="Current rent", instruction="Establish current rent",
+        data_type="money", mode="extraction", position=4,
+        format_config={"reconciliation": {"materiality": "material"}},
+        created_by_user_id="u",
+    )
+    conflict_run = DealTabularRunRow(
+        id="conflict-run", tenant_id="t", workspace_id="w",
+        deal_id="d", review_id="r", idempotency_key="conflict-run-12345678",
+        target_column_ids=["c5"], target_row_ids=["row"],
+        total_cells=1, created_by_user_id="u",
+    )
+    db_session.add_all([conflict_column, conflict_run])
+    await db_session.commit()
+
+    from cyrenza.cre.tabular import TabularConflictError
+
+    async def conflicting_executor(column, row, sources, dependency_values):
+        raise TabularConflictError(
+            {
+                "value": 100,
+                "sources": [{
+                    "source_key": "deal_document:doc",
+                    "quoted_text": "Current rent is 100",
+                }],
+            },
+            {
+                "value": 120,
+                "sources": [{
+                    "source_key": "deal_document:doc",
+                    "quoted_text": "Current rent is 120",
+                }],
+            },
+        )
+
+    with patch("cyrenza.cre.tabular._source_payloads", fake_source_payloads):
+        conflict_result = await execute_run(
+            db_session, "conflict-run", executor=conflicting_executor,
+        )
+    assert conflict_result.status == "partial"
+    from cyrenza.models import DealDiligenceIssueRow, DealVarianceRow
+
+    variance = await db_session.scalar(select(DealVarianceRow).where(
+        DealVarianceRow.deal_id == "d",
+        DealVarianceRow.category == "tabular_reconciliation",
+    ))
+    assert variance is not None
+    assert variance.left_value["value"] == 100
+    assert variance.right_value["value"] == 120
+    assert variance.materiality == "material"
+    issue = await db_session.scalar(select(DealDiligenceIssueRow).where(
+        DealDiligenceIssueRow.source_variance_id == variance.id,
+    ))
+    assert issue is not None

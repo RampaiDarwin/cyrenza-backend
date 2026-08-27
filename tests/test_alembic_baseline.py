@@ -31,10 +31,11 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def _test_db_url() -> str:
-    url = os.environ.get(
-        "CYRENZA_TEST_DB_URL",
-        "postgresql+asyncpg://postgres:postgres@localhost:5432/cyrenza_test",
-    )
+    url = os.environ.get("CYRENZA_TEST_DB_URL", "").strip()
+    if not url:
+        pytest.skip(
+            "real_db tests require an explicit disposable CYRENZA_TEST_DB_URL"
+        )
     if "postgresql" not in url:
         pytest.skip("real_db tests require PostgreSQL; got " + url)
     return url

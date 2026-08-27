@@ -62,6 +62,10 @@ class ToolContext:
     conversation_id: str | None = None  # Correct FK for ArtifactRow
     message_id: str | None = None       # Links artifact to assistant message
     deal_id: str | None = None          # Active CRE deal, when the action is deal-scoped
+    professional_work_id: str | None = None
+    active_surface: str | None = None
+    active_component_id: str | None = None
+    active_selection: dict[str, Any] | None = None
     accumulated_text: str = ""          # Full LLM response text so far (for artifact content)
     agent_prompt: str = ""              # Calling capability's prompt (for artifact production)
     agent_name: str = ""               # Display name of calling agent (for document cover pages)
@@ -161,6 +165,10 @@ class ToolResult:
     # Phase D (2026-05-15) — optional ≤120-char preview surfaced on the
     # tool_result SSE chip. See dataclass docstring for the rationale.
     preview_text: str | None = None
+    # Deliberate customer-facing structure. Raw ``data`` remains model-facing
+    # and available to privileged result inspection; the frontend renders only
+    # this narrow, tool-authored projection when it is present.
+    presentation: dict[str, Any] | None = None
 
     def to_content_string(self) -> str:
         """Format result for the LLM."""
@@ -174,11 +182,13 @@ class ToolResult:
         data: dict[str, Any],
         execution_time_ms: float = 0.0,
         preview_text: str | None = None,
+        presentation: dict[str, Any] | None = None,
     ) -> ToolResult:
         return cls(
             data=data,
             execution_time_ms=execution_time_ms,
             preview_text=preview_text,
+            presentation=presentation,
         )
 
     @classmethod

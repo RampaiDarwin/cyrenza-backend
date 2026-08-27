@@ -115,6 +115,7 @@ def _restricted_environment(
     mode: str,
     max_rows: int | None = None,
     sheet_name: str | None = None,
+    timeout_seconds: int | None = None,
 ) -> dict[str, str]:
     environment = {
         key: value
@@ -125,7 +126,9 @@ def _restricted_environment(
         "CYRENZA_PARSER_MODE": mode,
         "CYRENZA_PARSER_MEMORY_MB": str(settings.vault_parser_memory_mb),
         "CYRENZA_PARSER_OUTPUT_MB": str(settings.vault_parser_max_output_mb),
-        "CYRENZA_PARSER_CPU_SECONDS": str(settings.vault_parser_timeout_seconds),
+        "CYRENZA_PARSER_CPU_SECONDS": str(
+            timeout_seconds or settings.vault_parser_timeout_seconds
+        ),
         "CYRENZA_PARSER_MAX_ROWS": str(max_rows or 0),
         "CYRENZA_PARSER_SHEET": sheet_name or "",
         "CYRENZA_PARSER_REQUIRE_SECCOMP": (
@@ -133,6 +136,18 @@ def _restricted_environment(
         ),
     })
     return environment
+
+
+def _parser_timeout_seconds(settings, document_type: str) -> int:
+    ordinary = getattr(settings, "vault_parser_timeout_seconds", 120)
+    if not isinstance(ordinary, (int, float)) or ordinary <= 0:
+        ordinary = 120
+    if document_type not in {"pdf", "image"}:
+        return int(ordinary)
+    ocr_timeout = getattr(settings, "vault_ocr_parser_timeout_seconds", 900)
+    if not isinstance(ocr_timeout, (int, float)) or ocr_timeout <= 0:
+        ocr_timeout = 900
+    return int(max(ordinary, ocr_timeout))
 
 
 async def _execute_worker(
@@ -274,6 +289,52 @@ async def extract_bytes_isolated(
     still untrusted documents. Keeping this entry point here prevents native
     PDF/OCR libraries from ever loading into the API process.
     """
+    payload = await _extract_bytes_isolated(
+        raw_bytes,
+        document_type,
+        pages=pages,
+        strategy=strategy,
+        mode="text",
+    )
+    return IsolatedTextResult(
+        text=str(payload.get("text") or ""),
+        extraction_method=str(payload.get("extraction_method") or "unknown"),
+        ocr_used=bool(payload.get("ocr_used")),
+        pages=tuple(payload.get("pages") or ()),
+    )
+
+
+async def extract_quality_bytes_isolated(
+    raw_bytes: bytes,
+    document_type: str,
+    *,
+    pages: str | None = None,
+    strategy: str | None = None,
+) -> dict:
+    """Return the complete quality payload for ephemeral corpus evidence.
+
+    The corpus runner must exercise the same untrusted-document boundary as a
+    Vault upload.  A bytes entry point avoids copying evaluation evidence into
+    configured object storage while retaining the parser process, resource
+    limits, OCR path, table recovery and workbook inspection.
+    """
+    return await _extract_bytes_isolated(
+        raw_bytes,
+        document_type,
+        pages=pages,
+        strategy=strategy,
+        mode="quality",
+    )
+
+
+async def _extract_bytes_isolated(
+    raw_bytes: bytes,
+    document_type: str,
+    *,
+    pages: str | None,
+    strategy: str | None,
+    mode: str,
+) -> dict:
     settings = get_settings()
     max_input = int(getattr(settings, "max_file_size_mb", 100)) * 1024 * 1024
     if len(raw_bytes) > max_input:
@@ -289,7 +350,10 @@ async def extract_bytes_isolated(
         input_path.write_bytes(raw_bytes)
         input_path.chmod(0o400)
 
-        environment = _restricted_environment(settings, mode="text")
+        timeout_seconds = _parser_timeout_seconds(settings, document_type)
+        environment = _restricted_environment(
+            settings, mode=mode, timeout_seconds=timeout_seconds,
+        )
         command = _parser_command(
             work_dir=work_dir,
             input_path=input_path,
@@ -306,15 +370,10 @@ async def extract_bytes_isolated(
             command=command,
             output_path=output_path,
             environment=environment,
-            timeout_seconds=float(settings.vault_parser_timeout_seconds),
+            timeout_seconds=float(timeout_seconds),
             max_output_bytes=int(settings.vault_parser_max_output_mb) * 1024 * 1024,
         )
-    return IsolatedTextResult(
-        text=str(payload.get("text") or ""),
-        extraction_method=str(payload.get("extraction_method") or "unknown"),
-        ocr_used=bool(payload.get("ocr_used")),
-        pages=tuple(payload.get("pages") or ()),
-    )
+    return payload
 
 
 async def extract_quality_isolated(
@@ -323,12 +382,14 @@ async def extract_quality_isolated(
     *,
     backend: str | None = None,
     pages: str | None = None,
+    strategy: str | None = None,
 ) -> dict:
     return await _run_isolated(
         storage_path,
         document_type,
         backend=backend,
         pages=pages,
+        strategy=strategy,
         mode="quality",
     )
 
@@ -386,11 +447,13 @@ async def _run_isolated(
                 await destination.write(chunk)
         input_path.chmod(0o400)
 
+        timeout_seconds = _parser_timeout_seconds(settings, document_type)
         allowed_env = _restricted_environment(
             settings,
             mode=mode,
             max_rows=max_rows,
             sheet_name=sheet_name,
+            timeout_seconds=timeout_seconds,
         )
         command = _parser_command(
             work_dir=work_dir,
@@ -409,7 +472,7 @@ async def _run_isolated(
             command=command,
             output_path=output_path,
             environment=allowed_env,
-            timeout_seconds=float(settings.vault_parser_timeout_seconds),
+            timeout_seconds=float(timeout_seconds),
             max_output_bytes=max_output,
         )
 
@@ -418,6 +481,7 @@ __all__ = [
     "IsolatedTextResult",
     "ParserBoundaryError",
     "extract_bytes_isolated",
+    "extract_quality_bytes_isolated",
     "extract_quality_isolated",
     "extract_tabular_isolated",
     "extract_text_isolated",

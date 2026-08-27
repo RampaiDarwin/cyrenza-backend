@@ -1,65 +1,64 @@
-# Cyrenza Backend — repo-level operational targets.
+# Cyrenza backend engineering entry points.
 
-PYTHON ?= python3
-.PHONY: help stack-up stack-down stack-logs vault-infra-up vault-infra-down \
-        migrate slice1-app walk \
-        ci ci-fast ci-list ci-install-hooks
-
-help:
-	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) \
-		| awk 'BEGIN {FS = ":.*?## "}; {printf "  %-30s %s\n", $$1, $$2}'
-
-# ---------------------------------------------------------------------------
-# Phase 2 — Slice 1 (finance credit memo) on real infra
-#   Runbook: docs/runbooks/slice1_credit_memo.md
-#   1) put a Gemini key WITH quota in .env (GOOGLE_API_KEY=...)
-#   2) make stack-up
-#   3) make slice1-app        # in one terminal (runs migrations on boot)
-#   4) make walk              # in another — walks signup->memo->re-login
-# ---------------------------------------------------------------------------
+UV ?= uv
 COMPOSE ?= docker compose
-VENV_PY ?= .venv/bin/python
+FRONTEND ?= ../Cyrenza-Platform-Vite
+CONFIRM ?=
 
-stack-up: ## Bring up local infra (Postgres + Redis + Weaviate) in the background
-	$(COMPOSE) up -d postgres redis weaviate
+.PHONY: help doctor infra-up infra-down infra-logs postgres-up postgres-down \
+	db-rebuild migrate dev contracts-check contracts-update test ci ci-fast \
+	ci-list ci-install-hooks
 
-stack-down: ## Stop local infra (keeps data volumes)
-	$(COMPOSE) stop postgres redis weaviate
+help: ## Show the supported local engineering commands
+	@grep -E '^[a-zA-Z_-]+:.*?##' $(MAKEFILE_LIST) \
+		| awk 'BEGIN {FS = ":.*?## "}; {printf "  %-24s %s\n", $$1, $$2}'
 
-stack-logs: ## Tail local infra logs
-	$(COMPOSE) logs -f postgres redis weaviate
+doctor: ## Verify the local toolchain, database identities, baseline, and frontend contract
+	$(UV) run python -m scripts.development_doctor --frontend $(FRONTEND)
 
-vault-infra-up: ## Bring up local S3-compatible storage and ClamAV for the secure Vault gate
-	$(COMPOSE) up -d minio clamav
+infra-up: ## Start Redis, Weaviate, MinIO, and ClamAV (not PostgreSQL)
+	$(COMPOSE) up -d redis weaviate minio clamav
 
-vault-infra-down: ## Stop local secure Vault test infrastructure (keeps test volumes)
-	$(COMPOSE) stop minio clamav
+infra-down: ## Stop the non-database local infrastructure without deleting volumes
+	$(COMPOSE) stop redis weaviate minio clamav
 
-migrate: ## Apply Alembic migrations to DATABASE_URL (deploy-step / Cloud Run Job path)
-	$(VENV_PY) -m scripts.migrate
+infra-logs: ## Follow logs for the non-database local infrastructure
+	$(COMPOSE) logs -f redis weaviate minio clamav
 
-slice1-app: ## Run local Cyrenza with repository .env precedence
-	$(VENV_PY) -m scripts.run_local
+postgres-up: ## Start the optional containerized local PostgreSQL administrator on port 5433
+	$(COMPOSE) up -d postgres
 
-walk: ## Walk Slice 1 end-to-end (signup->login->credit memo->persist->re-login) vs a running app
-	$(VENV_PY) -m scripts.slice1_walk
+postgres-down: ## Stop optional containerized local PostgreSQL without deleting its volume
+	$(COMPOSE) stop postgres
 
-# ---------------------------------------------------------------------------
-# Local CI stopgap — mirrors the PR-tier jobs in .github/workflows/ci.yml.
-#   GitHub Actions has never run on this repo (account-level block; the fix is
-#   in GitHub billing/verification settings, not code). Until Actions works,
-#   these targets enforce the same gates locally.
-#   Runbook: docs/runbooks/local_ci.md
-# ---------------------------------------------------------------------------
-ci: ## Run all PR-tier CI gates locally (lint, types, security, unit, CRE acceptance)
-	$(PYTHON) scripts/run_ci.py --full
+db-rebuild: ## Rebuild only cyrenza_cre_enterprise; requires CONFIRM=cyrenza_cre_enterprise
+	$(UV) run python -m scripts.postgres.rebuild_local_development \
+		--confirm "$(CONFIRM)" --seed-development-identity
 
-ci-fast: ## Run the fast pre-push subset (lint + types + security + contract gates)
-	$(PYTHON) scripts/run_ci.py --fast
+migrate: ## Apply the clean Alembic baseline or subsequent migrations with the migration role
+	$(UV) run python -m scripts.migrate
 
-ci-list: ## Print the local-CI gate table (what runs, what is skipped + why)
-	$(PYTHON) scripts/run_ci.py --list
+dev: ## Run the one local FastAPI process using the repository .env
+	$(UV) run python -m scripts.run_local
 
-ci-install-hooks: ## Install the git pre-push hook that runs `make ci-fast`
+contracts-check: ## Verify the reviewed backend contract and synchronized workspace types
+	$(UV) run python -m scripts.sync_frontend_contract --frontend $(FRONTEND)
+
+contracts-update: ## Review, lock, copy, regenerate, and validate the backend/frontend API contract
+	$(UV) run python -m scripts.sync_frontend_contract --frontend $(FRONTEND) --update
+
+test: ## Run the isolated backend unit suite; real infrastructure requires explicit CI gates
+	$(UV) run pytest tests/ -m "not integration and not chaos and not real_db and not real_redis and not e2e"
+
+ci: ## Run all local PR-tier gates
+	$(UV) run python scripts/run_ci.py --full
+
+ci-fast: ## Run the fast pre-push gates
+	$(UV) run python scripts/run_ci.py --fast
+
+ci-list: ## List every local CI gate and its infrastructure requirements
+	$(UV) run python scripts/run_ci.py --list
+
+ci-install-hooks: ## Install the repository pre-push hook
 	git config core.hooksPath scripts/githooks
 	@echo "pre-push hook installed (core.hooksPath = scripts/githooks)"

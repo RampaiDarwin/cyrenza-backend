@@ -2,8 +2,16 @@
 
 ## Product
 
-Cyrenza is a professional commercial real estate work platform. The product has
-four user-facing sections:
+The company is **Cyrenza, Inc.** The public brand is **Cyrenza**. Do not
+reclassify the company or product as a South African entity or geographically
+limited offering.
+
+Cyrenza is building software-delivered professional-production capacity for
+commercial real estate firms. A client delegates a bounded assignment and
+provides the relevant evidence, approved assumptions, and required output.
+Cyrenza's system produces and validates reviewable work; the client's
+professionals provide institutional judgment, approve the work, and retain
+final authority. The product has four user-facing sections:
 
 - Home: the Cyrenza assistant and conversation history.
 - Deals: the system of record for CRE transactions and the bounded
@@ -29,6 +37,15 @@ This does not create a Portfolio product. Tabular Reviews, deterministic
 Analysis, diligence findings, and deliverables are native components of
 professional work; Decision gates remain separate.
 
+Internal CRE experts work on Cyrenza, not on client Deals. They define and
+validate evidence contracts, deterministic methods, professional-work
+standards, evaluation corpora, materiality, and capability-readiness gates.
+They do not prepare, review, approve, or clear exceptions for customer work and
+must never become a hidden manual-production fallback. A system-production
+exception is resolved by the product or fails explicitly; client-evidence and
+reserved professional-judgment exceptions return to the client's authorized
+professional.
+
 ## Runtime
 
 Cyrenza is one FastAPI service and one process. It uses PostgreSQL, Redis,
@@ -47,8 +64,8 @@ Core packages:
 - `cyrenza/pipeline/`: agent loop, context, tools, and SSE.
 - `cyrenza/tools/`: CRE analysis, Vault, evidence, and artifact tools.
 - `cyrenza/agents/definitions/commercial_real_estate/`: CRE skills.
-- `cyrenza/agents/definitions/_system/`: Cyrenza concierge and internal CRE
-  reviewers.
+- `cyrenza/agents/definitions/_system/`: code-owned concierge or automated
+  evaluation definitions where present; never human CRE-expert delivery.
 - `cyrenza/connectors/`: Gmail, Outlook, Google Drive, OneDrive, and CoStar.
 - `cyrenza/security/`: authentication, tenant isolation, RLS, walls, audit,
   retention, and data sovereignty.

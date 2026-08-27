@@ -9,6 +9,11 @@ from typing import Any
 
 import structlog
 
+from cyrenza.cre.document_production import (
+    build_extraction_coverage,
+    record_extraction_result,
+    select_active_mapping,
+)
 from cyrenza.cre.native_review_tables import (
     native_table_definition,
     native_tables_for_document,
@@ -18,6 +23,8 @@ from cyrenza.cre.source_tables import (
     SUPPORTED_CRE_TABLE_TYPES,
     read_cre_table_candidates,
     source_security_gate,
+    table_candidate_coverage,
+    table_candidate_is_complete,
     table_source_locator,
 )
 from cyrenza.models import (
@@ -184,6 +191,13 @@ async def ingest_native_review_document(
                     metadata = dict(document.metadata_ or {})
                     metadata["cre_extraction_error"] = str(exc)[:500]
                     document.metadata_ = metadata
+                    await record_extraction_result(
+                        session,
+                        document=document,
+                        extractor="native",
+                        status="failed",
+                        error=str(exc)[:500],
+                    )
                     await session.commit()
         # rationale: failure-state persistence is best effort and must not hide the original ingestion failure
         except Exception:
@@ -246,11 +260,49 @@ async def _ingest(deal_document_id: str, *, session_factory) -> NativeTableInges
         candidates = await read_cre_table_candidates(file_row, max_rows=5000)
         extracted: dict[str, int] = {}
         mappings: dict[str, dict[str, str]] = {}
+        mapping_ids: dict[str, str] = {}
+        coverage: dict[str, dict[str, Any]] = {}
+        partial_tables: list[str] = []
         for table_name in table_names:
-            selected = _select_candidate(table_name, candidates)
+            governed = await _select_governed_candidate(
+                session,
+                table_name=table_name,
+                candidates=candidates,
+                document=document,
+                deal=deal,
+                property_row=property_row,
+            )
+            selected = governed[:2] if governed else _select_candidate(table_name, candidates)
             if selected is None:
+                candidate = candidates[0] if candidates else {}
+                normalized = candidate.get("normalized") or {}
+                headers = list(
+                    normalized.get("headers") or candidate.get("headers") or []
+                )
+                source_rows = list(
+                    normalized.get("rows") or candidate.get("rows") or []
+                )
+                coverage[table_name] = build_extraction_coverage(
+                    table_name=table_name,
+                    headers=headers,
+                    source_rows=source_rows,
+                    source_mapping={},
+                    output_rows=[],
+                    mapping=None,
+                )
                 continue
             candidate, mapping = selected
+            if not table_candidate_is_complete(candidate):
+                source_coverage = table_candidate_coverage(candidate)
+                coverage[table_name] = {
+                    **source_coverage,
+                    "required_target_field_coverage": 0.0,
+                    "row_yield": 0.0,
+                    "output_row_count": 0,
+                }
+                partial_tables.append(table_name)
+                continue
+            mapping_row = governed[2] if governed else None
             inputs = _build_inputs(
                 table_name=table_name,
                 candidate=candidate,
@@ -266,18 +318,49 @@ async def _ingest(deal_document_id: str, *, session_factory) -> NativeTableInges
                 inputs=inputs,
                 user_id=document.linked_by_user_id or deal.created_by_user_id,
                 update_document_status=owns_document_status,
+                system_validate=True,
             )
             extracted[table_name] = len(rows)
             mappings[table_name] = mapping
+            if mapping_row:
+                mapping_ids[table_name] = mapping_row.id
+            normalized = candidate.get("normalized") or {}
+            headers = list(
+                normalized.get("headers") or candidate.get("headers") or []
+            )
+            source_rows = list(
+                normalized.get("rows") or candidate.get("rows") or []
+            )
+            coverage[table_name] = build_extraction_coverage(
+                table_name=table_name,
+                headers=headers,
+                source_rows=source_rows,
+                source_mapping=mapping,
+                output_rows=rows,
+                mapping=mapping_row,
+            )
         metadata = dict(document.metadata_ or {})
         metadata["cre_native_table_mappings"] = mappings
+        metadata["cre_native_table_mapping_ids"] = mapping_ids
         metadata["cre_native_table_counts"] = extracted
-        if extracted:
+        if partial_tables:
+            if owns_document_status:
+                document.extraction_status = "requires_advanced"
+            error = (
+                "Source coverage is incomplete for: "
+                + ", ".join(sorted(partial_tables))
+                + "; no partial table rows were admitted"
+            )
+            metadata["cre_extraction_error"] = error
+            metadata["cre_partial_native_tables"] = sorted(partial_tables)
+            status = "requires_advanced"
+            record_status = "partial"
+        elif extracted:
             if owns_document_status:
                 document.extraction_status = "extracted"
-                document.review_status = "unreviewed"
             metadata.pop("cre_extraction_error", None)
             status = "extracted"
+            record_status = status
             error = None
         else:
             if owns_document_status:
@@ -285,7 +368,16 @@ async def _ingest(deal_document_id: str, *, session_factory) -> NativeTableInges
             error = "No applicable CRE table headers were recognized"
             metadata["cre_extraction_error"] = error
             status = "needs_mapping"
+            record_status = status
         document.metadata_ = metadata
+        await record_extraction_result(
+            session,
+            document=document,
+            extractor="native",
+            status=record_status,
+            coverage=coverage,
+            error=error,
+        )
         await session.commit()
         return NativeTableIngestionResult(
             status=status, tables=extracted, error=error,
@@ -313,6 +405,41 @@ def _select_candidate(
             best = (candidate, mapping)
             best_score = score
     return best
+
+
+async def _select_governed_candidate(
+    session, *, table_name, candidates, document, deal, property_row,
+):
+    required = {
+        column["key"]
+        for column in native_table_definition(table_name)["columns"]
+        if column["required"]
+    }
+    ranked = []
+    for candidate in candidates:
+        normalized = candidate.get("normalized") or {}
+        headers = list(normalized.get("headers") or candidate.get("headers") or [])
+        selected = await select_active_mapping(
+            session,
+            document=document,
+            deal=deal,
+            property_row=property_row,
+            table_name=table_name,
+            headers=headers,
+        )
+        if selected is None:
+            continue
+        mapping_row, mapping = selected
+        if not required <= set(mapping.values()):
+            continue
+        source_rows = list(normalized.get("rows") or candidate.get("rows") or [])
+        ranked.append((len(mapping), len(source_rows), candidate, mapping, mapping_row))
+    if not ranked:
+        return None
+    _score, _rows, candidate, mapping, mapping_row = max(
+        ranked, key=lambda item: (item[0], item[1]),
+    )
+    return candidate, mapping, mapping_row
 
 
 def _map_headers(definition: dict, headers: list[Any]) -> dict[str, str]:

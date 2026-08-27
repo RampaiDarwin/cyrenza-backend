@@ -52,6 +52,7 @@ async def _seed_artifact(test_client) -> str:
             title="Test artifact", format="docx",
             storage_path=f"artifacts/{art_id}.docx",
             download_url=f"/v1/artifacts/{art_id}/download",
+            metadata_={"material_state": "conversation_working_material"},
             size_bytes=1024, version=1, is_latest=True,
         ))
         await session.commit()
@@ -90,6 +91,14 @@ _MEMBER_ENDPOINTS = [
     ("delete", "/v1/artifacts/{aid}"),
 ]
 
+_MEMBER_MUTATION_ENDPOINTS = [
+    ("/v1/artifacts/{aid}/save-to-vault", {}),
+    (
+        "/v1/artifacts/{aid}/continue-as-professional-work",
+        {"deal_id": "not-visible", "instruction": "Continue this work."},
+    ),
+]
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method,template", _MEMBER_ENDPOINTS)
@@ -108,6 +117,21 @@ async def test_artifact_endpoint_enforces_membership(test_client, method, templa
         f"{method.upper()} {template}: expected 403 for a non-member, got "
         f"{resp.status_code} — {resp.text[:200]}"
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("template,payload", _MEMBER_MUTATION_ENDPOINTS)
+async def test_artifact_mutation_enforces_editor_membership(
+    test_client, template, payload,
+):
+    art_id = await _seed_artifact(test_client)
+    outsider = await _make_outsider(test_client)
+    response = await test_client.post(
+        template.format(aid=art_id),
+        json=payload,
+        headers=auth_headers(user_id=outsider, tenant_id=_TENANT, role="user"),
+    )
+    assert response.status_code == 403, response.text
 
 
 # Non-storage endpoints that should return 200 for the owner (download/view

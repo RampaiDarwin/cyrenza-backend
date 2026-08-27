@@ -6,6 +6,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from tests.conftest import auth_headers
+
 
 @pytest.mark.asyncio
 async def test_acquisition_from_documents_to_firm_intelligence(
@@ -288,6 +290,7 @@ async def test_acquisition_from_documents_to_firm_intelligence(
     from cyrenza.tools.deal_analysis import DealAnalysisTool
     from cyrenza.tools.deal_decision import DealDecisionTool
     from cyrenza.tools.firm_intelligence import FirmIntelligenceTool
+    from cyrenza.tools.professional_work import ProfessionalWorkTool
     from cyrenza.tools.tabular_review import DealReviewTool
 
     async with factory() as assistant_session:
@@ -360,25 +363,51 @@ async def test_acquisition_from_documents_to_firm_intelligence(
             "cyrenza.vault.storage.store_artifact",
             AsyncMock(return_value=("artifacts/test/output", "https://signed/output")),
         )
+        work_tool = ProfessionalWorkTool()
+        analysis_work = await work_tool.safe_execute({
+            "action": "create",
+            "assignment_type": "acquisition_analysis",
+            "subject_type": "deal",
+            "title": "Harbour Exchange acquisition analysis",
+            "purpose": "Underwrite the acquisition from reviewed Deal evidence.",
+            "expected_outputs": ["underwriting_model"],
+        }, assistant_ctx)
+        assert analysis_work.is_error is False, analysis_work.error_message
+        analysis_work_id = analysis_work.data["professional_work_id"]
         analysis_tool = DealAnalysisTool()
         analysis = await analysis_tool.safe_execute({
             "action": "run",
+            "professional_work_id": analysis_work_id,
             "inputs": {"cap_rate": "0.08", "annual_rate": "0.09"},
         }, assistant_ctx)
         assert analysis.is_error is False, analysis.error_message
         run_id = analysis.data["run"]["run_id"]
         assert analysis.data["run"]["status"] == "completed"
-        analysis_review = await analysis_tool.safe_execute({
-            "action": "review",
-            "run_id": run_id,
-            "review_status": "approved",
-            "note": "Approved after source-table and diligence review.",
+        analysis_review = await test_client.post(
+            f"/v1/deals/deal-transaction-e2e/analysis/runs/{run_id}/review",
+            headers=auth_headers(),
+            json={
+                "review_status": "approved",
+                "note": "Approved after source-table and diligence review.",
+            },
+        )
+        assert analysis_review.status_code == 200, analysis_review.text
+
+        decision_work = await work_tool.safe_execute({
+            "action": "create",
+            "assignment_type": "decision_materials",
+            "subject_type": "deal",
+            "title": "Harbour Exchange investment decision materials",
+            "purpose": "Prepare the evidence-backed investment package.",
+            "expected_outputs": ["investment_committee_memo"],
         }, assistant_ctx)
-        assert analysis_review.is_error is False, analysis_review.error_message
+        assert decision_work.is_error is False, decision_work.error_message
+        decision_work_id = decision_work.data["professional_work_id"]
 
         decision_tool = DealDecisionTool()
         package = await decision_tool.safe_execute({
             "action": "prepare",
+            "professional_work_id": decision_work_id,
             "underwriting_run_id": run_id,
             "recommendation": "approve",
             "executive_summary": (
@@ -401,32 +430,30 @@ async def test_acquisition_from_documents_to_firm_intelligence(
         package_id = package.data["package"]["package_id"]
         checkpoint_id = package.data["checkpoints"][0]["checkpoint_id"]
 
-        approver_ctx = ToolContext(
-            tenant_id="test-tenant-456",
-            workspace_id="test-ws-001",
-            user_id="transaction-e2e-approver",
-            db=assistant_session,
-            redis=AsyncMock(),
-            deal_id="deal-transaction-e2e",
-            tenant_role="user",
-            enforce_authorization=True,
+        approval = await test_client.patch(
+            f"/v1/deals/deal-transaction-e2e/decision-packages/{package_id}"
+            f"/checkpoints/{checkpoint_id}",
+            headers=auth_headers(
+                user_id="transaction-e2e-approver", role="user",
+            ),
+            json={
+                "decision": "approved",
+                "note": "Approved on verified downside case.",
+            },
         )
-        approval = await decision_tool.safe_execute({
-            "action": "decide_checkpoint",
-            "package_id": package_id,
-            "checkpoint_id": checkpoint_id,
-            "decision": "approved",
-            "note": "Approved on verified downside case.",
-        }, approver_ctx)
-        assert approval.is_error is False, approval.error_message
+        assert approval.status_code == 200, approval.text
 
-        final = await decision_tool.safe_execute({
-            "action": "finalize",
-            "package_id": package_id,
-            "decision": "approved",
-            "rationale": "The reconciled operating case supports the proposed basis.",
-        }, assistant_ctx)
-        assert final.is_error is False, final.error_message
+        final = await test_client.post(
+            f"/v1/deals/deal-transaction-e2e/decision-packages/{package_id}/finalize",
+            headers=auth_headers(),
+            json={
+                "decision": "approved",
+                "rationale": (
+                    "The reconciled operating case supports the proposed basis."
+                ),
+            },
+        )
+        assert final.status_code == 200, final.text
 
         intelligence = await FirmIntelligenceTool().safe_execute({
             "action": "search",
@@ -436,4 +463,15 @@ async def test_acquisition_from_documents_to_firm_intelligence(
             "limit": 100,
         }, assistant_ctx)
         assert intelligence.is_error is False, intelligence.error_message
-        assert intelligence.data["records"] == []
+        records = intelligence.data["records"]
+        assert intelligence.data["canonical_count"] == len(records)
+        assert intelligence.data["legacy_record_count"] == 0
+        assert {record["family"] for record in records} == {
+            "standards", "precedent",
+        }
+        assert all(record["citation_marker"].startswith("[FIRM:") for record in records)
+        assert any(
+            record["record_kind"] == "precedent"
+            and record["deal_id"] == "deal-transaction-e2e"
+            for record in records
+        )

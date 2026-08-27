@@ -18,6 +18,97 @@ DEAL_TYPES = (
     "asset_review",
 )
 
+# A Deal's stage is its commercial position, not the status of document
+# processing or Professional Work.  Each transaction type therefore owns its
+# own lifecycle.  The frontend consumes this registry through the Deal contract
+# endpoint instead of maintaining an acquisition-shaped list of stages.
+DEAL_STAGES_BY_TYPE = {
+    "acquisition": (
+        "screening", "underwriting", "offer", "under_contract",
+        "due_diligence", "closing", "closed", "passed",
+    ),
+    "refinance": (
+        "identified", "sizing", "lender_market", "underwriting", "credit",
+        "commitment", "closing", "funded", "passed",
+    ),
+    "debt_placement": (
+        "mandate", "lender_outreach", "term_sheets", "lender_selection",
+        "credit", "commitment", "closing", "funded", "passed",
+    ),
+    "development": (
+        "opportunity", "site_control", "feasibility", "predevelopment",
+        "entitlements", "design", "financing", "construction", "lease_up",
+        "stabilized", "completed", "passed",
+    ),
+    "lease_transaction": (
+        "requirement", "market_search", "touring", "proposals", "loi",
+        "lease_negotiation", "executed", "commenced", "passed",
+    ),
+    "disposition": (
+        "hold_sell", "preparation", "marketed", "bids", "bafo",
+        "buyer_selected", "under_contract", "due_diligence", "closing",
+        "closed", "withdrawn",
+    ),
+    "workout": (
+        "watchlist", "triggered", "assessment", "strategy", "negotiation",
+        "execution", "monitoring", "resolved",
+    ),
+    "asset_review": (
+        "opened", "analysis", "recommendation", "authorized_action",
+        "monitoring", "completed",
+    ),
+}
+
+DEAL_INITIAL_STAGES = {
+    deal_type: stages[0] for deal_type, stages in DEAL_STAGES_BY_TYPE.items()
+}
+
+# A terminal commercial stage closes the live transaction matter.  This is
+# deliberately separate from Professional Work completion and Decision
+# authority: work can finish before the Deal, and a Decision can exist without
+# the transaction ultimately closing.  Deal record status follows these
+# terminal commercial outcomes unless a caller explicitly places the record on
+# hold or archives it.
+DEAL_TERMINAL_STAGES = {
+    "acquisition": frozenset({"closed", "passed"}),
+    "refinance": frozenset({"funded", "passed"}),
+    "debt_placement": frozenset({"funded", "passed"}),
+    "development": frozenset({"stabilized", "completed", "passed"}),
+    "lease_transaction": frozenset({"commenced", "passed"}),
+    "disposition": frozenset({"closed", "withdrawn"}),
+    "workout": frozenset({"resolved"}),
+    "asset_review": frozenset({"completed"}),
+}
+
+# Economic anchors are typed because a purchase price, requested loan amount,
+# development cost and workout exposure are not the same professional fact.
+DEAL_HEADLINE_AMOUNT_TYPES = {
+    "acquisition": ("guide_price", "proposed_purchase_price", "purchase_price"),
+    "refinance": ("payoff_amount", "requested_proceeds"),
+    "debt_placement": ("requested_loan_amount",),
+    "development": ("total_development_cost", "capital_requirement"),
+    "lease_transaction": ("annual_base_rent", "occupancy_cost"),
+    "disposition": ("target_sale_price", "expected_sale_price"),
+    "workout": ("outstanding_exposure",),
+    "asset_review": (),
+}
+
+DEAL_DEFAULT_HEADLINE_AMOUNT_TYPES = {
+    deal_type: (amount_types[0] if amount_types else None)
+    for deal_type, amount_types in DEAL_HEADLINE_AMOUNT_TYPES.items()
+}
+
+DEAL_INITIAL_ASSIGNMENT_TYPES = {
+    "acquisition": "deal_screening",
+    "refinance": "refinance_analysis",
+    "debt_placement": "credit_analysis",
+    "development": "development_analysis",
+    "lease_transaction": "lease_economics",
+    "disposition": "disposition_analysis",
+    "workout": "workout_analysis",
+    "asset_review": "asset_strategy_review",
+}
+
 ASSET_CLASSES = (
     "office",
     "retail",
@@ -109,6 +200,7 @@ PROFESSIONAL_ASSIGNMENT_SURFACES = {
     "disposition_analysis": "analysis",
     "workout_analysis": "analysis",
     "asset_strategy_review": "analysis",
+    "valuation_analysis": "analysis",
     "lender_comparison": "tabular",
     "bid_comparison": "tabular",
     "draw_review": "tabular",
@@ -168,6 +260,31 @@ def assert_known_deal_type(deal_type: str) -> str:
     return deal_type
 
 
+def initial_deal_stage(deal_type: str) -> str:
+    return DEAL_INITIAL_STAGES[assert_known_deal_type(deal_type)]
+
+
+def assert_known_deal_stage(deal_type: str, stage: str) -> str:
+    known_type = assert_known_deal_type(deal_type)
+    if stage not in DEAL_STAGES_BY_TYPE[known_type]:
+        raise ValueError(f"Unsupported {known_type} Deal stage: {stage}")
+    return stage
+
+
+def assert_known_headline_amount_type(
+    deal_type: str,
+    amount_type: str | None,
+) -> str | None:
+    known_type = assert_known_deal_type(deal_type)
+    if amount_type is None:
+        return None
+    if amount_type not in DEAL_HEADLINE_AMOUNT_TYPES[known_type]:
+        raise ValueError(
+            f"Unsupported {known_type} headline amount type: {amount_type}",
+        )
+    return amount_type
+
+
 def assert_known_document_kind(document_kind: str) -> str:
     if document_kind not in DOCUMENT_KINDS:
         raise ValueError(f"Unsupported CRE document kind: {document_kind}")
@@ -176,16 +293,25 @@ def assert_known_document_kind(document_kind: str) -> str:
 
 __all__ = [
     "ASSET_CLASSES",
+    "DEAL_DEFAULT_HEADLINE_AMOUNT_TYPES",
+    "DEAL_HEADLINE_AMOUNT_TYPES",
+    "DEAL_INITIAL_ASSIGNMENT_TYPES",
+    "DEAL_INITIAL_STAGES",
     "DEAL_PROPERTY_ROLES",
     "DEAL_ANALYSIS_TITLES",
     "DEAL_ANALYSIS_ASSIGNMENT_TYPES",
     "DEAL_DECISION_LABELS",
     "DEAL_REQUIRED_EVIDENCE",
     "DEAL_TYPES",
+    "DEAL_STAGES_BY_TYPE",
+    "DEAL_TERMINAL_STAGES",
     "DOCUMENT_KINDS",
     "PROFESSIONAL_ASSIGNMENT_SURFACES",
     "PROFESSIONAL_WORK_STATUSES",
     "PROFESSIONAL_WORK_SUBJECT_TYPES",
+    "assert_known_deal_stage",
     "assert_known_deal_type",
+    "assert_known_headline_amount_type",
     "assert_known_document_kind",
+    "initial_deal_stage",
 ]

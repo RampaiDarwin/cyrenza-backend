@@ -24,7 +24,6 @@ import time
 import httpx
 
 BASE = os.environ.get("CYRENZA_BASE_URL", "http://localhost:8000").rstrip("/")
-AGENT_ID = os.environ.get("SLICE2_AGENT_ID", "cre-investment-memo")
 DOCS_DIR = pathlib.Path(__file__).resolve().parent / "slice2_docs"
 DOCS = [
     ("atlantic_quarter_rent_roll.csv", "text/csv"),
@@ -157,7 +156,6 @@ def main() -> int:
     r = client.post("/v1/chat/completions", headers=auth, json={
         "message": PROMPT,
         "workspace_id": workspace_id,
-        "agent_id": AGENT_ID,
         "stream": False,
     })
     dt = time.time() - t0

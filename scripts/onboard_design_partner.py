@@ -22,7 +22,7 @@ Against a deployed pilot:
 
 Optional:
     --password     set explicitly (otherwise generated and printed once)
-    --smoke        after indexing, ask the cre-credit-memo agent one
+    --smoke        after indexing, ask Cyrenza one
                    short vault-grounded question (NO artifact — fast)
                    to prove retrieval works end-to-end
     --industries   defaults to commercial_real_estate
@@ -201,9 +201,7 @@ def main() -> int:
         r = client.post("/v1/chat/completions", headers=auth, json={
             "message": SMOKE_PROMPT,
             "workspace_id": workspace_id,
-            "agent_id": "cre-rent-roll",
             "stream": False,
-            "skip_planning": True,
         })
         dt = time.time() - t0
         ok = r.status_code == 200 and len((r.json() or {}).get("content", "")) > 200

@@ -1,10 +1,22 @@
 # Cyrenza: product position and investment case
 
+> **Company-position authority:** The company constitution, formal definition,
+> internal CRE-expert boundary, initial design-partner assignment, target
+> client, and external-claim boundary are locked in
+> [`../strategy/cyrenza_company_decisions_2026-08-24.md`](../strategy/cyrenza_company_decisions_2026-08-24.md).
+> This document has been reconciled to that record. Architecture language below
+> describes the product; it must not be substituted for the company category.
+
 ## The position
 
-Cyrenza is the transaction operating platform for commercial real estate
-firms. It turns fragmented Deal evidence into reviewable property economics,
-governed human decisions, and permanent institutional learning.
+Cyrenza, Inc. is building software-delivered professional-production capacity
+for commercial real estate firms. A firm delegates bounded work; Cyrenza's
+system produces and validates it; the firm's professionals provide judgment,
+approve the work, and retain final authority.
+
+The product is the connected production system through which that work moves.
+It turns fragmented Deal evidence into reviewable property economics, governed
+human decisions, and permanent institutional learning.
 
 It is not a generic AI workspace, document chatbot, project manager, CRM, or
 browser replacement for Excel. AI is one execution layer inside the product;
@@ -70,22 +82,30 @@ The model provider is replaceable. The transaction record, evidence lineage,
 calculation discipline, workflow state, permissions, decisions, and outcome
 history are the product and the compounding moat.
 
-## How Cyrenza approaches software as a service
+## The production business
 
 Traditional SaaS gives professionals an empty tool and asks them to configure,
 populate, and operate it. An AI wrapper gives them a prompt box and asks them to
 judge an answer.
 
-Cyrenza behaves more like a professional operating service delivered through
-software. It accepts the messy package, prepares the Deal, structures the CRE
-evidence, surfaces material exceptions, maintains the work product, runs
-deterministic analysis, prepares the decision record, and preserves what the
-firm learned. The professional reviews, corrects, exercises judgment, and
+Cyrenza sells bounded reviewable work and contracted production capacity
+delivered through software. The system accepts the agreed package, prepares the
+Deal, structures the CRE evidence, surfaces material exceptions, maintains the
+work product, runs deterministic analysis, prepares the decision record, and
+preserves what the firm learned. The client's professional provides
+institutional judgment, resolves reserved questions, reviews, corrects, and
 approves.
 
-That service model is durable beyond an AI cycle because its promise is a
-defined, traceable CRE work product—not autonomous intelligence or model
-novelty.
+Cyrenza's internal CRE experts improve the production system. They define and
+validate methods, evidence contracts, evaluation corpora, professional-work
+standards, and readiness thresholds. They do not perform, review, approve, or
+rescue client assignments. Unsupported production fails explicitly until the
+product capability is deliberately improved and re-evaluated.
+
+This model is durable beyond an AI cycle because its promise is a defined,
+traceable CRE work product—not autonomous intelligence or model novelty—and
+because production volume is intended to grow materially faster than human
+production headcount.
 
 ## Why it may deserve funding
 

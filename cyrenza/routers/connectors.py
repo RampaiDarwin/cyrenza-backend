@@ -92,6 +92,8 @@ class ConfiguredConnectorResponse(BaseModel):
     last_sync_at: datetime | None = None
     last_sync_status: str | None = None
     sync_count: int | None = None
+    verification_status: str = "unverified"
+    verification_checked_at: datetime | None = None
     created_at: datetime | None = None
 
 
@@ -102,6 +104,11 @@ class ConfiguredConnectorListResponse(BaseModel):
 class ConnectorSyncResponse(BaseModel):
     sync_started: bool
     connector_id: str
+    sync_id: str
+
+
+class ConnectorImportRequest(BaseModel):
+    resource_ids: list[str] = Field(..., min_length=1, max_length=100)
 
 
 class ConnectorSyncLogResponse(BaseModel):
@@ -133,6 +140,22 @@ class ConnectorResourceListResponse(BaseModel):
 
 class ConnectorOAuthAuthorizeResponse(BaseModel):
     authorize_url: str
+
+
+class ConnectorVerificationCheckResponse(BaseModel):
+    check: str
+    status: str
+    summary: str
+    details: dict = Field(default_factory=dict)
+
+
+class ConnectorVerificationResponse(BaseModel):
+    connector_type: str
+    status: str
+    proof_level: str
+    checked_at: datetime
+    checks: list[ConnectorVerificationCheckResponse]
+    claim_boundary: str
 
 
 # ---------------------------------------------------------------------------
@@ -188,6 +211,8 @@ async def list_configured_connectors(
                 "last_sync_at": r.last_sync_at,
                 "last_sync_status": r.last_sync_status,
                 "sync_count": r.sync_count,
+                "verification_status": r.verification_status,
+                "verification_checked_at": r.verification_checked_at,
                 "created_at": r.created_at,
             }
             for r in rows
@@ -295,6 +320,8 @@ async def connect_api_key(
         "workspace_id": config_row.workspace_id,
         "is_active": True,
         "sync_schedule": config_row.sync_schedule,
+        "verification_status": config_row.verification_status,
+        "verification_checked_at": config_row.verification_checked_at,
         "created_at": config_row.created_at,
     }
 
@@ -468,13 +495,105 @@ async def trigger_sync(
             "This source is queried on demand and does not run document syncs",
         )
 
-    from cyrenza.connectors.sync_engine import _execute_connector_sync
+    from cyrenza.connectors.sync_engine import (
+        _acquire_sync_lock,
+        _execute_connector_sync,
+        _release_sync_lock,
+        enqueue_connector_sync,
+    )
     from cyrenza.observability.task_manager import spawn as _spawn_task
-    _spawn_task("connector_sync", _execute_connector_sync(connector_id))
+    if not await _acquire_sync_lock(connector_id):
+        raise HTTPException(409, "This connected source is already syncing")
+    try:
+        sync_id = await enqueue_connector_sync(
+            session, config_row=config_row, trigger="manual",
+        )
+        _spawn_task(
+            "connector_sync",
+            _execute_connector_sync(connector_id, sync_log_id=sync_id),
+        )
+    # rationale: any failure after taking the distributed connector lock must
+    # release it; enqueue and task scheduling can raise backend-specific errors.
+    except Exception:
+        await _release_sync_lock(connector_id)
+        raise
 
     await log_activity(auth, "connector.sync.triggered", "connector", connector_id, db=session)
 
-    return {"sync_started": True, "connector_id": connector_id}
+    return {
+        "sync_started": True,
+        "connector_id": connector_id,
+        "sync_id": sync_id,
+    }
+
+
+@router.post(
+    "/connectors/{connector_id}/imports",
+    response_model=ConnectorSyncResponse,
+)
+async def import_connector_items(
+    connector_id: str,
+    body: ConnectorImportRequest,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Durably import selected provider files, folders, or mail threads."""
+    config_row = await session.get(ConnectorConfigRow, connector_id)
+    if (
+        config_row is None
+        or config_row.tenant_id != auth.tenant_id
+        or not config_row.is_active
+    ):
+        raise HTTPException(404, "Connected source not found")
+    await require_workspace_member(
+        config_row.workspace_id, auth, session, min_role="editor",
+    )
+    if config_row.connector_type not in {
+        "gmail", "outlook", "google_drive", "onedrive",
+    }:
+        raise HTTPException(409, "This source does not import Vault evidence")
+    resource_ids = list(dict.fromkeys(
+        resource_id.strip() for resource_id in body.resource_ids
+        if resource_id.strip()
+    ))
+    if not resource_ids:
+        raise HTTPException(400, "Select at least one source item to import")
+
+    from cyrenza.connectors.sync_engine import (
+        _acquire_sync_lock,
+        _execute_connector_sync,
+        _release_sync_lock,
+        enqueue_connector_sync,
+    )
+    from cyrenza.observability.task_manager import spawn
+
+    if not await _acquire_sync_lock(connector_id):
+        raise HTTPException(409, "This connected source is already syncing")
+    try:
+        sync_id = await enqueue_connector_sync(
+            session,
+            config_row=config_row,
+            trigger="vault_import",
+            resource_ids=resource_ids,
+        )
+        spawn(
+            "connector_vault_import",
+            _execute_connector_sync(connector_id, sync_log_id=sync_id),
+        )
+    # rationale: any failure after taking the distributed connector lock must
+    # release it; enqueue and task scheduling can raise backend-specific errors.
+    except Exception:
+        await _release_sync_lock(connector_id)
+        raise
+    await log_activity(
+        auth, "connector.import.triggered", "connector_sync", sync_id,
+        db=session,
+    )
+    return {
+        "sync_started": True,
+        "connector_id": connector_id,
+        "sync_id": sync_id,
+    }
 
 
 @router.patch(
@@ -508,8 +627,15 @@ async def patch_connector(
         config_row.next_sync_at = _compute_next_sync(body.sync_schedule)
     if body.config is not None:
         config_row.config = body.config
+        config_row.verification_status = "unverified"
+        config_row.verification_checked_at = None
+        config_row.verification_report = {}
     if body.is_active is not None:
         config_row.is_active = body.is_active
+        if not body.is_active:
+            config_row.verification_status = "unverified"
+            config_row.verification_checked_at = None
+            config_row.verification_report = {}
     if body.display_name is not None:
         config_row.display_name = body.display_name
 
@@ -521,6 +647,8 @@ async def patch_connector(
         "is_active": config_row.is_active,
         "sync_schedule": config_row.sync_schedule,
         "next_sync_at": config_row.next_sync_at,
+        "verification_status": config_row.verification_status,
+        "verification_checked_at": config_row.verification_checked_at,
     }
 
 
@@ -641,6 +769,7 @@ async def list_connector_resources(
         db=session,
         redis=get_redis(),
         encryption_key=settings.connector_encryption_key,
+        connector_id=config_row.id,
     )
 
     resources = await connector.list_resources(ctx)
@@ -701,6 +830,7 @@ async def browse_connector_items(
         db=session,
         redis=get_redis(),
         encryption_key=settings.connector_encryption_key,
+        connector_id=config_row.id,
     )
     try:
         page = await browse_connected_source(
@@ -721,3 +851,48 @@ async def browse_connector_items(
         "parent_id": page.parent_id,
         "query": page.query,
     }
+
+
+@router.post(
+    "/connectors/{connector_id}/verify",
+    response_model=ConnectorVerificationResponse,
+)
+async def verify_connector_configuration(
+    connector_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Verify this exact account through provider read and ingestion evidence."""
+    config_row = await session.get(ConnectorConfigRow, connector_id)
+    if (
+        config_row is None
+        or config_row.tenant_id != auth.tenant_id
+        or not config_row.is_active
+    ):
+        raise HTTPException(404, "Connected source not found")
+    await require_workspace_member(
+        config_row.workspace_id, auth, session, min_role="admin",
+    )
+    from cyrenza.connectors.verification import verify_configured_connector
+    from cyrenza.db import get_redis
+
+    report = await verify_configured_connector(
+        session,
+        config=config_row,
+        user_id=auth.user_id,
+        redis=get_redis(),
+        encryption_key=settings.connector_encryption_key,
+    )
+    await log_activity(
+        auth,
+        "connector.verification.checked",
+        "connector",
+        connector_id,
+        details={
+            "status": report["status"],
+            "proof_level": report["proof_level"],
+        },
+        db=session,
+    )
+    await session.commit()
+    return report

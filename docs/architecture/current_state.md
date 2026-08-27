@@ -1,6 +1,6 @@
 # Current Backend State
 
-**Observed:** 2026-08-21
+**Observed:** 2026-08-27
 
 This records the implemented repository state. It is not a production,
 professional-services, security, or compliance certification. Live identity,
@@ -8,8 +8,8 @@ licensed data and model-provider contracts remain environment-specific.
 
 ## Product Boundary
 
-Cyrenza is one professional CRE production platform with four user-facing
-sections:
+The current Cyrenza product is one professional CRE production system with four
+user-facing sections:
 
 - Home: one Cyrenza Assistant and conversation history.
 - Deals: authoritative transaction state and professional work.
@@ -17,8 +17,14 @@ sections:
 - Firm Intelligence: reusable firm judgment, precedent and actual outcomes.
 
 The backend is one FastAPI service. It contains no user-facing agent catalog,
-generic workflow product, or multi-industry runtime. Seven small internal CRE
+generic workflow product, or multi-industry runtime. Eight small internal CRE
 capability packs route one Assistant into authoritative domain tools.
+
+Internal CRE experts are a product-and-quality function, not a client-delivery
+function. The runtime must never depend on them to prepare, review, approve,
+clear exceptions for, or manually rescue customer assignments. Unsupported
+production fails explicitly or returns a client-evidence or reserved
+professional-judgment exception to the client's authorized professional.
 
 ## Implemented Transaction Spine
 
@@ -68,9 +74,12 @@ The service records:
 - source cut-off and versioned outputs;
 - deterministic, evidential, policy and professional-judgment evaluations;
 - T0-T4 findings, corrections and resolution;
-- active human-review sessions and role-cost configuration;
+- production exceptions separated into `system_production`, `client_evidence`,
+  and `professional_judgment`; system failures cannot be manually overridden;
+- active customer professional-review sessions and customer role-cost
+  configuration;
 - acceptance or rejection and the accepted version;
-- internal review-cost, first-pass, escalation and material-error metrics;
+- customer review-cost, first-pass, escalation and material-error metrics;
 - a responsibility manifest proving the evidence, policy, review and authority
   boundary applied to the delivered version.
 
@@ -107,26 +116,38 @@ wiki.
 - local, GCS or S3-compatible object storage;
 - SSE for Assistant, Intake and Tabular progress;
 - Gmail, Outlook, Google Drive, OneDrive and CoStar connector boundaries;
-- 208 typed OpenAPI paths at this observed revision.
+- 276 typed OpenAPI paths and 350 HTTP operations at this observed revision.
 
-## Verified on 2026-08-21
+## Verified on 2026-08-27
 
-- Python compilation, Ruff and Mypy: clean;
+- Python compilation, Ruff and Mypy across 354 source files: clean;
 - repository-local Bandit medium/high gate: clean;
 - dependency audit: no known vulnerabilities;
-- frontend-generated OpenAPI contract refreshed from the running backend;
-- full backend suite: 4,062 passed, 40 skipped and 42 explicitly deselected;
-- final OpenAPI, operational-script, provider, policy, Assistant and CRE
-  transaction regressions after that full run: 91 passed;
-- real PostgreSQL and Redis gate: 29 passed, one deliberately skipped;
-- least-privilege database-role and RLS checks: passed;
-- native Weaviate tenant-isolation test: passed;
-- secure Vault ClamAV -> MinIO -> OCR -> PostgreSQL -> download test: passed;
-- empty-database Alembic upgrade: passed.
+- reviewed OpenAPI lock, backend snapshot, generated frontend types and
+  frontend type contract: synchronized;
+- isolated backend suite: 4,516 passed, 41 intentionally skipped and 42
+  infrastructure/e2e cases explicitly deselected;
+- complete deterministic CRE transaction acceptance: passed;
+- real PostgreSQL gate against a disposable database: 14 passed and one
+  deliberate environment skip;
+- real Redis gate against a disposable instance: 15 passed;
+- clean local baseline: 109 application tables plus Alembic's version table,
+  five least-privilege database identities, and 232 RLS policies;
+- frontend lint, type check, 152 tests and production build: passed;
+- live Bedrock Assistant SSE: 61 live events, 61 replayed events, durable
+  conversation state, and a durable generated title;
+- live acquisition walk: Property and Deal creation, three CRE source files,
+  29 reviewed normalized rows, reconciliation, diligence, deterministic
+  Analysis and XLSX, independent approval, final Decision, active Standard,
+  and Deal Precedent: passed; and
+- authenticated local browser acceptance: Home, Deals, Vault, Standards, Deal
+  Precedent, Performance Learning, persisted conversation reload, and the
+  existing Deal-side SidePeek assistant all rendered against the rebuilt
+  database without an application error.
 
-The CI fast gate was also repaired to validate the current single-Assistant,
-seven-capability architecture. It no longer targets the deleted legacy
-multi-agent `produces` system.
+The CI gate validates the current single-Assistant, eight-capability
+architecture. It does not target the deleted legacy multi-agent `produces`
+system.
 
 ## Remaining External Acceptance
 
@@ -136,8 +157,6 @@ run after internal contract and infrastructure validation:
 - authenticated Auth0 browser acceptance using a preparer and a distinct
   independent approver (the tenant/JWKS/management-API preflight has passed);
 - Google and Microsoft OAuth imports;
-- full live Assistant SSE acceptance (the active Bedrock Haiku, Sonnet and Opus
-  routes and the configured embedding route have passed provider preflight);
 - licensed CoStar entitlement;
 - production-style cloud storage credentials and Linux sandbox controls.
 
@@ -146,3 +165,18 @@ technical: run anonymised or legally usable CRE source packages blind, compare
 Cyrenza outputs with accepted professional work, measure T3/T4 escape,
 first-pass acceptance, reviewer time and outcome accuracy, and expand scope
 only when that evidence supports it.
+
+The measurement boundary now exists in the backend. Controlled fixtures are
+separated from pilot/client evidence; production versions record manual
+intervention; accepted work aggregates turnaround, review time and cost,
+first-pass acceptance, rework, T3/T4 escape, and customer delegation signals.
+The document corpus also requires permission references, immutable source
+hashes, CRE ground-truth adjudication, and individual promotion thresholds for
+all 33 document kinds. No document family currently becomes empirically ready
+from generated fixtures alone.
+
+Connected sources have the same proof boundary. OAuth completion or a healthy
+credential is not enough: the explicit connector verification contract observes
+provider read scope, pagination where available, a completed sync, exact
+connector provenance on Vault files, and trusted ingestion completion. Licensed
+CoStar access remains external acceptance until a real paid query is observed.

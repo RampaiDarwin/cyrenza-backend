@@ -1,9 +1,10 @@
 """Durable Deal Intake endpoints before a transaction becomes authoritative."""
+
 from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -26,20 +27,30 @@ from cyrenza.cre.deal_intake import (
     confirm_intake,
     intake_file_rows,
     prepare_intake,
+    proposal_is_complete,
     refresh_intake_summary,
 )
 from cyrenza.models import (
+    ConversationRow,
     DealIntakeEventRow,
     DealIntakeFileRow,
     DealIntakeRow,
+    UserActionRequestRow,
     VaultFileRow,
 )
 
 router = APIRouter(tags=["cre-deal-intake"])
 
 IntakeStatus = Literal[
-    "draft", "receiving", "processing", "needs_confirmation", "ready",
-    "confirming", "completed", "failed", "cancelled",
+    "draft",
+    "receiving",
+    "processing",
+    "needs_user_input",
+    "ready_for_confirmation",
+    "confirming",
+    "confirmed",
+    "failed",
+    "cancelled",
 ]
 SourceProvider = Literal["local", "google_drive", "onedrive", "gmail", "outlook"]
 
@@ -51,7 +62,8 @@ class _StrictModel(BaseModel):
 class DealIntakeCreate(_StrictModel):
     workspace_id: str = Field(..., min_length=1, max_length=36)
     idempotency_key: str = Field(..., min_length=8, max_length=64)
-    source_type: Literal["local", "connected_source", "manual", "mixed"] = "local"
+    evidence_mode: Literal["none", "local", "connected", "mixed"] = "none"
+    conversation_id: str = Field(..., min_length=1, max_length=36)
     proposal: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -72,6 +84,12 @@ class DealIntakeFileUpdate(_StrictModel):
 
 class DealIntakePrepare(_StrictModel):
     proposal: dict[str, Any] = Field(default_factory=dict)
+
+
+class DealIntakeConfirm(_StrictModel):
+    proposal_version: int | None = Field(None, ge=0)
+    conversation_id: str | None = Field(None, min_length=1, max_length=36)
+    user_action_request_id: str | None = Field(None, min_length=1, max_length=36)
 
 
 class DealIntakeConnectedImport(_StrictModel):
@@ -106,13 +124,22 @@ class DealIntakeProposalResponse(BaseModel):
     deal_type: str | None = None
     property_id: str | None = None
     property: DealIntakePropertyProposalResponse | None = None
+    subject_label: str | None = None
     deal_code: str | None = None
     stage: str | None = None
     currency: str | None = None
+    headline_amount_type: str | None = None
+    headline_amount: Decimal | None = None
     target_price: Decimal | None = None
     as_of_date: str | None = None
     target_close_date: str | None = None
     assigned_user_id: str | None = None
+    origin: dict[str, Any] | None = None
+    participants: list[dict[str, Any]] = Field(default_factory=list)
+    critical_dates: list[dict[str, Any]] = Field(default_factory=list)
+    professional_work: dict[str, Any] | None = None
+    duplicate_candidates: list[dict[str, Any]] = Field(default_factory=list)
+    duplicate_resolution: Literal["create_new"] | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -150,9 +177,15 @@ class DealIntakeProcessingErrorResponse(BaseModel):
 class DealIntakeResponse(BaseModel):
     intake_id: str
     workspace_id: str
+    conversation_id: str | None = None
     status: IntakeStatus
-    source_type: str
+    evidence_mode: str
     proposal: DealIntakeProposalResponse
+    proposal_version: int
+    evidence_summary: DealIntakeDocumentSummaryResponse
+    required_questions: list[dict[str, Any]]
+    can_confirm: bool
+    confirmation_summary: dict[str, Any]
     document_summary: DealIntakeDocumentSummaryResponse
     attention_items: list[DealIntakeAttentionResponse]
     processing_errors: list[DealIntakeProcessingErrorResponse]
@@ -194,6 +227,7 @@ class DealIntakeConfirmationResponse(BaseModel):
     intake: DealIntakeResponse
     deal_id: str
     property_id: str | None = None
+    professional_work_id: str | None = None
 
 
 @router.post("/deal-intakes", status_code=201, response_model=DealIntakeDetailResponse)
@@ -203,18 +237,33 @@ async def create_deal_intake(
     session=Depends(get_session),
 ) -> dict[str, Any]:
     await require_workspace_member(body.workspace_id, auth, session, min_role="editor")
-    existing = await session.scalar(select(DealIntakeRow).where(
-        DealIntakeRow.tenant_id == auth.tenant_id,
-        DealIntakeRow.workspace_id == body.workspace_id,
-        DealIntakeRow.created_by_user_id == auth.user_id,
-        DealIntakeRow.idempotency_key == body.idempotency_key,
-    ))
+    conversation = await session.scalar(
+        select(ConversationRow).where(
+            ConversationRow.id == body.conversation_id,
+            ConversationRow.tenant_id == auth.tenant_id,
+            ConversationRow.workspace_id == body.workspace_id,
+            ConversationRow.user_id == auth.user_id,
+        )
+    )
+    if conversation is None:
+        raise HTTPException(404, "Assistant conversation not found")
+    existing = await session.scalar(
+        select(DealIntakeRow).where(
+            DealIntakeRow.tenant_id == auth.tenant_id,
+            DealIntakeRow.workspace_id == body.workspace_id,
+            DealIntakeRow.created_by_user_id == auth.user_id,
+            DealIntakeRow.idempotency_key == body.idempotency_key,
+        )
+    )
     if existing:
+        if existing.conversation_id != body.conversation_id:
+            raise HTTPException(409, "Deal intake idempotency key belongs to another conversation")
         return await _detail_payload(session, existing)
     row = DealIntakeRow(
         tenant_id=auth.tenant_id,
         workspace_id=body.workspace_id,
-        source_type=body.source_type,
+        evidence_mode=body.evidence_mode,
+        conversation_id=body.conversation_id,
         proposal=body.proposal,
         idempotency_key=body.idempotency_key,
         created_by_user_id=auth.user_id,
@@ -224,17 +273,27 @@ async def create_deal_intake(
         await session.flush()
     except IntegrityError:
         await session.rollback()
-        existing = await session.scalar(select(DealIntakeRow).where(
-            DealIntakeRow.tenant_id == auth.tenant_id,
-            DealIntakeRow.workspace_id == body.workspace_id,
-            DealIntakeRow.created_by_user_id == auth.user_id,
-            DealIntakeRow.idempotency_key == body.idempotency_key,
-        ))
+        existing = await session.scalar(
+            select(DealIntakeRow).where(
+                DealIntakeRow.tenant_id == auth.tenant_id,
+                DealIntakeRow.workspace_id == body.workspace_id,
+                DealIntakeRow.created_by_user_id == auth.user_id,
+                DealIntakeRow.idempotency_key == body.idempotency_key,
+            )
+        )
         if existing is None:
             raise
+        if existing.conversation_id != body.conversation_id:
+            raise HTTPException(
+                409,
+                "Deal intake idempotency key belongs to another conversation",
+            ) from None
         return await _detail_payload(session, existing)
     await append_intake_event(
-        session, intake=row, event_type="intake_created", payload={"source_type": body.source_type},
+        session,
+        intake=row,
+        event_type="intake_created",
+        payload={"evidence_mode": body.evidence_mode, "created_via": "assistant"},
     )
     await session.commit()
     await session.refresh(row)
@@ -256,9 +315,7 @@ async def list_deal_intakes(
     )
     if status:
         stmt = stmt.where(DealIntakeRow.status == status)
-    rows = list((await session.scalars(
-        stmt.order_by(DealIntakeRow.updated_at.desc()).limit(limit)
-    )).all())
+    rows = list((await session.scalars(stmt.order_by(DealIntakeRow.updated_at.desc()).limit(limit))).all())
     return {"count": len(rows), "intakes": [_serialize_intake(row) for row in rows]}
 
 
@@ -285,7 +342,10 @@ async def add_deal_intake_file(
 ) -> dict[str, Any]:
     intake = await _load_intake(intake_id, auth, session, min_role="editor")
     await require_workspace_member(
-        intake.workspace_id, auth, session, min_role="editor",
+        intake.workspace_id,
+        auth,
+        session,
+        min_role="editor",
     )
     _ensure_mutable(intake)
     vault_file = await session.get(VaultFileRow, body.vault_file_id)
@@ -324,7 +384,10 @@ async def import_connected_deal_evidence(
 ) -> dict[str, Any]:
     intake = await _load_intake(intake_id, auth, session, min_role="editor")
     await require_workspace_member(
-        intake.workspace_id, auth, session, min_role="editor",
+        intake.workspace_id,
+        auth,
+        session,
+        min_role="editor",
     )
     _ensure_mutable(intake)
 
@@ -425,21 +488,64 @@ async def prepare_deal_intake(
 )
 async def confirm_deal_intake(
     intake_id: str,
+    body: DealIntakeConfirm | None = Body(default=None),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
+    body = body or DealIntakeConfirm(
+        proposal_version=None,
+        conversation_id=None,
+        user_action_request_id=None,
+    )
     intake = await _load_intake(
-        intake_id, auth, session, min_role="editor", for_update=True,
+        intake_id,
+        auth,
+        session,
+        min_role="editor",
+        for_update=True,
     )
-    deal, property_row, linked = await confirm_intake(
-        session, intake=intake, user_id=auth.user_id,
+    if body.proposal_version is not None and body.proposal_version != int(intake.proposal_version or 0):
+        raise HTTPException(409, "The Deal proposal changed; review the current proposal before confirming")
+
+    conversation, action = await _assistant_action_boundary(
+        intake=intake,
+        body=body,
+        operation="confirm",
+        auth=auth,
+        session=session,
     )
-    for document, vault_file in linked:
-        schedule_deal_document_ingestion(document, vault_file)
+
+    deal, property_row, linked, professional_work_id = await confirm_intake(
+        session,
+        intake=intake,
+        user_id=auth.user_id,
+    )
+    if conversation is not None:
+        conversation.deal_id = deal.id
+        conversation.metadata_ = {
+            **dict(conversation.metadata_ or {}),
+            "active_professional_context": {"deal_id": deal.id, "surface": "position"},
+        }
+    if action is not None:
+        action.status = "resolved"
+        action.selected_option_id = "confirm"
+        action.resolved_by_user_id = auth.user_id
+        action.resolved_at = datetime.now(UTC)
+    await session.commit()
+    await session.refresh(intake)
+    await session.refresh(deal)
+    for document, vault_file, processing_run in linked:
+        if processing_run is not None:
+            schedule_deal_document_ingestion(
+                document,
+                vault_file,
+                run_id=processing_run.id,
+            )
     return {
         "intake": _serialize_intake(intake),
         "deal_id": deal.id,
         "property_id": property_row.id if property_row else None,
+        "professional_work_id": professional_work_id,
     }
 
 
@@ -449,13 +555,37 @@ async def confirm_deal_intake(
 )
 async def cancel_deal_intake(
     intake_id: str,
+    body: DealIntakeConfirm | None = Body(default=None),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
-    intake = await _load_intake(intake_id, auth, session, min_role="editor")
-    if intake.status == "completed":
-        raise HTTPException(409, "A completed Deal intake cannot be cancelled")
+    body = body or DealIntakeConfirm(
+        proposal_version=None,
+        conversation_id=None,
+        user_action_request_id=None,
+    )
+    intake = await _load_intake(
+        intake_id,
+        auth,
+        session,
+        min_role="editor",
+        for_update=True,
+    )
+    if intake.status == "confirmed":
+        raise HTTPException(409, "A confirmed Deal intake cannot be cancelled")
+    _conversation, action = await _assistant_action_boundary(
+        intake=intake,
+        body=body,
+        operation="cancel",
+        auth=auth,
+        session=session,
+    )
     intake.status = "cancelled"
+    if action is not None:
+        action.status = "resolved"
+        action.selected_option_id = "cancel"
+        action.resolved_by_user_id = auth.user_id
+        action.resolved_at = datetime.now(UTC)
     await append_intake_event(session, intake=intake, event_type="intake_cancelled", payload={})
     await session.commit()
     await session.refresh(intake)
@@ -479,21 +609,28 @@ async def stream_deal_intake_events(
         sequence = after
         idle_ticks = 0
         while True:
-            rows = list((await session.scalars(
-                select(DealIntakeEventRow)
-                .where(
-                    DealIntakeEventRow.intake_id == intake.id,
-                    DealIntakeEventRow.sequence > sequence,
-                )
-                .order_by(DealIntakeEventRow.sequence)
-            )).all())
+            rows = list(
+                (
+                    await session.scalars(
+                        select(DealIntakeEventRow)
+                        .where(
+                            DealIntakeEventRow.intake_id == intake.id,
+                            DealIntakeEventRow.sequence > sequence,
+                        )
+                        .order_by(DealIntakeEventRow.sequence)
+                    )
+                ).all()
+            )
             for row in rows:
                 sequence = row.sequence
-                data = json.dumps({
-                    "intake_id": intake.id,
-                    "sequence": row.sequence,
-                    **dict(row.payload or {}),
-                }, default=str)
+                data = json.dumps(
+                    {
+                        "intake_id": intake.id,
+                        "sequence": row.sequence,
+                        **dict(row.payload or {}),
+                    },
+                    default=str,
+                )
                 yield f"event: {row.event_type}\nid: {row.sequence}\ndata: {data}\n\n"
             await session.refresh(intake)
             if intake.status in TERMINAL_INTAKE_STATUSES and not rows:
@@ -529,6 +666,76 @@ async def _load_intake(
     return row
 
 
+async def _assistant_action_boundary(
+    *,
+    intake: DealIntakeRow,
+    body: DealIntakeConfirm,
+    operation: Literal["confirm", "cancel"],
+    auth: AuthContext,
+    session,
+) -> tuple[ConversationRow | None, UserActionRequestRow | None]:
+    """Bind an assistant proposal mutation to the exact authenticated action."""
+    if not intake.conversation_id:
+        return None, None
+    if body.conversation_id and body.conversation_id != intake.conversation_id:
+        raise HTTPException(409, "Deal confirmation belongs to a different conversation")
+    if body.proposal_version is None:
+        raise HTTPException(409, "Review the current Deal proposal before continuing")
+    if int(body.proposal_version) != int(intake.proposal_version or 0):
+        raise HTTPException(409, "The Deal proposal changed; review the current proposal before continuing")
+    if not body.user_action_request_id:
+        raise HTTPException(409, "Assistant-led Deal creation requires its authenticated confirmation action")
+
+    conversation = await session.scalar(
+        select(ConversationRow)
+        .where(
+            ConversationRow.id == intake.conversation_id,
+            ConversationRow.tenant_id == auth.tenant_id,
+            ConversationRow.workspace_id == intake.workspace_id,
+            ConversationRow.user_id == auth.user_id,
+        )
+        .with_for_update()
+    )
+    if conversation is None:
+        raise HTTPException(404, "Assistant conversation not found")
+    action = await session.scalar(
+        select(UserActionRequestRow)
+        .where(
+            UserActionRequestRow.id == body.user_action_request_id,
+            UserActionRequestRow.tenant_id == auth.tenant_id,
+            UserActionRequestRow.workspace_id == intake.workspace_id,
+            UserActionRequestRow.conversation_id == intake.conversation_id,
+            UserActionRequestRow.requested_by_user_id == auth.user_id,
+        )
+        .with_for_update()
+    )
+    resolved_retry = (
+        action is not None
+        and action.status == "resolved"
+        and action.selected_option_id == operation
+        and (
+            (operation == "confirm" and intake.status == "confirmed")
+            or (operation == "cancel" and intake.status == "cancelled")
+        )
+    )
+    if action is None or (action.status != "pending" and not resolved_retry):
+        raise HTTPException(409, "Deal confirmation is no longer pending")
+    target = dict(action.target or {})
+    raw_target_version = target.get("proposal_version")
+    try:
+        target_version = int(raw_target_version) if raw_target_version is not None else -1
+    except (TypeError, ValueError):
+        target_version = -1
+    if (
+        target.get("object_type") != "deal_intake"
+        or target.get("object_id") != intake.id
+        or target.get("capability") != "confirm_deal_creation"
+        or target_version != int(intake.proposal_version or 0)
+    ):
+        raise HTTPException(409, "Deal confirmation does not match the current proposal")
+    return conversation, action
+
+
 async def _detail_payload(session, intake: DealIntakeRow) -> dict[str, Any]:
     rows = await intake_file_rows(session, intake.id)
     return {
@@ -538,13 +745,34 @@ async def _detail_payload(session, intake: DealIntakeRow) -> dict[str, Any]:
 
 
 def _serialize_intake(row: DealIntakeRow) -> dict[str, Any]:
+    proposal = dict(row.proposal or {})
+    required_questions = _required_questions(row, proposal)
+    evidence_summary = dict(row.document_summary or {})
     return {
         "intake_id": row.id,
         "workspace_id": row.workspace_id,
+        "conversation_id": row.conversation_id,
         "status": row.status,
-        "source_type": row.source_type,
-        "proposal": row.proposal or {},
-        "document_summary": row.document_summary or {},
+        "evidence_mode": row.evidence_mode,
+        "proposal": proposal,
+        "proposal_version": int(row.proposal_version or 0),
+        "evidence_summary": evidence_summary,
+        "required_questions": required_questions,
+        "can_confirm": proposal_is_complete(proposal) and not required_questions,
+        "confirmation_summary": {
+            "name": proposal.get("name"),
+            "deal_type": proposal.get("deal_type"),
+            "subject": (
+                proposal.get("property_id")
+                or (proposal.get("property") or {}).get("name")
+                or proposal.get("subject_label")
+            ),
+            "stage": proposal.get("stage"),
+            "owner_user_id": proposal.get("assigned_user_id"),
+            "evidence_count": int(evidence_summary.get("file_count") or 0),
+            "professional_work": proposal.get("professional_work"),
+        },
+        "document_summary": evidence_summary,
         "attention_items": row.attention_items or [],
         "processing_errors": row.processing_errors or [],
         "confirmed_deal_id": row.confirmed_deal_id,
@@ -553,6 +781,60 @@ def _serialize_intake(row: DealIntakeRow) -> dict[str, Any]:
         "created_at": row.created_at,
         "updated_at": row.updated_at,
     }
+
+
+def _required_questions(
+    row: DealIntakeRow,
+    proposal: dict[str, Any],
+) -> list[dict[str, Any]]:
+    questions: list[dict[str, Any]] = []
+    if not proposal.get("deal_type"):
+        questions.append(
+            {
+                "field": "deal_type",
+                "reason": "material_choice",
+                "prompt": "What kind of CRE transaction or capital matter is this?",
+            }
+        )
+    property_data = dict(proposal.get("property") or {})
+    if not (
+        proposal.get("property_id")
+        or proposal.get("subject_label")
+        or (property_data.get("name") and property_data.get("asset_class"))
+    ):
+        questions.append(
+            {
+                "field": "subject",
+                "reason": "clarification",
+                "prompt": "What Property, Property group, requirement or provisional subject does this Deal concern?",
+            }
+        )
+    if proposal.get("headline_amount") is not None and not proposal.get("currency"):
+        questions.append(
+            {
+                "field": "currency",
+                "reason": "clarification",
+                "prompt": "What currency applies to the proposed headline amount?",
+            }
+        )
+    if proposal.get("duplicate_candidates") and proposal.get("duplicate_resolution") != "create_new":
+        questions.append(
+            {
+                "field": "duplicate_resolution",
+                "reason": "material_choice",
+                "prompt": "Does this evidence belong to an existing Deal, or should Cyrenza create a separate Deal?",
+            }
+        )
+    for item in list(row.attention_items or []):
+        questions.append(
+            {
+                "field": str(item.get("field") or "property_match"),
+                "reason": "material_choice",
+                "prompt": str(item.get("reason") or "Resolve this Deal identity question."),
+                **({"options": item["candidates"]} if item.get("candidates") else {}),
+            }
+        )
+    return questions
 
 
 def _serialize_intake_file(row: DealIntakeFileRow, vault_file: VaultFileRow) -> dict[str, Any]:

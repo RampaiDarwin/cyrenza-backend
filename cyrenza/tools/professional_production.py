@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from dataclasses import replace
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -15,15 +16,14 @@ from cyrenza.cre.production import (
     create_evaluation,
     create_finding,
 )
-from cyrenza.cre.professional_work import (
-    create_professional_work,
-    transition_professional_work,
-)
+from cyrenza.cre.professional_work import transition_professional_work
+from cyrenza.cre.tabular import build_tabular_output_context
 from cyrenza.models import (
     ArtifactRow,
     DealProductionDeliverableRow,
     DealProfessionalWorkRow,
     DealRow,
+    DealTabularReviewRow,
     DeliverableEvaluationRow,
     EvaluationFindingRow,
     ProductionDeliverableVersionRow,
@@ -34,7 +34,7 @@ from cyrenza.tools.create_artifact import CreateArtifactTool
 
 
 class ProfessionalProductionTool(BaseTool):
-    """Turn Assistant work into a bounded, reviewable Deal output."""
+    """Produce standalone working material or a governed Deal output."""
 
     @property
     def name(self) -> str:
@@ -43,10 +43,13 @@ class ProfessionalProductionTool(BaseTool):
     @property
     def description(self) -> str:
         return (
-            "Create or inspect a governed professional CRE deliverable for the active "
-            "Deal. Production captures the exact source snapshot, version and automated "
-            "artifact evaluation. Human review, findings resolution and acceptance are "
-            "reserved to authorized people outside the Assistant."
+            "Produce standalone conversation working material, or create and inspect a "
+            "governed professional CRE deliverable for the active Deal. Use "
+            "produce_working_material only when the user has not asked to connect the "
+            "document to a Deal. Governed production captures the exact source snapshot, "
+            "version and automated artifact evaluation. Human review, findings "
+            "resolution, promotion and acceptance are reserved to authorized people "
+            "outside the Assistant."
         )
 
     @property
@@ -56,7 +59,10 @@ class ProfessionalProductionTool(BaseTool):
             "properties": {
                 "action": {
                     "type": "string",
-                    "enum": ["list", "get", "create", "produce"],
+                    "enum": [
+                        "list", "get", "create", "produce",
+                        "produce_working_material",
+                    ],
                 },
                 "deliverable_id": {"type": "string"},
                 "professional_work_id": {"type": "string"},
@@ -71,6 +77,9 @@ class ProfessionalProductionTool(BaseTool):
                 "responsible_user_id": {"type": "string"},
                 "artifact": CreateArtifactTool().parameters,
                 "output_context": {"type": "object"},
+                "tabular_review_ids": {
+                    "type": "array", "items": {"type": "string"},
+                },
                 "policy_version_ids": {"type": "array", "items": {"type": "string"}},
                 "production_metadata": {"type": "object"},
                 "change_summary": {"type": "string"},
@@ -85,10 +94,13 @@ class ProfessionalProductionTool(BaseTool):
         return ToolAuthorizationRequirement("editor", "produce_deliverable")
 
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+        action = str(args.get("action") or "")
+        if action == "produce_working_material":
+            return await _produce_working_material(args, ctx)
+
         deal = await _active_deal(ctx)
         if deal is None:
             return ToolResult.error("An active Deal is required.", code=ErrorCode.VALIDATION)
-        action = str(args.get("action") or "")
         if action == "list":
             rows = list((await ctx.db.scalars(select(DealProductionDeliverableRow).where(
                 DealProductionDeliverableRow.deal_id == deal.id,
@@ -98,31 +110,22 @@ class ProfessionalProductionTool(BaseTool):
             })
         if action == "create":
             try:
-                work_id = str(args.get("professional_work_id") or "") or None
-                if work_id:
-                    work = await ctx.db.get(DealProfessionalWorkRow, work_id)
-                    if work is None or work.tenant_id != deal.tenant_id or work.deal_id != deal.id:
-                        return ToolResult.error(
-                            "Professional work not found in the active Deal.",
-                            code=ErrorCode.NOT_FOUND,
-                        )
-                else:
-                    title = str(args.get("title") or "")
-                    scope = dict(args.get("scope") or {})
-                    work = await create_professional_work(
-                        ctx.db,
-                        deal=deal,
-                        user_id=ctx.user_id,
-                        assignment_type="other_cre_work",
-                        subject_type="deal",
-                        title=title,
-                        purpose=str(scope.get("purpose") or f"Produce and accept {title}."),
-                        scope=scope,
-                        exclusions=list(args.get("exclusions") or []),
-                        expected_outputs=[str(args.get("deliverable_type") or "")],
-                        source_cutoff_at=_datetime(args.get("source_cutoff_at")),
-                        due_at=_datetime(args.get("due_at")),
-                        owner_user_id=args.get("responsible_user_id"),
+                work_id = str(
+                    args.get("professional_work_id")
+                    or ctx.professional_work_id
+                    or ""
+                ) or None
+                if not work_id:
+                    return ToolResult.error(
+                        "professional_work_id is required. Scope the assignment with "
+                        "professional_work before opening a deliverable.",
+                        code=ErrorCode.VALIDATION,
+                    )
+                work = await ctx.db.get(DealProfessionalWorkRow, work_id)
+                if work is None or work.tenant_id != deal.tenant_id or work.deal_id != deal.id:
+                    return ToolResult.error(
+                        "Professional work not found in the active Deal.",
+                        code=ErrorCode.NOT_FOUND,
                     )
                 row = await create_deliverable(
                     ctx.db, deal=deal, user_id=ctx.user_id,
@@ -155,7 +158,15 @@ class ProfessionalProductionTool(BaseTool):
                 await ctx.db.rollback()
                 return ToolResult.error(str(exc), code=ErrorCode.VALIDATION)
 
-        deliverable = await _deliverable_row(ctx, deal, str(args.get("deliverable_id") or ""))
+        deliverable_id = str(
+            args.get("deliverable_id")
+            or (
+                ctx.active_component_id
+                if ctx.active_surface == "deliverable" else ""
+            )
+            or ""
+        )
+        deliverable = await _deliverable_row(ctx, deal, deliverable_id)
         if deliverable is None:
             return ToolResult.error("Production deliverable not found.", code=ErrorCode.NOT_FOUND)
         if action == "get":
@@ -163,6 +174,30 @@ class ProfessionalProductionTool(BaseTool):
         if action == "produce":
             artifact_args = dict(args.get("artifact") or {})
             output_context = dict(args.get("output_context") or {})
+            tabular_contexts = []
+            for review_id in list(args.get("tabular_review_ids") or []):
+                review = await ctx.db.scalar(select(DealTabularReviewRow).where(
+                    DealTabularReviewRow.id == str(review_id),
+                    DealTabularReviewRow.tenant_id == deal.tenant_id,
+                    DealTabularReviewRow.deal_id == deal.id,
+                ))
+                if review is None:
+                    return ToolResult.error(
+                        "A selected Tabular Review was not found in the active Deal.",
+                        code=ErrorCode.NOT_FOUND,
+                    )
+                tabular_context = await build_tabular_output_context(ctx.db, review)
+                if not tabular_context["production_ready"]:
+                    return ToolResult.error(
+                        f"{review.title} is not an accepted, exception-free schedule.",
+                        code=ErrorCode.VALIDATION,
+                    )
+                tabular_contexts.append(tabular_context)
+            if tabular_contexts:
+                output_context = {
+                    **output_context,
+                    "tabular_schedules": tabular_contexts,
+                }
             if not artifact_args and not output_context:
                 return ToolResult.error(
                     "produce requires a rendered artifact or a structured output_context.",
@@ -186,7 +221,13 @@ class ProfessionalProductionTool(BaseTool):
                     ctx.db, deliverable=deliverable, user_id=ctx.user_id,
                     artifact=artifact, output_context=output_context,
                     policy_version_ids=list(args.get("policy_version_ids") or []),
-                    production_metadata=dict(args.get("production_metadata") or {}),
+                    production_metadata={
+                        **dict(args.get("production_metadata") or {}),
+                        "tabular_reviews": [{
+                            "review_id": item["review_id"],
+                            "review_version": item["review_version"],
+                        } for item in tabular_contexts],
+                    },
                     change_summary=args.get("change_summary"), produced_by="cyrenza",
                 )
                 evaluation = await _record_artifact_evaluation(
@@ -194,11 +235,19 @@ class ProfessionalProductionTool(BaseTool):
                     version=version,
                     review=dict(rendered_data.get("review") or {}),
                 )
+                if artifact is not None:
+                    artifact.metadata_ = {
+                        **dict(artifact.metadata_ or {}),
+                        "material_state": "authoritative_deal_work",
+                        "authoritative_deal_work": True,
+                        "deliverable_id": deliverable.id,
+                    }
                 await ctx.db.commit()
                 return ToolResult.success({
                     **rendered_data,
                     "deliverable": _deliverable(deliverable), "version": _version(version),
                     "artifact_id": version.artifact_id,
+                    "material_state": "authoritative_deal_work",
                     "automated_evaluation": _evaluation(evaluation),
                 }, preview_text=f"Produced governed version {version.version}: {deliverable.title}")
             except (ValueError, ProductionConflictError) as exc:
@@ -206,6 +255,63 @@ class ProfessionalProductionTool(BaseTool):
                 return ToolResult.error(str(exc), code=ErrorCode.VALIDATION)
 
         return ToolResult.error("Unsupported production action.", code=ErrorCode.VALIDATION)
+
+
+async def _produce_working_material(
+    args: dict[str, Any], ctx: ToolContext,
+) -> ToolResult:
+    """Render a draft without silently creating authoritative Deal state."""
+    artifact_args = dict(args.get("artifact") or {})
+    if not artifact_args:
+        return ToolResult.error(
+            "produce_working_material requires an artifact specification.",
+            code=ErrorCode.VALIDATION,
+        )
+    if not ctx.conversation_id:
+        return ToolResult.error(
+            "Conversation context is required for working material.",
+            code=ErrorCode.VALIDATION,
+        )
+
+    # A conversation may have an active Deal for contextual reading. Standalone
+    # working material must still remain outside authoritative Deal state until
+    # the user explicitly promotes it through the authenticated endpoint.
+    working_ctx = replace(
+        ctx,
+        deal_id=None,
+        professional_work_id=None,
+        active_surface=None,
+        active_component_id=None,
+    )
+    rendered = await CreateArtifactTool().safe_execute(artifact_args, working_ctx)
+    if rendered.is_error:
+        return rendered
+
+    artifact_id = str((rendered.data or {}).get("artifact_id") or "")
+    artifact = await ctx.db.get(ArtifactRow, artifact_id)
+    if artifact is None:
+        return ToolResult.error(
+            "Working material was rendered but not persisted.",
+            code=ErrorCode.INTERNAL,
+        )
+    artifact.deal_id = None
+    artifact.metadata_ = {
+        **dict(artifact.metadata_ or {}),
+        "material_state": "conversation_working_material",
+        "authoritative_deal_work": False,
+        "created_by_capability": "professional_production",
+        "created_at": datetime.now(UTC).isoformat(),
+    }
+    await ctx.db.commit()
+    return ToolResult.success(
+        {
+            **dict(rendered.data or {}),
+            "material_state": "conversation_working_material",
+            "deal_id": None,
+            "professional_work_id": None,
+        },
+        preview_text=f"Draft created: {artifact.title}",
+    )
 
 
 async def _active_deal(ctx: ToolContext):

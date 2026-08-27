@@ -19,7 +19,7 @@ from cyrenza.models import MemoryRow
 logger = structlog.get_logger(__name__)
 
 MEMORY_TYPES: tuple[str, ...] = ("user_correction",)
-MEMORY_SCOPES: tuple[str, ...] = ("conversation", "workspace", "tenant")
+MEMORY_SCOPES: tuple[str, ...] = ("conversation",)
 MEMORY_TRIGGERS: tuple[str, ...] = ("user_correction",)
 
 
@@ -51,22 +51,13 @@ async def store_correction(
     if db is None:
         raise ValueError("Correction storage requires the active database session")
 
-    scope = str(getattr(detection, "scope", "workspace") or "workspace")
-    if scope not in MEMORY_SCOPES:
-        scope = "workspace"
-    if scope == "tenant" and user_role not in {"admin", "owner"}:
-        scope = "workspace"
-        try:
-            from cyrenza.observability.metrics import record_memory_scope_downgraded
-
-            record_memory_scope_downgraded(
-                from_scope="tenant",
-                to_scope="workspace",
-                reason="non_admin_tenant_scope_blocked",
-            )
-        # rationale: correction telemetry is optional and must never block persistence of the user's explicit correction
-        except Exception:
-            pass
+    del user_role
+    # This function is invoked by the automatic correction detector. Automatic
+    # observations can repair the current conversation, but they cannot silently
+    # become cross-conversation, cross-workspace, or institutional memory.
+    scope = "conversation"
+    if not conversation_id:
+        return None
 
     from cyrenza.memory.entities import validate_entity_pair
 

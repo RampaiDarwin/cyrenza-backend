@@ -7,17 +7,49 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
 from cyrenza.models import (
+    AssistantToolCallOut,
     ConversationDetail,
     ConversationStatus,
     ConversationSummary,
     MessageOut,
     MessageRole,
 )
+from cyrenza.pipeline.presentation import project_assistant_tool_calls
 from cyrenza.security.citation_handle import (
     to_wire_citation as _to_wire_citation,
 )
 
 router = APIRouter(tags=["conversations"])
+
+
+async def _owned_conversation_or_404(
+    conversation_id: str,
+    auth: AuthContext,
+    session,
+):
+    """Return only a conversation owned by the authenticated person.
+
+    Shared workspace membership grants access to authoritative workspace work;
+    it does not make another professional's private Assistant conversation a
+    shared record. Deliberately saved Vault material, Deal work, and governed
+    outputs remain discoverable through their own contracts.
+    """
+    from cyrenza.models import ConversationRow
+
+    conversation = await session.get(ConversationRow, conversation_id)
+    if (
+        conversation is None
+        or conversation.tenant_id != auth.tenant_id
+        or conversation.user_id != auth.user_id
+    ):
+        raise HTTPException(404, "Conversation not found")
+    await require_workspace_member(
+        conversation.workspace_id,
+        auth,
+        session,
+        min_role="viewer",
+    )
+    return conversation
 
 
 @router.get("/conversations", response_model=list[ConversationSummary])
@@ -55,6 +87,9 @@ async def list_conversations(
             title=r.title,
             agent_id=r.agent_id,
             deal_id=r.deal_id,
+            active_professional_context=(r.metadata_ or {}).get(
+                "active_professional_context",
+            ),
             message_count=r.message_count,
             created_at=r.created_at,
             updated_at=r.updated_at,
@@ -73,13 +108,20 @@ async def get_conversation(
 ):
     from sqlalchemy import select
 
-    from cyrenza.models import ArtifactOut, ArtifactRow, ConversationRow, MessageRow
+    from cyrenza.assistant.user_actions import get_latest_pending_user_action
+    from cyrenza.models import (
+        ArtifactOut,
+        ArtifactRow,
+        MessageRow,
+        PendingUserActionOut,
+    )
 
-    conv = await session.get(ConversationRow, conversation_id)
-    if not conv or conv.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Conversation not found")
-
-    # Workspace membership enforcement.
+    conv = await _owned_conversation_or_404(
+        conversation_id, auth, session,
+    )
+    # Keep membership enforcement explicit at every public read boundary.
+    # The ownership loader also checks this defensively, but the endpoint-level
+    # call makes the security contract independently auditable.
     await require_workspace_member(
         conv.workspace_id, auth, session, min_role="viewer",
     )
@@ -102,9 +144,15 @@ async def get_conversation(
         )
         .order_by(ArtifactRow.created_at)
     )
-    msg_result, art_result = await asyncio.gather(
+    msg_result, art_result, pending_action = await asyncio.gather(
         session.execute(msg_stmt),
         session.execute(art_stmt),
+        get_latest_pending_user_action(
+            session,
+            tenant_id=auth.tenant_id,
+            workspace_id=conv.workspace_id,
+            conversation_id=conversation_id,
+        ),
     )
 
     messages = [
@@ -114,7 +162,10 @@ async def get_conversation(
             content=m.content,
             agent_id=m.agent_id,
             model=m.model,
-            tool_calls=m.tool_calls or [],
+            tool_calls=[
+                AssistantToolCallOut.model_validate(tool_call)
+                for tool_call in project_assistant_tool_calls(m.tool_calls)
+            ],
             thinking_content=m.thinking_content,
             thinking_tokens=m.thinking_tokens or 0,
             attachments=m.attachments,
@@ -125,7 +176,7 @@ async def get_conversation(
                 _to_wire_citation(c, tenant_id=m.tenant_id)
                 for c in (m.citations or [])
             ],
-            # M3.4 — memory-spine manifest (carries no file_ids; safe to
+            # Auxiliary-context manifest (carries no file_ids; safe to
             # surface verbatim). Pulled from metadata where _persist wrote it.
             context_manifest=(m.metadata_ or {}).get("context_manifest"),
             metadata=m.metadata_ or {},
@@ -142,12 +193,33 @@ async def get_conversation(
             format=a.format,
             size_bytes=a.size_bytes,
             download_url=a.download_url,
+            material_state=(a.metadata_ or {}).get("material_state"),
             created_at=a.created_at,
         )
         for a in art_result.scalars().all()
     ]
 
     conv_model = (conv.metadata_ or {}).get("last_model")
+    pending_action_out = None
+    if pending_action is not None:
+        request_payload = pending_action.request_payload or {}
+        pending_action_out = PendingUserActionOut(
+            choice_id=pending_action.id,
+            prompt_text=pending_action.prompt_text,
+            options=pending_action.options or [],
+            default_option_id=pending_action.default_option_id,
+            allow_freeform=pending_action.allow_freeform,
+            action_kind=pending_action.action_kind,
+            reason=pending_action.reason,
+            required_document_kinds=request_payload.get(
+                "required_document_kinds", []
+            ),
+            accepted_extensions=request_payload.get("accepted_extensions", []),
+            multiple=bool(request_payload.get("multiple", True)),
+            target=pending_action.target or {},
+            message_id=pending_action.message_id,
+            requested_at=pending_action.created_at,
+        )
 
     return ConversationDetail(
         conversation_id=conv.id,
@@ -156,10 +228,14 @@ async def get_conversation(
         model=conv_model,
         messages=messages,
         artifacts=artifacts,
+        pending_user_action=pending_action_out,
         total_messages=conv.message_count,
         created_at=conv.created_at,
         updated_at=conv.updated_at,
         deal_id=conv.deal_id,
+        active_professional_context=(conv.metadata_ or {}).get(
+            "active_professional_context",
+        ),
     )
 
 
@@ -194,14 +270,12 @@ async def get_tool_result(
     but the tool call has no persisted result_content (legacy data from
     before this column was added).
     """
-    from cyrenza.models import ConversationRow, MessageRow
+    from cyrenza.models import MessageRow
 
     # Tenant isolation: load the conversation first
-    conv = await session.get(ConversationRow, conversation_id)
-    if not conv or conv.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Conversation not found")
-
-    # Workspace membership enforcement.
+    conv = await _owned_conversation_or_404(
+        conversation_id, auth, session,
+    )
     await require_workspace_member(
         conv.workspace_id, auth, session, min_role="viewer",
     )
@@ -248,13 +322,10 @@ async def delete_conversation(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    from cyrenza.models import ConversationRow
+    conv = await _owned_conversation_or_404(
+        conversation_id, auth, session,
+    )
 
-    conv = await session.get(ConversationRow, conversation_id)
-    if not conv or conv.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Conversation not found")
-
-    # Workspace membership enforcement.
     await require_workspace_member(
         conv.workspace_id, auth, session, min_role="editor",
     )
@@ -271,13 +342,10 @@ async def update_conversation_title(
     session=Depends(get_session),
 ):
     """Update a conversation's title. Used for user-initiated renames."""
-    from cyrenza.models import ConversationRow
+    conv = await _owned_conversation_or_404(
+        conversation_id, auth, session,
+    )
 
-    conv = await session.get(ConversationRow, conversation_id)
-    if not conv or conv.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Conversation not found")
-
-    # Workspace membership enforcement.
     await require_workspace_member(
         conv.workspace_id, auth, session, min_role="editor",
     )
@@ -313,13 +381,11 @@ async def get_tool_calls(
     """
     from sqlalchemy import select
 
-    from cyrenza.models import ConversationRow, MessageRow
+    from cyrenza.models import MessageRow
 
-    conv = await session.get(ConversationRow, conversation_id)
-    if not conv or conv.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Conversation not found")
-
-    # Workspace membership enforcement.
+    conv = await _owned_conversation_or_404(
+        conversation_id, auth, session,
+    )
     await require_workspace_member(
         conv.workspace_id, auth, session, min_role="viewer",
     )
@@ -374,13 +440,11 @@ async def get_citations(
     """
     from sqlalchemy import select
 
-    from cyrenza.models import ConversationRow, MessageRow
+    from cyrenza.models import MessageRow
 
-    conv = await session.get(ConversationRow, conversation_id)
-    if not conv or conv.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Conversation not found")
-
-    # Workspace membership enforcement.
+    conv = await _owned_conversation_or_404(
+        conversation_id, auth, session,
+    )
     await require_workspace_member(
         conv.workspace_id, auth, session, min_role="viewer",
     )

@@ -149,6 +149,8 @@ async def test_rent_roll_ingestion_populates_rows_and_total_variance(
         assert rows[0].source_locator == {
             "sheet": "Rent Roll", "normalized_row": 1,
         }
+        assert all(row.validation_status == "passed" for row in rows)
+        assert all(row.validation_findings == [] for row in rows)
 
         variance = await session.scalar(
             select(DealVarianceRow).where(DealVarianceRow.deal_id == deal_id)
@@ -160,6 +162,7 @@ async def test_rent_roll_ingestion_populates_rows_and_total_variance(
 
         document = await session.get(DealDocumentRow, document_id)
         assert document.extraction_status == "extracted"
+        assert document.review_status == "system_validated"
         assert document.metadata_["cre_header_mapping"]["suite"] == 0
         assert document.metadata_["cre_row_count"] == 3
 
@@ -215,6 +218,50 @@ async def test_unrecognized_rent_roll_requires_mapping(test_client, monkeypatch)
         document = await session.get(DealDocumentRow, document_id)
         assert document.extraction_status == "needs_mapping"
         assert "Required rent-roll columns" in document.metadata_["cre_extraction_error"]
+
+
+@pytest.mark.asyncio
+async def test_truncated_rent_roll_is_blocked_before_rows_are_replaced(
+    test_client, monkeypatch,
+) -> None:
+    from cyrenza.cre.rent_roll_ingestion import ingest_rent_roll_document
+    from cyrenza.models import (
+        DealDocumentRow,
+        DealProductionExceptionRow,
+        RentRollEntryRow,
+    )
+
+    deal_id, document_id = await _seed_rent_roll_document(test_client)
+    monkeypatch.setattr(
+        "cyrenza.tools.vault.tabular.read_tabular",
+        AsyncMock(return_value={
+            "headers": ["Suite", "Tenant", "Monthly Rent"],
+            "rows": [["G01", "North Quay", "R125000"]],
+            "row_count": 6000,
+            "truncated_rows": 5999,
+            "sheet": "Rent Roll",
+        }),
+    )
+    factory = test_client._transport.app.state.session_factory_test
+
+    result = await ingest_rent_roll_document(
+        document_id, session_factory=factory,
+    )
+
+    assert result.status == "requires_advanced"
+    async with factory() as session:
+        rows = list((await session.scalars(select(RentRollEntryRow).where(
+            RentRollEntryRow.deal_id == deal_id,
+        ))).all())
+        assert rows == []
+        document = await session.get(DealDocumentRow, document_id)
+        assert document.extraction_status == "requires_advanced"
+        exception = await session.scalar(select(DealProductionExceptionRow).where(
+            DealProductionExceptionRow.deal_document_id == document_id,
+            DealProductionExceptionRow.category == "incomplete_source_coverage",
+        ))
+        assert exception is not None
+        assert exception.route == "system_production"
 
 
 @pytest.mark.asyncio

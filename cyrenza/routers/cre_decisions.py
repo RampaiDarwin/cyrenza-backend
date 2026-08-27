@@ -37,8 +37,11 @@ from cyrenza.models import (
     DealDecisionPackageRow,
     DealInvestmentDecisionRow,
     DealPolicyEvaluationRow,
+    DealProfessionalWorkComponentRow,
+    DealProfessionalWorkRow,
     DealRow,
     DealUnderwritingRunRow,
+    FirmIntelligenceRecordRow,
     UserRow,
 )
 
@@ -63,6 +66,7 @@ class CheckpointInput(_StrictModel):
 
 
 class DecisionPackageCreate(_StrictModel):
+    professional_work_id: str | None = Field(None, min_length=1, max_length=36)
     underwriting_run_id: str | None = Field(None, min_length=1, max_length=36)
     decision_gate_type: str = Field("final", min_length=1, max_length=40)
     supporting_deal_document_ids: list[str] = Field(default_factory=list, max_length=200)
@@ -198,7 +202,19 @@ class DecisionPackageDetailResponse(BaseModel):
 
 class DecisionPackageListResponse(BaseModel):
     count: int
-    packages: list[DecisionPackageResponse]
+    total: int
+    offset: int
+    limit: int
+    has_more: bool
+    packages: list[DecisionPackageListItemResponse]
+
+
+class DecisionPackageListItemResponse(DecisionPackageResponse):
+    next_checkpoint: ApprovalCheckpointResponse | None = None
+    needs_my_action: bool = False
+    final_decision: InvestmentDecisionResponse | None = None
+    outcome_recorded: bool = False
+    professional_work_ids: list[str] = Field(default_factory=list)
 
 
 class CheckpointDecisionResponse(BaseModel):
@@ -301,13 +317,19 @@ async def submit_decision_package(
         user = await session.get(UserRow, assigned_id)
         if user is None or user.tenant_id != auth.tenant_id or user.status != "active":
             raise HTTPException(400, "Checkpoint assignees must be active tenant users")
+    if body.professional_work_id:
+        work = await session.get(DealProfessionalWorkRow, body.professional_work_id)
+        if work is None or work.tenant_id != auth.tenant_id or work.deal_id != deal.id:
+            raise HTTPException(404, "Professional work not found")
     try:
+        package_payload = body.model_dump()
+        professional_work_id = package_payload.pop("professional_work_id", None)
         result = await create_decision_package(
             session,
             deal=deal,
             underwriting_run=run,
             user_id=auth.user_id,
-            payload=body.model_dump(),
+            payload=package_payload,
         )
     except DecisionPackageConflictError as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -334,6 +356,7 @@ async def submit_decision_package(
         underwriting_memo_artifact=result.underwriting_memo_artifact,
         user_id=auth.user_id,
         policy_evaluations=policy_evaluations,
+        professional_work_id=professional_work_id,
     )
     await session.commit()
     await session.refresh(result.package)
@@ -363,25 +386,126 @@ async def submit_decision_package(
 )
 async def list_decision_packages(
     deal_id: str,
+    status: str | None = Query(None, max_length=32),
+    decision_gate_type: str | None = Query(None, max_length=40),
+    assigned_approver_user_id: str | None = Query(None, max_length=36),
+    needs_my_action: bool = Query(False),
+    professional_work_id: str | None = Query(None, max_length=36),
+    decision_from: datetime | None = Query(None),
+    decision_to: datetime | None = Query(None),
+    outcome_recorded: bool | None = Query(None),
+    offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
     deal = await _load_deal(deal_id, auth, session)
-    rows = list(
-        (
-            await session.scalars(
-                select(DealDecisionPackageRow)
-                .where(
-                    DealDecisionPackageRow.tenant_id == auth.tenant_id,
-                    DealDecisionPackageRow.deal_id == deal.id,
-                )
-                .order_by(DealDecisionPackageRow.created_at.desc())
-                .limit(limit)
-            )
-        ).all()
+    query = select(DealDecisionPackageRow).where(
+        DealDecisionPackageRow.tenant_id == auth.tenant_id,
+        DealDecisionPackageRow.deal_id == deal.id,
     )
-    return {"count": len(rows), "packages": [_serialize_package(row) for row in rows]}
+    if status:
+        query = query.where(DealDecisionPackageRow.status == status)
+    if decision_gate_type:
+        query = query.where(
+            DealDecisionPackageRow.decision_gate_type == decision_gate_type,
+        )
+    if assigned_approver_user_id or needs_my_action:
+        approver = auth.user_id if needs_my_action else assigned_approver_user_id
+        query = query.where(select(DealApprovalCheckpointRow.id).where(
+            DealApprovalCheckpointRow.decision_package_id == DealDecisionPackageRow.id,
+            DealApprovalCheckpointRow.assigned_user_id == approver,
+            DealApprovalCheckpointRow.status == "pending",
+        ).correlate(DealDecisionPackageRow).exists())
+    if decision_from or decision_to:
+        decision_query = select(DealInvestmentDecisionRow.id).where(
+            DealInvestmentDecisionRow.decision_package_id == DealDecisionPackageRow.id,
+        )
+        if decision_from:
+            decision_query = decision_query.where(
+                DealInvestmentDecisionRow.decided_at >= decision_from,
+            )
+        if decision_to:
+            decision_query = decision_query.where(
+                DealInvestmentDecisionRow.decided_at <= decision_to,
+            )
+        query = query.where(decision_query.correlate(DealDecisionPackageRow).exists())
+    rows = list((await session.scalars(
+        query.order_by(DealDecisionPackageRow.created_at.desc()),
+    )).all())
+    package_ids = [row.id for row in rows]
+    checkpoints = list((await session.scalars(select(DealApprovalCheckpointRow).where(
+        DealApprovalCheckpointRow.decision_package_id.in_(package_ids),
+    ).order_by(
+        DealApprovalCheckpointRow.decision_package_id,
+        DealApprovalCheckpointRow.sequence,
+    ))).all()) if package_ids else []
+    checkpoints_by_package: dict[str, list[DealApprovalCheckpointRow]] = {}
+    for checkpoint in checkpoints:
+        checkpoints_by_package.setdefault(checkpoint.decision_package_id, []).append(checkpoint)
+    decisions = list((await session.scalars(select(DealInvestmentDecisionRow).where(
+        DealInvestmentDecisionRow.decision_package_id.in_(package_ids),
+    ))).all()) if package_ids else []
+    decisions_by_package = {row.decision_package_id: row for row in decisions}
+    outcomes = list((await session.scalars(select(FirmIntelligenceRecordRow).where(
+        FirmIntelligenceRecordRow.tenant_id == auth.tenant_id,
+        FirmIntelligenceRecordRow.deal_id == deal.id,
+        FirmIntelligenceRecordRow.record_type == "outcome",
+    ))).all())
+    outcome_decision_ids = {
+        str((row.source_links or {}).get("investment_decision_id"))
+        for row in outcomes if (row.source_links or {}).get("investment_decision_id")
+    }
+    work_components = list((await session.scalars(select(
+        DealProfessionalWorkComponentRow,
+    ).where(
+        DealProfessionalWorkComponentRow.tenant_id == auth.tenant_id,
+        DealProfessionalWorkComponentRow.deal_id == deal.id,
+        DealProfessionalWorkComponentRow.deliverable_id.is_not(None),
+    ))).all())
+    work_by_deliverable = {
+        row.deliverable_id: row.professional_work_id for row in work_components
+        if row.deliverable_id
+    }
+    composed = []
+    for row in rows:
+        package_checkpoints = checkpoints_by_package.get(row.id, [])
+        next_checkpoint = next(
+            (value for value in package_checkpoints if value.status == "pending"),
+            None,
+        )
+        decision = decisions_by_package.get(row.id)
+        work_ids = sorted({
+            work_by_deliverable[value]
+            for value in row.supporting_deliverable_ids or []
+            if value in work_by_deliverable
+        })
+        item = {
+            **_serialize_package(row),
+            "next_checkpoint": _serialize_checkpoint(next_checkpoint) if next_checkpoint else None,
+            "needs_my_action": any(
+                value.status == "pending" and value.assigned_user_id == auth.user_id
+                for value in package_checkpoints
+            ),
+            "final_decision": _serialize_decision(decision) if decision else None,
+            "outcome_recorded": bool(decision and decision.id in outcome_decision_ids),
+            "professional_work_ids": work_ids,
+        }
+        if professional_work_id and professional_work_id not in work_ids:
+            continue
+        if outcome_recorded is not None and item["outcome_recorded"] != outcome_recorded:
+            continue
+        composed.append(item)
+    total = len(composed)
+    page = composed[offset:offset + limit]
+    return {
+        "count": len(page),
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "has_more": offset + len(page) < total,
+        "packages": page,
+    }
 
 
 @router.get(

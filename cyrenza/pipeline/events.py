@@ -116,6 +116,12 @@ def choice_event(
     default_option_id: str | None = None,
     allow_freeform: bool = False,
     timeout_seconds: int | None = None,
+    action_kind: str | None = None,
+    reason: str | None = None,
+    required_document_kinds: list[str] | None = None,
+    accepted_extensions: list[str] | None = None,
+    multiple: bool = True,
+    target: dict[str, Any] | None = None,
 ) -> StreamEvent:
     """Emit a structured-decision affordance to the FE.
 
@@ -162,6 +168,12 @@ def choice_event(
             "default_option_id": default_option_id,
             "allow_freeform": bool(allow_freeform),
             "timeout_seconds": timeout_seconds,
+            "action_kind": action_kind,
+            "reason": reason,
+            "required_document_kinds": required_document_kinds or [],
+            "accepted_extensions": accepted_extensions or [],
+            "multiple": bool(multiple),
+            "target": target or {},
         },
     )
 
@@ -262,8 +274,8 @@ def message_delta(
     }
     if citations:
         payload["citations"] = citations
-    # M3.4 — the memory-spine manifest rides the final frame so the FE can
-    # render the "Memory used" card immediately on the live turn rather than
+    # The auxiliary-context manifest rides the final frame so the FE can
+    # render context provenance immediately on the live turn rather than
     # only after a conversation reload.
     if context_manifest:
         payload["context_manifest"] = context_manifest
@@ -432,6 +444,7 @@ def tool_result_event(
     output_data: dict[str, Any] | None = None,
     error_message: str | None = None,
     preview_text: str | None = None,
+    presentation: dict[str, Any] | None = None,
 ) -> StreamEvent:
     """Emit tool result so the frontend can render a compact bullet line.
 
@@ -481,11 +494,74 @@ def tool_result_event(
         # Hard-cap at 120 chars so a misbehaving tool can't poison the
         # working log with a giant result blob.
         data["preview_text"] = str(preview_text)[:120]
+    if presentation:
+        from cyrenza.pipeline.presentation import normalize_assistant_presentation
+
+        presentation = normalize_assistant_presentation(presentation)
+    if presentation:
+        # This is the only structured tool output sent to the customer-facing
+        # stream. It is authored explicitly by the domain tool; ``output_data``
+        # and raw tool output remain private.
+        data["presentation"] = presentation
+    artifact = _assistant_artifact_projection(
+        output_data if tool_name == "professional_production" and not is_error else None,
+    )
+    if artifact:
+        # Artifact output is a bounded first-class projection, not raw tool
+        # output. It lets the customer receive the document while the renderer
+        # and its arguments remain private implementation machinery.
+        data["artifact"] = artifact
     return StreamEvent(
         event_type=EventType.TOOL_RESULT,
         stream_id=stream_id,
         data=data,
     )
+
+
+def _assistant_artifact_projection(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    artifact_id = str(value.get("artifact_id") or "").strip()
+    title = str(value.get("title") or "").strip()
+    fmt = str(value.get("format") or "").strip().lower()
+    download_url = str(value.get("download_url") or "").strip()
+    filename = str(value.get("filename") or "").strip()
+    if not all((artifact_id, title, fmt, download_url, filename)):
+        return None
+    if not download_url.startswith("/") or download_url.startswith("//"):
+        return None
+    try:
+        size_bytes = max(0, int(value.get("size_bytes") or 0))
+    except (TypeError, ValueError):
+        size_bytes = 0
+    material_state = str(value.get("material_state") or "").strip()
+    if material_state not in {
+        "conversation_working_material", "authoritative_deal_work",
+    }:
+        return None
+    result: dict[str, Any] = {
+        "artifact_id": artifact_id[:128],
+        "title": title[:240],
+        "format": fmt[:24],
+        "filename": filename[:260],
+        "download_url": download_url[:1000],
+        "size_bytes": size_bytes,
+        "artifact_type": str(value.get("artifact_type") or "document")[:80],
+        "material_state": material_state,
+    }
+    synthesis = value.get("synthesis")
+    if isinstance(synthesis, dict):
+        result["synthesis"] = {
+            key: synthesis[key]
+            for key in (
+                "used", "artifact_type", "audience", "model", "quality_score",
+                "word_count", "retried",
+            )
+            if key in synthesis and isinstance(
+                synthesis[key], (str, int, float, bool, type(None)),
+            )
+        }
+    return result
 
 
 def conversation_title_event(

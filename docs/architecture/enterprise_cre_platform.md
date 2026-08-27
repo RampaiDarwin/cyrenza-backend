@@ -4,11 +4,16 @@
 **Product:** Cyrenza
 **Architecture style:** Modular monolith
 
+> **Company-category boundary:** This target defines the product architecture,
+> not Cyrenza's company category, commercial promise, or external claims. Those
+> are controlled by
+> [`../strategy/cyrenza_company_decisions_2026-08-24.md`](../strategy/cyrenza_company_decisions_2026-08-24.md).
+
 ## Product Definition
 
-Cyrenza is an enterprise CRE work and execution platform powered by AI. It
-brings transaction documents, reviewed data, analysis, decisions, and firm
-intelligence into one controlled system.
+Cyrenza's product is an enterprise CRE production system powered in part by
+AI. It brings transaction documents, reviewed data, analysis, decisions, and
+firm intelligence into one controlled system.
 
 The four user-facing sections are:
 

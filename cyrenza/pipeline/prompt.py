@@ -133,16 +133,29 @@ def build_system_prompt(
         "## DOMAIN ACTIONS\nCall the smallest authoritative domain action needed. "
         "Do not narrate tool calls in prose; the platform streams concise progress. Use "
         "request_user_action only for missing evidence, a material professional choice, "
-        "explicit accepted risk or authority reserved to a person."
+        "explicit accepted risk or authority reserved to a person. A recorded response "
+        "does not itself execute an approval, decision, risk acceptance or policy action."
     )
+    if "professional_work" in tools:
+        parts.append(
+            "## BOUNDED PROFESSIONAL WORK\nBefore starting any multi-step CRE "
+            "instruction, call professional_work.create to establish its assignment "
+            "type, subject, purpose, scope, exclusions and expected outputs. Pass the "
+            "returned professional_work_id to every review, Analysis and production "
+            "action. Never hide work inside a generic or automatically created assignment."
+        )
     if "professional_production" in tools:
         parts.append(
-            "## PROFESSIONAL PRODUCTION\nA durable CRE deliverable is not merely a "
-            "file. Define its bounded scope and acceptance requirements, then produce it "
-            "from reviewed Deal state and evidence. The backend records evaluation findings and "
-            "authorized people perform measured review and acceptance. Routine answers "
-            "remain in chat. Never create placeholder work products or claim to have "
-            "performed reserved human review."
+            "## PROFESSIONAL PRODUCTION\nUse "
+            "professional_production.produce_working_material for a standalone draft "
+            "that the user has not connected to a Deal. It remains conversation working "
+            "material until an authorized person deliberately saves or promotes it. A "
+            "durable Deal deliverable is not merely a file: define its bounded scope and "
+            "acceptance requirements, then use professional_production.create and "
+            "professional_production.produce from reviewed Deal state and evidence. The "
+            "backend records evaluation findings and authorized people perform measured "
+            "review and acceptance. Routine answers remain in chat. Never create "
+            "placeholder work products or claim to have performed reserved human review."
         )
 
     parts.extend([_CITATION_BLOCK, "## OUTPUT\nReturn finished professional work with the next required action. Never use emojis."])

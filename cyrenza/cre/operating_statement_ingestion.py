@@ -9,11 +9,19 @@ from decimal import Decimal
 import structlog
 from sqlalchemy import select
 
+from cyrenza.cre.document_production import (
+    build_extraction_coverage,
+    record_extraction_result,
+    select_active_mapping,
+)
 from cyrenza.cre.reconciliation import refresh_open_variances
+from cyrenza.cre.review_validation import apply_core_row_validation
 from cyrenza.cre.source_tables import (
     SUPPORTED_CRE_TABLE_TYPES,
     read_cre_table_candidates,
     source_security_gate,
+    table_candidate_coverage,
+    table_candidate_is_complete,
     table_source_locator,
 )
 from cyrenza.cre.tables import replace_table_rows
@@ -22,6 +30,7 @@ from cyrenza.models import (
     DealRow,
     DealVarianceRow,
     OperatingStatementLineRow,
+    PropertyRow,
     RentRollEntryRow,
     VaultFileRow,
 )
@@ -72,6 +81,13 @@ async def ingest_operating_statement_document(
                     metadata = dict(document.metadata_ or {})
                     metadata["cre_extraction_error"] = str(exc)[:500]
                     document.metadata_ = metadata
+                    await record_extraction_result(
+                        session,
+                        document=document,
+                        extractor="operating_statement",
+                        status="failed",
+                        error=str(exc)[:500],
+                    )
                     await session.commit()
         # rationale: failure-status persistence is best-effort and must preserve the ingestion error
         except Exception:
@@ -90,6 +106,10 @@ async def _ingest(deal_document_id: str, *, session_factory):
             )
         file_row = await session.get(VaultFileRow, document.vault_file_id)
         deal = await session.get(DealRow, document.deal_id)
+        property_row = (
+            await session.get(PropertyRow, deal.property_id)
+            if deal and deal.property_id else None
+        )
         if file_row is None or deal is None:
             return OperatingStatementIngestionResult(
                 status="failed", error="Deal or Vault source not found",
@@ -110,7 +130,14 @@ async def _ingest(deal_document_id: str, *, session_factory):
         document.extraction_status = "processing"
         await session.commit()
         candidates = await read_cre_table_candidates(file_row, max_rows=5000)
-        table = _select_table(candidates)
+        governed = await _select_governed_table(
+            session,
+            candidates=candidates,
+            document=document,
+            deal=deal,
+            property_row=property_row,
+        )
+        table = governed[0] if governed else _select_table(candidates)
         if table is None:
             error = (
                 "Required T-12 columns were not recognized"
@@ -121,20 +148,68 @@ async def _ingest(deal_document_id: str, *, session_factory):
             metadata = dict(document.metadata_ or {})
             metadata["cre_extraction_error"] = error
             document.metadata_ = metadata
+            await record_extraction_result(
+                session,
+                document=document,
+                extractor="operating_statement",
+                status="needs_mapping",
+                error=error,
+            )
             await session.commit()
             return OperatingStatementIngestionResult(
                 status="needs_mapping",
                 error=error,
             )
 
+        if not table_candidate_is_complete(table):
+            source_coverage = table_candidate_coverage(table)
+            error = (
+                "Operating-statement source coverage is incomplete; no "
+                "partial rows were admitted"
+            )
+            document.extraction_status = "requires_advanced"
+            metadata = dict(document.metadata_ or {})
+            metadata["cre_extraction_error"] = error
+            metadata["cre_source_coverage"] = source_coverage
+            document.metadata_ = metadata
+            await record_extraction_result(
+                session,
+                document=document,
+                extractor="operating_statement",
+                status="partial",
+                coverage={"operating_statement": {
+                    **source_coverage,
+                    "required_target_field_coverage": 0.0,
+                    "row_yield": 0.0,
+                    "output_row_count": 0,
+                }},
+                error=error,
+            )
+            await session.commit()
+            return OperatingStatementIngestionResult(
+                status="requires_advanced", error=error,
+            )
+
         headers, source_rows, header_row = _statement_grid(table)
-        layout = _statement_layout(headers)
+        layout = governed[1] if governed else _statement_layout(headers)
+        mapping_row = governed[2] if governed else None
+        source_mapping = (
+            governed[3]
+            if governed else _source_mapping_from_layout(headers, layout)
+        )
         if layout["line_item"] is None or not (layout["months"] or layout["total"] is not None):
             document.extraction_status = "needs_mapping"
             metadata = dict(document.metadata_ or {})
             metadata["cre_extraction_error"] = "Required T-12 columns were not recognized"
             metadata["cre_statement_headers"] = headers
             document.metadata_ = metadata
+            await record_extraction_result(
+                session,
+                document=document,
+                extractor="operating_statement",
+                status="needs_mapping",
+                error="Required T-12 columns were not recognized",
+            )
             await session.commit()
             return OperatingStatementIngestionResult(
                 status="needs_mapping",
@@ -157,6 +232,8 @@ async def _ingest(deal_document_id: str, *, session_factory):
         )
         if not rows:
             raise RuntimeError("No operating-statement lines remained after normalization")
+        for row in rows:
+            apply_core_row_validation(row, "operating_statement")
 
         await replace_table_rows(
             session,
@@ -187,6 +264,8 @@ async def _ingest(deal_document_id: str, *, session_factory):
         metadata.update({
             "cre_statement_header_row": header_row,
             "cre_statement_layout": layout,
+            "cre_header_mapping_source": "firm" if mapping_row else "system",
+            "cre_header_mapping_id": mapping_row.id if mapping_row else None,
             "cre_statement_total_checks": total_checks,
             "cre_row_count": len(rows),
             "cre_extraction_quality": dict(table.get("quality") or {}),
@@ -194,6 +273,21 @@ async def _ingest(deal_document_id: str, *, session_factory):
         metadata.pop("cre_extraction_error", None)
         document.metadata_ = metadata
         document.extraction_status = "extracted"
+        coverage = build_extraction_coverage(
+            table_name="operating_statement",
+            headers=headers,
+            source_rows=source_rows,
+            source_mapping=source_mapping,
+            output_rows=rows,
+            mapping=mapping_row,
+        )
+        await record_extraction_result(
+            session,
+            document=document,
+            extractor="operating_statement",
+            status="extracted",
+            coverage={"operating_statement": coverage},
+        )
         await session.commit()
         return OperatingStatementIngestionResult(
             status="extracted",
@@ -250,6 +344,64 @@ def _statement_layout(headers: list[str]) -> dict:
             excluded.add(total)
         line_item = next((i for i in range(len(headers)) if i not in excluded), None)
     return {"line_item": line_item, "months": months, "total": total}
+
+
+def _source_mapping_from_layout(headers: list[str], layout: dict) -> dict[str, str]:
+    result = {}
+    if layout["line_item"] is not None:
+        result[str(headers[layout["line_item"]] or "").strip()] = "line_item"
+    if layout["total"] is not None:
+        result[str(headers[layout["total"]] or "").strip()] = "total"
+    for index in layout["months"]:
+        result[str(headers[index] or "").strip()] = "month"
+    return result
+
+
+async def _select_governed_table(
+    session, *, candidates, document, deal, property_row,
+):
+    ranked = []
+    for candidate in candidates:
+        headers, rows, _header_row = _statement_grid(candidate)
+        selected = await select_active_mapping(
+            session,
+            document=document,
+            deal=deal,
+            property_row=property_row,
+            table_name="operating_statement",
+            headers=headers,
+        )
+        if selected is None:
+            continue
+        mapping_row, source_mapping = selected
+        header_indexes = {
+            str(header or "").strip(): index for index, header in enumerate(headers)
+        }
+        line_items = [
+            header_indexes[source] for source, target in source_mapping.items()
+            if target == "line_item" and source in header_indexes
+        ]
+        totals = [
+            header_indexes[source] for source, target in source_mapping.items()
+            if target == "total" and source in header_indexes
+        ]
+        months = [
+            header_indexes[source] for source, target in source_mapping.items()
+            if target == "month" and source in header_indexes
+        ]
+        layout = {
+            "line_item": line_items[0] if line_items else None,
+            "months": months,
+            "total": totals[0] if totals else None,
+        }
+        if layout["line_item"] is not None and (months or totals):
+            ranked.append((len(source_mapping), len(rows), candidate, layout, mapping_row, source_mapping))
+    if not ranked:
+        return None
+    _score, _rows, candidate, layout, mapping_row, source_mapping = max(
+        ranked, key=lambda item: (item[0], item[1]),
+    )
+    return candidate, layout, mapping_row, source_mapping
 
 
 def _select_table(candidates: list[dict]) -> dict | None:

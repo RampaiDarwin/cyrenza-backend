@@ -88,7 +88,16 @@ def _workspace_projection(auth: AuthContext):
         )
         .where(WorkspaceRow.tenant_id == auth.tenant_id)
     )
-    if auth.role not in (UserRole.ADMIN.value, UserRole.SUPER_ADMIN.value):
+    if auth.role in (UserRole.ADMIN.value, UserRole.SUPER_ADMIN.value):
+        # Firm administrators can administer every shared workspace, but a
+        # personal workspace remains visible only to its owner.
+        statement = statement.where(
+            or_(
+                WorkspaceRow.is_personal.is_(False),
+                WorkspaceRow.owner_id == auth.user_id,
+            )
+        )
+    else:
         statement = statement.where(
             or_(
                 WorkspaceRow.owner_id == auth.user_id,
@@ -139,10 +148,16 @@ def _serialize_workspace(row: Any, auth: AuthContext) -> dict[str, Any]:
 async def list_workspace_read_models(
     db: AsyncSession,
     auth: AuthContext,
+    *,
+    include_archived: bool = False,
 ) -> list[dict[str, Any]]:
-    statement = _workspace_projection(auth).where(
-        WorkspaceRow.is_active.is_(True),
-    ).order_by(WorkspaceRow.created_at.desc())
+    statement = _workspace_projection(auth)
+    if not include_archived:
+        statement = statement.where(WorkspaceRow.is_active.is_(True))
+    statement = statement.order_by(
+        WorkspaceRow.is_active.desc(),
+        WorkspaceRow.created_at.desc(),
+    )
     rows = (await db.execute(statement)).all()
     return [_serialize_workspace(row, auth) for row in rows]
 
@@ -200,7 +215,7 @@ async def list_workspace_member_read_models(
     members = [
         {
             "user_id": member.user_id,
-            "role": member.role,
+            "role": "owner" if member.user_id == workspace.owner_id else member.role,
             "email": user.email,
             "name": user.username or user.email.split("@", maxsplit=1)[0],
             "status": "active",

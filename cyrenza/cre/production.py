@@ -23,6 +23,7 @@ from cyrenza.models import (
     DealDecisionPackageRow,
     DealDocumentRow,
     DealProductionDeliverableRow,
+    DealProfessionalWorkRow,
     DealRow,
     DealUnderwritingRunRow,
     DeliverableAcceptanceRow,
@@ -73,7 +74,6 @@ EVALUATION_STATUSES = {
 }
 FINDING_SEVERITIES = {"t0", "t1", "t2", "t3", "t4"}
 FINDING_STATUSES = {"open", "in_correction", "resolved", "accepted_exception"}
-REVIEW_PARTIES = {"cyrenza", "customer"}
 REVIEW_SESSION_STATUSES = {"active", "paused", "completed", "cancelled"}
 ACCEPTANCE_DECISIONS = {
     "accepted",
@@ -87,6 +87,8 @@ DEFAULT_ACCEPTANCE_REQUIREMENTS = [
     "calculation_integrity",
     "professional_judgment",
 ]
+EVIDENCE_CLASSES = {"controlled_proof", "pilot_evidence", "client_evidence"}
+EVALUATION_MODES = {"controlled_fixture", "blind", "retrospective", "live"}
 
 
 class ProductionConflictError(ValueError):
@@ -118,6 +120,8 @@ async def create_deliverable(
     user_id: str,
     deliverable_type: str,
     title: str,
+    evidence_class: str = "controlled_proof",
+    evaluation_mode: str = "controlled_fixture",
     scope: dict[str, Any],
     exclusions: list[str],
     responsibility_boundary: dict[str, Any],
@@ -127,6 +131,10 @@ async def create_deliverable(
     responsible_user_id: str | None,
     professional_work_id: str | None = None,
 ) -> DealProductionDeliverableRow:
+    if evidence_class not in EVIDENCE_CLASSES:
+        raise ValueError(f"Unsupported evidence class: {evidence_class}")
+    if evaluation_mode not in EVALUATION_MODES:
+        raise ValueError(f"Unsupported evaluation mode: {evaluation_mode}")
     requirements = acceptance_requirements or list(DEFAULT_ACCEPTANCE_REQUIREMENTS)
     unknown = set(requirements) - EVALUATION_TYPES
     if unknown:
@@ -142,6 +150,8 @@ async def create_deliverable(
         property_id=deal.property_id,
         deliverable_type=deliverable_type,
         title=title,
+        evidence_class=evidence_class,
+        evaluation_mode=evaluation_mode,
         status="draft",
         scope=scope,
         exclusions=exclusions,
@@ -183,6 +193,7 @@ async def create_deliverable_version(
     production_metadata: dict[str, Any],
     change_summary: str | None,
     produced_by: str,
+    manual_production_intervention_count: int | None = None,
 ) -> ProductionDeliverableVersionRow:
     if deliverable.status in {"accepted", "cancelled"}:
         raise ProductionConflictError("Accepted or cancelled deliverables cannot receive a new version")
@@ -235,6 +246,9 @@ async def create_deliverable_version(
         production_metadata=production_metadata,
         change_summary=change_summary,
         produced_by=produced_by,
+        manual_production_intervention_count=(
+            manual_production_intervention_count
+        ),
         created_by_user_id=user_id,
     )
     session.add(row)
@@ -417,11 +431,8 @@ async def start_review_session(
     version: ProductionDeliverableVersionRow,
     user_id: str,
     reviewer_role: str,
-    reviewer_party: str,
     review_layer: str,
 ) -> HumanReviewSessionRow:
-    if reviewer_party not in REVIEW_PARTIES:
-        raise ValueError("reviewer_party must be cyrenza or customer")
     if version.status in {"accepted", "accepted_with_exceptions", "rejected"}:
         raise ProductionConflictError("Finalized versions cannot be reviewed")
     active = await session.scalar(
@@ -437,7 +448,6 @@ async def start_review_session(
     rate = await _resolve_cost_rate(
         session,
         workspace_id=version.workspace_id,
-        reviewer_party=reviewer_party,
         role_name=reviewer_role,
         on_date=now.date(),
     )
@@ -447,7 +457,6 @@ async def start_review_session(
         deliverable_version_id=version.id,
         reviewer_user_id=user_id,
         reviewer_role=reviewer_role,
-        reviewer_party=reviewer_party,
         review_layer=review_layer,
         status="active",
         started_at=now,
@@ -809,7 +818,6 @@ async def build_responsibility_manifest(
                 "review_session_id": row.id,
                 "reviewer_user_id": row.reviewer_user_id,
                 "reviewer_role": row.reviewer_role,
-                "reviewer_party": row.reviewer_party,
                 "review_layer": row.review_layer,
                 "result": row.result,
                 "active_seconds": row.active_seconds,
@@ -854,21 +862,21 @@ async def production_metrics(
         ).all()
     )
     now = _utcnow()
-    totals: dict[str, int] = {"cyrenza": 0, "customer": 0}
-    costs: dict[tuple[str, str], Decimal] = {}
+    total_seconds = 0
+    costs: dict[str, Decimal] = {}
     completed = 0
     escalations = 0
     for review in reviews:
         seconds = review.active_seconds
         if review.status == "active":
             seconds += _elapsed_seconds(review.active_started_at, now)
-        totals[review.reviewer_party] = totals.get(review.reviewer_party, 0) + seconds
+        total_seconds += seconds
         if review.status == "completed":
             completed += 1
         if review.senior_escalation_required:
             escalations += 1
         if review.cost_rate_per_hour is not None and review.cost_currency:
-            key = (review.reviewer_party, review.cost_currency)
+            key = review.cost_currency
             costs[key] = costs.get(key, Decimal("0")) + (Decimal(seconds) / Decimal(3600) * review.cost_rate_per_hour)
     counts = {severity: 0 for severity in sorted(FINDING_SEVERITIES)}
     escapes = {severity: 0 for severity in sorted(FINDING_SEVERITIES)}
@@ -878,12 +886,11 @@ async def production_metrics(
             escapes[finding.severity] += 1
     return {
         "deliverable_version_id": version.id,
-        "internal_review_minutes": round(totals.get("cyrenza", 0) / 60, 2),
-        "customer_review_minutes": round(totals.get("customer", 0) / 60, 2),
-        "total_review_minutes": round(sum(totals.values()) / 60, 2),
+        "customer_review_minutes": round(total_seconds / 60, 2),
+        "total_review_minutes": round(total_seconds / 60, 2),
         "costs": [
-            {"party": party, "currency": currency, "amount": str(amount.quantize(Decimal("0.01")))}
-            for (party, currency), amount in sorted(costs.items())
+            {"currency": currency, "amount": str(amount.quantize(Decimal("0.01")))}
+            for currency, amount in sorted(costs.items())
         ],
         "completed_review_sessions": completed,
         "senior_escalations": escalations,
@@ -897,7 +904,6 @@ async def _resolve_cost_rate(
     session: AsyncSession,
     *,
     workspace_id: str,
-    reviewer_party: str,
     role_name: str,
     on_date: date,
 ) -> ProductionRoleCostRateRow | None:
@@ -905,7 +911,6 @@ async def _resolve_cost_rate(
         select(ProductionRoleCostRateRow)
         .where(
             ProductionRoleCostRateRow.workspace_id == workspace_id,
-            ProductionRoleCostRateRow.reviewer_party == reviewer_party,
             ProductionRoleCostRateRow.role_name == role_name,
             ProductionRoleCostRateRow.effective_from <= on_date,
             or_(
@@ -1117,29 +1122,37 @@ async def produce_decision_deliverable(
     underwriting_memo_artifact: ArtifactRow | None,
     user_id: str,
     policy_evaluations: list[Any],
+    professional_work_id: str | None = None,
 ) -> ProductionDeliverableVersionRow:
     """Bind a Decision package and both governed memos to production state."""
     if package.production_version_id:
         existing = await session.get(ProductionDeliverableVersionRow, package.production_version_id)
         if existing is not None:
             return existing
-    from cyrenza.cre.professional_work import create_professional_work
+    if professional_work_id:
+        work = await session.get(DealProfessionalWorkRow, professional_work_id)
+        if work is None or work.tenant_id != deal.tenant_id or work.deal_id != deal.id:
+            raise ValueError("Professional work does not belong to the active Deal")
+    else:
+        # Direct product API calls may open the assignment transactionally;
+        # Assistant calls must provide an explicit professional_work_id.
+        from cyrenza.cre.professional_work import create_professional_work
 
-    work = await create_professional_work(
-        session,
-        deal=deal,
-        user_id=user_id,
-        assignment_type="decision_materials",
-        subject_type="deal",
-        title=f"{package.decision_gate_type.replace('_', ' ').title()} decision materials",
-        purpose=(
-            f"Prepare the governed evidence and professional outputs required for the "
-            f"{package.decision_gate_type.replace('_', ' ')} Decision gate."
-        ),
-        expected_outputs=["decision_package", "decision_memo"],
-        source_cutoff_at=package.submitted_at,
-        owner_user_id=user_id,
-    )
+        work = await create_professional_work(
+            session,
+            deal=deal,
+            user_id=user_id,
+            assignment_type="decision_materials",
+            subject_type="deal",
+            title=f"{package.decision_gate_type.replace('_', ' ').title()} decision materials",
+            purpose=(
+                f"Prepare the governed evidence and professional outputs required for the "
+                f"{package.decision_gate_type.replace('_', ' ')} Decision gate."
+            ),
+            expected_outputs=["decision_package", "decision_memo"],
+            source_cutoff_at=package.submitted_at,
+            owner_user_id=user_id,
+        )
     deliverable = await create_deliverable(
         session,
         deal=deal,

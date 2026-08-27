@@ -185,6 +185,48 @@ distinct. Approved native schedules can feed deterministic Analysis. Flexible
 Tabular findings affect authoritative Deal state only through deliberate,
 governed promotion.
 
+## Assistant context and persistence
+
+Conversation carries the user's instruction. It is not the system of record
+for the work. The application sends a validated context stack with each turn:
+
+```text
+Firm
+→ Workspace
+→ Deal
+→ Professional Work
+→ native surface and component
+→ current selection, when present
+```
+
+The frontend never asks the model to infer these identifiers from prose. When
+the user is at Deal Position it sends the Deal and explicitly clears any
+narrower work focus. When the user is inside named Professional Work it sends:
+
+- `deal_id`;
+- `professional_work_id`;
+- the backend-returned `natural_surface`;
+- the open native component, when one exists; and
+- the current row, column, cell, issue, version or source selection, when the
+  instruction concerns a selection.
+
+The backend verifies that the complete chain belongs to the authenticated
+firm, workspace and Deal. The current focus is preserved on the conversation
+so re-opening history restores the context. The professional result persists
+through Professional Work and its native components even if the conversation
+is closed.
+
+Personal working preferences are a separate controlled layer. They may affect
+units, response detail, citation presentation and explicit output conventions.
+They never become Deal facts, underwriting assumptions, Firm Standards or
+Firm learning. Users can inspect, change, disable or reset them.
+
+Durable processing may continue after navigation or disconnection. That does
+not create visible autonomous agents or a generic task system. Professional
+Work remains the handoff boundary and exposes its owner, reviewer, material
+attention reason, next professional action and the person currently expected
+to act.
+
 ## Frontend routes
 
 The frontend may implement these durable routes without committing to any

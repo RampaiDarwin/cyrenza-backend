@@ -242,6 +242,10 @@ async def test_pending_invitation_provisions_auth0_identity(
         role="member",
         invited_by=inviter.id,
         token="invitation-token",
+        workspace_assignments=[{
+            "workspace_id": workspace.id,
+            "role": "editor",
+        }],
         expires_at=datetime.now(UTC) + timedelta(days=1),
     )
     db_session.add(invitation)
@@ -282,13 +286,23 @@ async def test_pending_invitation_provisions_auth0_identity(
     assert get_current_tenant() == tenant.id
     assert "identity.provisioned" in events
     assert "identity.profile_synced" in events
-    assert "identity.workspace_membership_provisioned" in events
+    assert "identity.personal_workspace_provisioned" in events
+    assert "identity.shared_workspace_membership_provisioned" in events
+    personal_workspace = (await db_session.execute(
+        select(WorkspaceRow).where(
+            WorkspaceRow.tenant_id == tenant.id,
+            WorkspaceRow.owner_id == user.id,
+            WorkspaceRow.is_personal.is_(True),
+        )
+    )).scalar_one()
+    assert personal_workspace.is_active is True
     membership = (await db_session.execute(
         select(WorkspaceMemberRow).where(
             WorkspaceMemberRow.workspace_id == workspace.id,
             WorkspaceMemberRow.user_id == user.id,
         )
-    )).scalar_one()
+    )).scalar_one_or_none()
+    assert membership is not None
     assert membership.role == "editor"
     clear_current_tenant()
 
@@ -399,18 +413,26 @@ async def test_existing_auth0_identity_reconciles_firm_workspace_membership(
     )
     resolved_user, _, events = await resolve_auth0_identity(db_session, claims)
 
+    personal_workspace = (await db_session.execute(
+        select(WorkspaceRow).where(
+            WorkspaceRow.tenant_id == tenant.id,
+            WorkspaceRow.owner_id == resolved_user.id,
+            WorkspaceRow.is_personal.is_(True),
+        )
+    )).scalar_one()
+    assert personal_workspace.is_active is True
     membership = (await db_session.execute(
         select(WorkspaceMemberRow).where(
             WorkspaceMemberRow.workspace_id == workspace.id,
             WorkspaceMemberRow.user_id == resolved_user.id,
         )
-    )).scalar_one()
-    assert membership.role == "editor"
-    assert "identity.workspace_membership_provisioned" in events
+    )).scalar_one_or_none()
+    assert membership is None
+    assert "identity.personal_workspace_provisioned" in events
 
 
 @pytest.mark.asyncio
-async def test_same_auth0_subject_resolves_by_organization(
+async def test_same_auth0_subject_cannot_belong_to_another_firm(
     db_session,
     auth0_signing_material,
 ):
@@ -436,15 +458,7 @@ async def test_same_auth0_subject_resolves_by_organization(
         identity_provider="auth0",
         status="active",
     )
-    user_two = UserRow(
-        tenant_id=firm_two.id,
-        email="analyst@two.example",
-        username="analyst",
-        external_id="auth0|user-1",
-        identity_provider="auth0",
-        status="active",
-    )
-    db_session.add_all([user_one, user_two])
+    db_session.add(user_one)
     await db_session.commit()
 
     private_key, jwks = auth0_signing_material
@@ -453,13 +467,10 @@ async def test_same_auth0_subject_resolves_by_organization(
         settings=_Settings(),  # type: ignore[arg-type]
         jwks=jwks,
     )
-    resolved_user, resolved_tenant, _events = await resolve_auth0_identity(
-        db_session,
-        claims,
-    )
-
-    assert resolved_tenant.id == firm_two.id
-    assert resolved_user.id == user_two.id
+    with pytest.raises(HTTPException) as exc:
+        await resolve_auth0_identity(db_session, claims)
+    assert exc.value.status_code == 409
+    assert "another firm" in str(exc.value.detail)
 
 
 @pytest.mark.asyncio

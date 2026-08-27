@@ -2,12 +2,15 @@
 
 Operational playbooks for the four most likely production incidents on Cyrenza Backend v4. Each runbook is structured as: **Symptoms → Signals → Immediate Triage (5 min) → Containment (15 min) → Recovery → Postmortem Checklist**.
 
-These exist because Cyrenza is a professional platform — when something goes wrong at 2am, an engineer should not be reverse-engineering the codebase to figure out what to do.
+These exist because Cyrenza operates a professional-production system — when
+something goes wrong at 2am, an engineer should not be reverse-engineering the
+codebase to figure out what to do.
 
 ## Index
 
 | Incident | Runbook | First Indicator |
 |---|---|---|
+| Local engineering gates | [`local_ci.md`](./local_ci.md) | A local or pull-request gate fails |
 | Reviewer outage / drift | [`reviewer-outage.md`](./reviewer-outage.md) | `cyrenza_artifact_reviewer_failure_class_total` rate spikes; `review_status='not_reviewed'` rate climbs |
 | Embedding service outage | [`embedding-outage.md`](./embedding-outage.md) | `cyrenza_embedding_call_total{outcome=error}` rate spikes; pending-ingestion queue depth climbs; vault search hit rate drops |
 | Routing fallback storm | [`routing-fallback-storm.md`](./routing-fallback-storm.md) | `cyrenza_routing_decision_total{source=fallback}` rate spikes; customer complaints about wrong agent |

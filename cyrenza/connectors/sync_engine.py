@@ -27,6 +27,8 @@ async def sync_engine_loop(interval: int = 300) -> None:
     """
     logger.info("sync_engine_started", interval=interval)
 
+    await recover_interrupted_connector_syncs()
+
     while True:
         try:
             await asyncio.sleep(interval)
@@ -79,9 +81,19 @@ async def _check_and_sync() -> None:
         if not await _acquire_sync_lock(config_row.id):
             continue
         try:
+            async with _worker_session_factory() as session:
+                current = await session.get(ConnectorConfigRow, config_row.id)
+                if current is None or not current.is_active:
+                    await _release_sync_lock(config_row.id)
+                    continue
+                sync_log_id = await enqueue_connector_sync(
+                    session, config_row=current, trigger="scheduled",
+                )
             _spawn_task(
                 f"connector_sync:{config_row.id}",
-                _execute_connector_sync(config_row.id),
+                _execute_connector_sync(
+                    config_row.id, sync_log_id=sync_log_id,
+                ),
                 on_error=_make_release_on_error(config_row.id),
             )
         # rationale: connector sync is best-effort; individual failures recorded in ConnectorSyncLogRow
@@ -94,7 +106,41 @@ async def _check_and_sync() -> None:
             await _release_sync_lock(config_row.id)
 
 
-async def _execute_connector_sync(connector_id: str) -> None:
+async def enqueue_connector_sync(
+    session,
+    *,
+    config_row,
+    trigger: str,
+    resource_ids: list[str] | None = None,
+):
+    """Persist a connector operation before any background task is spawned."""
+    from cyrenza.models import ConnectorSyncLogRow
+
+    sync_log = ConnectorSyncLogRow(
+        connector_id=config_row.id,
+        tenant_id=config_row.tenant_id,
+        status="queued",
+        started_at=datetime.now(UTC),
+        files_synced=0,
+        files_failed=0,
+        total_bytes=0,
+        metadata_={
+            "trigger": trigger,
+            "resource_ids": list(resource_ids or []),
+        },
+    )
+    session.add(sync_log)
+    await session.flush()
+    sync_log_id = sync_log.id
+    await session.commit()
+    return sync_log_id
+
+
+async def _execute_connector_sync(
+    connector_id: str,
+    *,
+    sync_log_id: str | None = None,
+) -> None:
     """Execute a single connector sync. Runs as a background task."""
     from cyrenza.connectors.crypto import decrypt_credentials
     from cyrenza.connectors.registry import get_connector_registry
@@ -111,8 +157,26 @@ async def _execute_connector_sync(connector_id: str) -> None:
     try:
         async with _worker_session_factory() as session:
             config_row = await session.get(ConnectorConfigRow, connector_id)
+            sync_log = (
+                await session.get(ConnectorSyncLogRow, sync_log_id)
+                if sync_log_id else None
+            )
             if not config_row or not config_row.is_active:
+                if sync_log is not None:
+                    sync_log.status = "cancelled"
+                    sync_log.completed_at = datetime.now(UTC)
+                    await session.commit()
                 return
+            if sync_log is None:
+                sync_log_id = await enqueue_connector_sync(
+                    session, config_row=config_row, trigger="internal",
+                )
+                sync_log = await session.get(ConnectorSyncLogRow, sync_log_id)
+            if sync_log is None:
+                raise RuntimeError("Connector sync log was not persisted")
+            sync_log.status = "processing"
+            sync_log.started_at = started_at
+            await session.commit()
 
             # Set tenant context for RLS
             set_current_tenant(config_row.tenant_id)
@@ -126,6 +190,10 @@ async def _execute_connector_sync(connector_id: str) -> None:
                     type=config_row.connector_type,
                     connector_id=connector_id,
                 )
+                sync_log.status = "failed"
+                sync_log.completed_at = datetime.now(UTC)
+                sync_log.error = "Connector type is not registered"
+                await session.commit()
                 return
 
             # Decrypt credentials. PR-F1 — pass dek_wrapped +
@@ -149,12 +217,21 @@ async def _execute_connector_sync(connector_id: str) -> None:
                 db=session,
                 redis=get_redis(),
                 encryption_key=settings.connector_encryption_key,
+                connector_id=config_row.id,
             )
 
             # Execute sync
             options = SyncOptions(
                 full_sync=config_row.config.get("full_sync", False),
-                resource_ids=config_row.config.get("resource_ids"),
+                resource_ids=(
+                    (sync_log.metadata_ or {}).get("resource_ids")
+                    or config_row.config.get("resource_ids")
+                ),
+                since=(
+                    None
+                    if config_row.config.get("full_sync", False)
+                    else config_row.last_sync_at
+                ),
             )
 
             sync_result = await connector.sync(ctx, options)
@@ -167,22 +244,25 @@ async def _execute_connector_sync(connector_id: str) -> None:
             config_row.last_sync_status = sync_result.status
             config_row.sync_count = (config_row.sync_count or 0) + 1
             config_row.next_sync_at = _compute_next_sync(config_row.sync_schedule)
+            config_row.verification_status = "unverified"
+            config_row.verification_checked_at = None
+            config_row.verification_report = {}
 
             # Log sync result
-            log_row = ConnectorSyncLogRow(
-                connector_id=connector_id,
-                tenant_id=config_row.tenant_id,
-                status=sync_result.status,
-                started_at=started_at,
-                completed_at=completed_at,
-                duration_ms=round(duration_ms, 1),
-                files_synced=sync_result.files_synced,
-                files_failed=sync_result.files_failed,
-                total_bytes=sync_result.total_bytes,
-                error="; ".join(sync_result.errors[:5]) if sync_result.errors else None,
-                metadata_=sync_result.source_metadata,
+            sync_log.status = sync_result.status
+            sync_log.completed_at = completed_at
+            sync_log.duration_ms = round(duration_ms, 1)
+            sync_log.files_synced = sync_result.files_synced
+            sync_log.files_failed = sync_result.files_failed
+            sync_log.total_bytes = sync_result.total_bytes
+            sync_log.error = (
+                "; ".join(sync_result.errors[:5])
+                if sync_result.errors else None
             )
-            session.add(log_row)
+            sync_log.metadata_ = {
+                **(sync_log.metadata_ or {}),
+                **sync_result.source_metadata,
+            }
             await session.commit()
 
             logger.info(
@@ -208,23 +288,76 @@ async def _execute_connector_sync(connector_id: str) -> None:
                 if config_row:
                     config_row.last_sync_status = "failed"
                     config_row.next_sync_at = _compute_next_sync(config_row.sync_schedule)
+                    config_row.verification_status = "unverified"
+                    config_row.verification_checked_at = None
+                    config_row.verification_report = {}
 
-                log_row = ConnectorSyncLogRow(
-                    connector_id=connector_id,
-                    tenant_id=config_row.tenant_id if config_row else "",
-                    status="failed",
-                    started_at=started_at,
-                    completed_at=datetime.now(UTC),
-                    duration_ms=round((time.monotonic() - start_mono) * 1000, 1),
-                    error=str(e)[:2000],
+                log_row = (
+                    await session.get(ConnectorSyncLogRow, sync_log_id)
+                    if sync_log_id else None
                 )
-                session.add(log_row)
+                if log_row is None and config_row is not None:
+                    recovered_log_id = await enqueue_connector_sync(
+                        session, config_row=config_row, trigger="recovered_failure",
+                    )
+                    log_row = await session.get(
+                        ConnectorSyncLogRow, recovered_log_id,
+                    )
+                if log_row is not None:
+                    log_row.status = "failed"
+                    log_row.started_at = started_at
+                    log_row.completed_at = datetime.now(UTC)
+                    log_row.duration_ms = round(
+                        (time.monotonic() - start_mono) * 1000, 1,
+                    )
+                    log_row.error = str(e)[:2000]
                 await session.commit()
         # rationale: connector sync is best-effort; individual failures recorded in ConnectorSyncLogRow
         except Exception:
             pass  # Best-effort error logging
     finally:
         await _release_sync_lock(connector_id)
+
+
+async def recover_interrupted_connector_syncs() -> int:
+    """Resume connector operations persisted before a process interruption."""
+    from sqlalchemy import select
+
+    from cyrenza.db import _worker_session_factory
+    from cyrenza.models import ConnectorConfigRow, ConnectorSyncLogRow
+    from cyrenza.observability.task_manager import spawn
+
+    if not _worker_session_factory:
+        return 0
+    async with _worker_session_factory() as session:
+        rows = list((await session.scalars(
+            select(ConnectorSyncLogRow).where(
+                ConnectorSyncLogRow.status.in_(("queued", "processing")),
+            ).order_by(ConnectorSyncLogRow.created_at).limit(100)
+        )).all())
+        recoverable: list[tuple[str, str]] = []
+        for row in rows:
+            config = await session.get(ConnectorConfigRow, row.connector_id)
+            if config is None or not config.is_active:
+                row.status = "cancelled"
+                row.completed_at = datetime.now(UTC)
+                continue
+            row.status = "queued"
+            recoverable.append((config.id, row.id))
+        await session.commit()
+
+    recovered = 0
+    for connector_id, sync_log_id in recoverable:
+        if not await _acquire_sync_lock(connector_id):
+            continue
+        spawn(
+            f"connector_sync_recovery:{connector_id}",
+            _execute_connector_sync(
+                connector_id, sync_log_id=sync_log_id,
+            ),
+        )
+        recovered += 1
+    return recovered
 
 
 def _compute_next_sync(cron_expression: str | None) -> datetime | None:

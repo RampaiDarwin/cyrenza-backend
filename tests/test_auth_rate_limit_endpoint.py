@@ -9,8 +9,8 @@ helpers against a live Redis instance and verifies:
   * Redis outage is tolerated by falling back to the in-memory counter.
   * Upload traffic uses its own bucket and doesn't compete with the default.
 
-Runs under the ``real_redis`` marker — CI spins up a Redis service
-container; locally, default Redis at ``redis://localhost:6379/15``.
+Runs under the ``real_redis`` marker against an explicitly configured
+disposable Redis database. It never guesses a developer Redis instance.
 """
 
 from __future__ import annotations
@@ -26,7 +26,11 @@ pytestmark = pytest.mark.real_redis
 
 
 def _test_redis_url() -> str:
-    url = os.environ.get("CYRENZA_TEST_REDIS_URL", "redis://localhost:6379/15")
+    url = os.environ.get("CYRENZA_TEST_REDIS_URL", "").strip()
+    if not url:
+        pytest.skip(
+            "real_redis tests require an explicit disposable CYRENZA_TEST_REDIS_URL"
+        )
     return url
 
 

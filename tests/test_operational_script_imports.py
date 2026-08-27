@@ -1,6 +1,7 @@
 """Operational commands must not drift away from the live application API."""
 
 import importlib
+from pathlib import Path
 
 import pytest
 
@@ -11,11 +12,13 @@ OPERATIONAL_MODULES = (
     "scripts.backfill_document_entities",
     "scripts.check_no_dormant_flags",
     "scripts.cre_acquisition_walk",
+    "scripts.development_doctor",
     "scripts.export_openapi",
     "scripts.migrate",
     "scripts.migrate_weaviate_native_tenants",
     "scripts.onboard_design_partner",
     "scripts.postgres.bootstrap_roles",
+    "scripts.postgres.rebuild_local_development",
     "scripts.postgres.seed_development_identity",
     "scripts.preflight_providers",
     "scripts.run_ci",
@@ -24,8 +27,10 @@ OPERATIONAL_MODULES = (
     "scripts.scaffolding_sunset",
     "scripts.seed_dev_fe",
     "scripts.slice2_cre_walk",
+    "scripts.sync_frontend_contract",
     "scripts.verify_bedrock_synthesis",
     "scripts.verify_firm_compounding",
+    "scripts.verify_local_assistant_stream",
     "scripts.verify_memory_live",
     "scripts.verify_tooluse_stream",
 )
@@ -34,3 +39,22 @@ OPERATIONAL_MODULES = (
 @pytest.mark.parametrize("module_name", OPERATIONAL_MODULES)
 def test_operational_script_imports_current_runtime(module_name: str) -> None:
     assert importlib.import_module(module_name) is not None
+
+
+def test_operational_scripts_never_force_internal_cre_capability_ids() -> None:
+    scripts_root = Path(__file__).resolve().parents[1] / "scripts"
+    retired_ids = {
+        "cre-credit-memo",
+        "cre-investment-memo",
+        "cre-rent-roll",
+    }
+    violations: dict[str, list[str]] = {}
+    for path in scripts_root.rglob("*.py"):
+        text = path.read_text()
+        found = sorted(value for value in retired_ids if value in text)
+        if found:
+            violations[str(path.relative_to(scripts_root))] = found
+    assert not violations, (
+        "Operational scripts must call the public Cyrenza Assistant and let "
+        f"the backend compose capabilities: {violations}"
+    )

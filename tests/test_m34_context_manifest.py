@@ -1,11 +1,10 @@
-"""M3.4 — memory-spine transparency manifest (backend).
+"""Assistant auxiliary-context transparency manifest.
 
 Two surfaces under test:
 
   * :func:`cyrenza.pipeline.context.build_context_manifest` — derives a
-    compact, persistable record of what each memory layer (firm /
-    individual / agent-learned / conversation) recalled for a turn,
-    grouped by layer, carrying NO file_ids.
+    compact, persistable record of the workspace, evidence, personal
+    preference and conversation context used for a turn, carrying no file IDs.
   * ``GET /v1/conversations/{id}`` — surfaces the persisted manifest on
     each :class:`MessageOut` as a typed ``context_manifest`` field.
 """
@@ -15,11 +14,11 @@ from __future__ import annotations
 import pytest
 
 from cyrenza.pipeline.context import (
-    MEMORY_LAYER_AGENT_LEARNED,
-    MEMORY_LAYER_CONVERSATION,
-    MEMORY_LAYER_FIRM,
-    MEMORY_LAYER_INDIVIDUAL,
-    MEMORY_LAYER_ORDER,
+    CONTEXT_LAYER_CONVERSATION,
+    CONTEXT_LAYER_EVIDENCE,
+    CONTEXT_LAYER_ORDER,
+    CONTEXT_LAYER_PERSONAL,
+    CONTEXT_LAYER_WORKSPACE,
     CompiledContext,
     ContextFragment,
     FragmentType,
@@ -55,33 +54,34 @@ def _compiled(frags: list[ContextFragment], *, total=100, budget=8000, degraded=
 class TestBuildContextManifest:
     def test_groups_fragments_by_layer(self):
         frags = [
-            _frag(FragmentType.SOURCE, "Q3.pdf"),        # firm
-            _frag(FragmentType.VAULT, "deck.pptx"),      # firm
-            _frag(FragmentType.USER_PROFILE, "profile"),  # individual
-            _frag(FragmentType.MEMORY, "a memory"),      # individual
-            _frag(FragmentType.LESSON, "firm lesson"),   # agent_learned
+            _frag(FragmentType.SOURCE, "Q3.pdf"),         # evidence
+            _frag(FragmentType.VAULT, "deck.pptx"),       # evidence
+            _frag(FragmentType.USER_PROFILE, "profile"),  # personal
+            _frag(FragmentType.IDENTITY, "identity"),     # personal
+            _frag(FragmentType.WORKSPACE, "workspace"),   # workspace
             _frag(FragmentType.CONVERSATION, "history"),  # conversation
         ]
         m = build_context_manifest(_compiled(frags))
 
-        assert m["by_layer"][MEMORY_LAYER_FIRM] == 2
-        assert m["by_layer"][MEMORY_LAYER_INDIVIDUAL] == 2
-        assert m["by_layer"][MEMORY_LAYER_AGENT_LEARNED] == 1
-        assert m["by_layer"][MEMORY_LAYER_CONVERSATION] == 1
+        assert m["by_layer"][CONTEXT_LAYER_EVIDENCE] == 2
+        assert m["by_layer"][CONTEXT_LAYER_PERSONAL] == 2
+        assert m["by_layer"][CONTEXT_LAYER_WORKSPACE] == 1
+        assert m["by_layer"][CONTEXT_LAYER_CONVERSATION] == 1
         assert len(m["items"]) == 6
-        # The lesson fragment is tagged agent_learned.
-        lesson = next(i for i in m["items"] if i["fragment_type"] == "lesson")
-        assert lesson["layer"] == MEMORY_LAYER_AGENT_LEARNED
-        assert lesson["source_name"] == "firm lesson"
+        profile = next(
+            i for i in m["items"] if i["fragment_type"] == "user_profile"
+        )
+        assert profile["layer"] == CONTEXT_LAYER_PERSONAL
+        assert profile["source_name"] == "profile"
 
     def test_by_layer_always_has_all_four_keys(self):
         # Even when only one layer is present, all four keys exist (0-filled)
         # so the FE can render every layer heading deterministically.
         m = build_context_manifest(_compiled([_frag(FragmentType.SOURCE, "only.pdf")]))
-        assert set(m["by_layer"].keys()) == set(MEMORY_LAYER_ORDER)
-        assert m["by_layer"][MEMORY_LAYER_INDIVIDUAL] == 0
-        assert m["by_layer"][MEMORY_LAYER_AGENT_LEARNED] == 0
-        assert m["by_layer"][MEMORY_LAYER_CONVERSATION] == 0
+        assert set(m["by_layer"].keys()) == set(CONTEXT_LAYER_ORDER)
+        assert m["by_layer"][CONTEXT_LAYER_PERSONAL] == 0
+        assert m["by_layer"][CONTEXT_LAYER_WORKSPACE] == 0
+        assert m["by_layer"][CONTEXT_LAYER_CONVERSATION] == 0
 
     def test_carries_no_file_ids(self):
         # The manifest rides MessageRow.metadata to the client; it must not
@@ -98,7 +98,7 @@ class TestBuildContextManifest:
     def test_empty_fragments_yields_empty_manifest(self):
         m = build_context_manifest(_compiled([]))
         assert m["items"] == []
-        assert all(m["by_layer"][layer] == 0 for layer in MEMORY_LAYER_ORDER)
+        assert all(m["by_layer"][layer] == 0 for layer in CONTEXT_LAYER_ORDER)
 
     def test_surfaces_totals_and_degraded_reason(self):
         m = build_context_manifest(
@@ -110,11 +110,10 @@ class TestBuildContextManifest:
         assert m["degraded_reason"] == "pii_redacted"
 
     def test_score_reflects_layer_weight(self):
-        # composite_score scales the base by the layer weight (M3.1). A
-        # max-score agent_learned fragment (weight 1.15) should read ~1.15.
-        frag = _frag(FragmentType.LESSON, "lesson", rel=1.0, imp=1.0, rec=1.0)
+        # Evidence outranks presentation preferences in the contestable tier.
+        frag = _frag(FragmentType.SOURCE, "source", rel=1.0, imp=1.0, rec=1.0)
         m = build_context_manifest(_compiled([frag]))
-        assert m["items"][0]["score"] == pytest.approx(1.15)
+        assert m["items"][0]["score"] == pytest.approx(1.20)
 
 
 # ---------------------------------------------------------------------------
@@ -128,15 +127,15 @@ class TestConversationDetailSurfacesManifest:
 
         manifest = {
             "items": [
-                {"layer": "firm", "fragment_type": "source",
+                {"layer": "evidence", "fragment_type": "source",
                  "source_type": "rag", "source_name": "Q3.pdf",
                  "score": 0.82, "tokens": 120},
-                {"layer": "agent_learned", "fragment_type": "lesson",
-                 "source_type": "lesson", "source_name": "firm lesson",
+                {"layer": "personal_preference", "fragment_type": "user_profile",
+                 "source_type": "explicit_user_preferences", "source_name": "Preferences",
                  "score": 0.9, "tokens": 30},
             ],
-            "by_layer": {"firm": 1, "individual": 0,
-                         "agent_learned": 1, "conversation": 0},
+            "by_layer": {"workspace_context": 0, "evidence": 1,
+                         "personal_preference": 1, "conversation": 0},
             "total_tokens": 150, "token_budget": 8000,
             "degraded_reason": None,
         }
@@ -164,8 +163,8 @@ class TestConversationDetailSurfacesManifest:
             m for m in resp.json()["messages"] if m["message_id"] == "msg-m34-asst"
         )
         assert msg["context_manifest"] is not None
-        assert msg["context_manifest"]["by_layer"]["firm"] == 1
-        assert msg["context_manifest"]["by_layer"]["agent_learned"] == 1
+        assert msg["context_manifest"]["by_layer"]["evidence"] == 1
+        assert msg["context_manifest"]["by_layer"]["personal_preference"] == 1
         assert len(msg["context_manifest"]["items"]) == 2
 
     @pytest.mark.asyncio

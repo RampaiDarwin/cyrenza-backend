@@ -6,6 +6,7 @@ import json
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from sqlalchemy import select
 
 from cyrenza.llm.providers import BlockDelta, BlockStart, BlockStop, MessageEnd
 from cyrenza.llm.registry import get_model
@@ -144,18 +145,19 @@ async def test_removed_low_level_tool_fails_closed_without_leaking_product_ui(
 
 
 @pytest.mark.asyncio
-async def test_authenticated_assistant_confirms_authoritative_deal_intake(
+async def test_model_cannot_confirm_authoritative_deal_intake(
     agent_registry, db_session, mock_redis, auth_context,
 ) -> None:
-    """Home may create a Deal, but only through durable Deal Intake state."""
-    from cyrenza.models import DealIntakeRow, DealRow, PropertyRow
+    """A model-invented confirmation fails closed without creating a Deal."""
+    from cyrenza.models import DealIntakeRow, DealRow
 
     intake = DealIntakeRow(
         id="assistant-ready-intake",
         tenant_id=auth_context.tenant_id,
         workspace_id="test-ws",
-        status="ready",
-        source_type="manual",
+        conversation_id="assistant-confirm-conversation",
+        status="ready_for_confirmation",
+        evidence_mode="none",
         proposal={
             "name": "Atlantic Quarter Acquisition",
             "deal_type": "acquisition",
@@ -193,7 +195,6 @@ async def test_authenticated_assistant_confirms_authoritative_deal_intake(
     with (
         patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=mocked),
         patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock),
-        patch("cyrenza.tools.deal_intake.schedule_deal_document_ingestion"),
     ):
         frames = [frame async for frame in run_pipeline(
             request=request,
@@ -206,15 +207,12 @@ async def test_authenticated_assistant_confirms_authoritative_deal_intake(
     parsed = _events(frames)
     result = next(item for item in parsed if item["event"] == "tool_result")
     assert result["data"]["tool_name"] == "deal_intake"
-    assert result["data"]["is_error"] is False
+    assert result["data"]["is_error"] is True
 
     stored_intake = await db_session.get(DealIntakeRow, intake.id)
-    assert stored_intake.status == "completed"
-    assert stored_intake.confirmed_deal_id
-    deal = await db_session.get(DealRow, stored_intake.confirmed_deal_id)
-    property_row = await db_session.get(PropertyRow, deal.property_id)
-    assert deal.name == "Atlantic Quarter Acquisition"
-    assert deal.deal_type == "acquisition"
-    assert property_row.name == "Atlantic Quarter"
-    assert property_row.asset_class == "retail"
+    assert stored_intake.status == "ready_for_confirmation"
+    assert stored_intake.confirmed_deal_id is None
+    assert await db_session.scalar(
+        select(DealRow).where(DealRow.tenant_id == auth_context.tenant_id)
+    ) is None
     assert mocked.count() == 2

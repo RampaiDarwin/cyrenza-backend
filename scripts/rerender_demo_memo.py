@@ -30,7 +30,7 @@ spec = RenderSpec(
     branding=None,
     charts=[],
     table_data=None,
-    agent_name="cre-investment-memo",
+    agent_name="Cyrenza",
     professional_format=True,
 )
 blob = RENDERERS["docx"].render(spec)

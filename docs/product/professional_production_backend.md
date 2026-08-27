@@ -80,24 +80,50 @@ override them. Every finding can preserve its affected native object, evidence,
 economic effect, detection point, escape status, root cause, and deterministic
 prevention candidate.
 
-## Human review and HRCAD
+Production exceptions use the company constitution's three responsibility
+routes:
 
-Human review sessions preserve active—not merely elapsed—review time, reviewer
-role, review layer, result, and escalation. Workspace rate cards are snapshotted
-onto the review session so historic cost calculations remain reproducible.
+- `system_production`: the product must recover, re-run, or fail explicitly;
+  a customer cannot manually mark it resolved;
+- `client_evidence`: the customer supplies, corrects, confirms, replaces, or
+  withdraws the affected source evidence; and
+- `professional_judgment`: the customer's authorized professional decides the
+  reserved question and the system records the consequence.
 
-Cyrenza and customer review are separated. This prevents an apparent reduction
-in Cyrenza review cost from hiding a transfer of review burden back to the
-institution.
+Customer approval cannot override failed OCR, provenance, type, coverage, or
+deterministic row validation. Corrected evidence must pass the same admission
+controls before it can enter Analysis.
+
+## Customer professional review and HRCAD
+
+Human review sessions preserve the client's active—not merely elapsed—review
+time, reviewer role, review layer, result, and escalation. Workspace rate cards
+are snapshotted onto the review session so historic customer-review cost
+calculations remain reproducible.
+
+Cyrenza system evaluation is automated and is not recorded as human review.
+Internal CRE experts work on methods, evidence contracts, evaluation corpora,
+and product quality; they do not review, approve, clear exceptions for, or
+manually rescue client assignments. Manual system-production intervention is
+measured separately from customer professional review and must not be disguised
+as automated work.
 
 The backend reports:
 
-- internal review minutes;
 - customer review minutes;
-- total review minutes;
-- role-cost totals by party and currency;
+- customer role-cost totals by currency;
 - senior escalations;
 - finding counts and T3/T4 escapes.
+
+Every deliverable also declares its evidence class: `controlled_proof`,
+`pilot_evidence`, or `client_evidence`, and whether it was run as a controlled
+fixture, blind evaluation, retrospective evaluation, or live assignment.
+Controlled proof is excluded from empirical production claims. The workspace
+production-readiness report aggregates only pilot and client evidence and
+reports sample size, first-pass acceptance, rework, turnaround, review burden,
+HRCAD, manual-production intervention, material escapes, and explicitly
+recorded customer delegation behavior. Missing measurement remains visible as
+coverage; it is never treated as zero.
 
 These are internal production metrics. Normal CRE users should see only the
 professional readiness, material exceptions, accepted version, responsibility
@@ -190,6 +216,7 @@ The typed OpenAPI surface includes:
 - `/deals/{deal_id}/production-deliverables/...`
 - `/production/contract`
 - `/workspaces/{workspace_id}/production-cost-rates`
+- `/workspaces/{workspace_id}/production-readiness`
 - `/workspaces/{workspace_id}/firm-policy-sets/...`
 - `/deals/{deal_id}/policy-evaluations/...`
 - `/properties/{property_id}/performance-periods/...`

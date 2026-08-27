@@ -24,13 +24,13 @@ os.environ["ENVIRONMENT"] = "test"
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///test.db"
 os.environ["REDIS_URL"] = "redis://localhost:6379/15"
 os.environ["JWT_SECRET"] = "test-secret-key-for-testing-1234567890"
-os.environ["ANTHROPIC_API_KEY"] = "test-key"
-# Stub the OpenAI key for the default (mocked) test runs so nothing makes a
-# real call. The calibrated routing-quality benchmark is the one path that
-# needs a real embedding key, so leave an env-provided key intact when
-# CYRENZA_ROUTING_CALIBRATED=1 (the CI routing-quality job sets both).
+# Ordinary tests must be network-hermetic. A fake provider key does not make
+# an SDK call safe: it still opens a real socket before the provider rejects
+# it. The calibrated routing-quality job is the only test path allowed to
+# retain externally supplied model credentials.
 if os.getenv("CYRENZA_ROUTING_CALIBRATED") != "1":
-    os.environ["OPENAI_API_KEY"] = "test-key"
+    os.environ["ANTHROPIC_API_KEY"] = ""
+    os.environ["OPENAI_API_KEY"] = ""
 os.environ["STORAGE_BACKEND"] = "local"
 os.environ["LOCAL_STORAGE_PATH"] = "/tmp/cyrenza-test-vault"
 
@@ -50,6 +50,10 @@ if os.getenv("CYRENZA_ROUTING_CALIBRATED") != "1":
 
     _hermetic_settings = _get_settings()
     _hermetic_settings.google_api_key = ""
+    _hermetic_settings.anthropic_api_key = ""
+    _hermetic_settings.openai_api_key = ""
+    _hermetic_settings.openai_base_url = ""
+    _hermetic_settings.chat_provider = ""
     _hermetic_settings.anthropic_transport = "api"
     _hermetic_settings.embedding_provider = "openai"
     _hermetic_settings.local_model = ""
@@ -110,9 +114,13 @@ def agent_registry(tmp_path):
             {"tool_id": "deal_intake"},
             {"tool_id": "deal_state"},
             {"tool_id": "vault_evidence"},
-            {"tool_id": "deal_review"},
+            {"tool_id": "document_intelligence"},
+            {"tool_id": "evidence_review"},
+            {"tool_id": "tabular_review"},
             {"tool_id": "deal_analysis"},
+            {"tool_id": "deal_valuation"},
             {"tool_id": "deal_decision"},
+            {"tool_id": "professional_work"},
             {"tool_id": "professional_production"},
             {"tool_id": "property_surveillance"},
             {"tool_id": "firm_intelligence"},
@@ -309,6 +317,14 @@ async def test_client(agent_registry):
 
     from cyrenza.app import create_app
     from cyrenza.db import Base
+    from cyrenza.llm.providers import close_llm_providers
+    from cyrenza.rag.vector_store import close_vector_store
+
+    # ASGITransport does not run the application's lifespan. Keep the
+    # process-wide vector-store singleton isolated between endpoint tests and
+    # explicitly mirror the production shutdown hook in fixture teardown.
+    await close_llm_providers()
+    await close_vector_store()
 
     # Create test app with in-memory DB
     app = create_app()
@@ -382,10 +398,12 @@ async def test_client(agent_registry):
 
     # Override FastAPI dependencies
     from cyrenza.db import get_identity_session as _orig_get_identity_session
+    from cyrenza.db import get_platform_session as _orig_get_platform_session
     from cyrenza.db import get_redis as _orig_get_redis
     from cyrenza.db import get_session as _orig_get_session
     app.dependency_overrides[_orig_get_session] = _test_get_session
     app.dependency_overrides[_orig_get_identity_session] = _test_get_session
+    app.dependency_overrides[_orig_get_platform_session] = _test_get_session
     app.dependency_overrides[_orig_get_redis] = lambda: mock_redis
 
     # Also patch module-level for code that imports directly (health endpoint)
@@ -403,6 +421,8 @@ async def test_client(agent_registry):
     app.dependency_overrides.clear()
     _db_module.get_session = original_get_session
     _db_module.get_redis = original_get_redis
+    await close_llm_providers()
+    await close_vector_store()
     await engine.dispose()
 
 

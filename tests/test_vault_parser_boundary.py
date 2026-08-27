@@ -130,6 +130,18 @@ async def test_inline_bytes_use_restricted_child_process():
     assert result.extraction_method == "digital"
 
 
+def test_scanned_documents_receive_a_separate_bounded_parser_budget():
+    from cyrenza.vault.parser_boundary import _parser_timeout_seconds
+
+    settings = SimpleNamespace(
+        vault_parser_timeout_seconds=120,
+        vault_ocr_parser_timeout_seconds=900,
+    )
+    assert _parser_timeout_seconds(settings, "txt") == 120
+    assert _parser_timeout_seconds(settings, "pdf") == 900
+    assert _parser_timeout_seconds(settings, "image") == 900
+
+
 @pytest.mark.asyncio
 async def test_native_pdf_reader_fails_closed_in_api_process():
     from cyrenza.vault.reader import VaultReadError, _extract_pdf

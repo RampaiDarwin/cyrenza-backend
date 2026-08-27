@@ -661,6 +661,35 @@ class TestResumeEndpointAuth:
             # 404, not 403 — we don't leak existence across tenants.
             assert exc.value.status_code == 404
 
+    @pytest.mark.asyncio
+    async def test_returns_404_for_another_user_in_same_tenant(self, mock_redis):
+        from unittest.mock import MagicMock
+
+        from fastapi import HTTPException
+
+        from cyrenza.app_deps import AuthContext
+        from cyrenza.routers.chat import chat_completions_resume
+
+        mock_redis.hgetall = _async_return({
+            "status": "completed",
+            "tenant_id": "tenant-A",
+            "user_id": "stream-owner",
+            "conversation_id": "conversation-private",
+            "started_at": "0",
+        })
+
+        with _patch_get_redis(mock_redis):
+            request = MagicMock()
+            request.headers = {}
+            auth = AuthContext(
+                user_id="another-user", tenant_id="tenant-A", role="user",
+            )
+            with pytest.raises(HTTPException) as exc:
+                await chat_completions_resume(
+                    stream_id="private-stream", request=request, auth=auth,
+                )
+            assert exc.value.status_code == 404
+
 
 # ---------------------------------------------------------------------------
 # Test-local helpers

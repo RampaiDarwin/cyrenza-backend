@@ -21,6 +21,71 @@ class TestInvitations:
         assert data["email"] == "newuser@example.com"
         assert "token" not in data
         assert "invitation_id" in data
+        assert data["workspace_assignments"] == []
+
+    @pytest.mark.asyncio
+    async def test_invite_user_with_explicit_shared_workspace(self, test_client):
+        from cyrenza.models import WorkspaceRow
+
+        factory = test_client._transport.app.state.session_factory_test
+        async with factory() as session:
+            session.add(WorkspaceRow(
+                id="org-invite-shared-workspace",
+                tenant_id="test-tenant-456",
+                name="Acquisitions",
+                slug="org-invite-acquisitions",
+                owner_id="test-user-123",
+                is_personal=False,
+            ))
+            await session.commit()
+
+        resp = await test_client.post(
+            "/v1/org/invitations",
+            headers=auth_headers(),
+            json={
+                "email": "workspace-invite@example.com",
+                "role": "member",
+                "workspace_assignments": [{
+                    "workspace_id": "org-invite-shared-workspace",
+                    "role": "viewer",
+                }],
+            },
+        )
+        assert resp.status_code == 201, resp.text
+        assert resp.json()["workspace_assignments"] == [{
+            "workspace_id": "org-invite-shared-workspace",
+            "role": "viewer",
+        }]
+
+        listed = await test_client.get(
+            "/v1/org/invitations",
+            headers=auth_headers(),
+        )
+        record = next(
+            item for item in listed.json()
+            if item["email"] == "workspace-invite@example.com"
+        )
+        assert record["workspace_assignments"] == [{
+            "workspace_id": "org-invite-shared-workspace",
+            "role": "viewer",
+        }]
+
+    @pytest.mark.asyncio
+    async def test_invite_rejects_personal_workspace_assignment(self, test_client):
+        resp = await test_client.post(
+            "/v1/org/invitations",
+            headers=auth_headers(),
+            json={
+                "email": "personal-workspace-invite@example.com",
+                "role": "member",
+                "workspace_assignments": [{
+                    "workspace_id": "test-ws-001",
+                    "role": "viewer",
+                }],
+            },
+        )
+        assert resp.status_code == 409
+        assert "personal" in resp.text.lower()
 
     @pytest.mark.asyncio
     async def test_invite_requires_email(self, test_client):
@@ -29,7 +94,7 @@ class TestInvitations:
             headers=auth_headers(),
             json={"role": "member"},
         )
-        assert resp.status_code == 400
+        assert resp.status_code == 422
 
     @pytest.mark.asyncio
     async def test_invite_invalid_role(self, test_client):
@@ -38,7 +103,7 @@ class TestInvitations:
             headers=auth_headers(),
             json={"email": "test@example.com", "role": "superuser"},
         )
-        assert resp.status_code == 400
+        assert resp.status_code == 422
 
     @pytest.mark.asyncio
     async def test_invite_requires_admin(self, test_client):
@@ -89,7 +154,7 @@ class TestBulkInvite:
             headers=auth_headers(),
             json={"emails": [], "role": "member"},
         )
-        assert resp.status_code == 400
+        assert resp.status_code == 422
 
     @pytest.mark.asyncio
     async def test_bulk_invite_deduplicates(self, test_client):

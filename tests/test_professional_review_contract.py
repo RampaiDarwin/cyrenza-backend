@@ -1,4 +1,4 @@
-"""Contract tests for the single CRE professional-output review service."""
+"""Contract tests for the automated CRE professional-output evaluator."""
 
 from cyrenza.tools.artifact_synthesis.professional_review import (
     AUTHORITATIVE_CONTROL_OWNERS,
@@ -33,7 +33,8 @@ def test_artifact_types_select_narrow_cre_rubrics() -> None:
 
 def test_review_prompt_states_its_control_boundary() -> None:
     prompt = build_professional_review_prompt("underwriting_memo")
-    assert "not another assistant or professional persona" in prompt
+    assert "not a human reviewer, an internal CRE expert" in prompt
+    assert "Customer professionals retain review and authority" in prompt
     assert "Do not claim to validate source existence" in prompt
     assert "deterministic domain services" in prompt
     assert "ARTIFACT RUBRIC (underwriting)" in prompt

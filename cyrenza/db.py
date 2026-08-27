@@ -59,6 +59,27 @@ def clear_current_tenant() -> None:
     _current_tenant_id.set(None)
 
 
+async def bind_tenant_to_session(
+    session: AsyncSession,
+    tenant_id: str,
+) -> None:
+    """Bind RLS context to both this task and an already-open transaction.
+
+    The engine ``begin`` hook is sufficient when authentication resolves the
+    tenant before the first SQL statement. Identity-discovery flows are
+    different: they must read an invitation or user before the tenant is
+    known, so their transaction is already open when the boundary is chosen.
+    Updating only the ContextVar cannot retroactively fire the begin hook.
+    """
+
+    set_current_tenant(tenant_id)
+    if session.get_bind().dialect.name == "postgresql":
+        await session.execute(
+            text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
+            {"tenant_id": tenant_id},
+        )
+
+
 def _register_rls_hooks(engine: AsyncEngine) -> None:
     """
     Register SQLAlchemy event hooks that propagate tenant_id to PostgreSQL sessions.

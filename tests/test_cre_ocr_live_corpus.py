@@ -23,8 +23,13 @@ _HAND_FONT = "/System/Library/Fonts/Supplemental/Bradley Hand Bold.ttf"
 def _font(path: str, size: int):
     from PIL import ImageFont
 
-    selected = path if Path(path).is_file() else _SANS_FONT
-    return ImageFont.truetype(selected, size=size)
+    candidates = (
+        path,
+        _SANS_FONT,
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    )
+    selected = next((candidate for candidate in candidates if Path(candidate).is_file()), None)
+    return ImageFont.truetype(selected, size=size) if selected else ImageFont.load_default()
 
 
 def _to_image_pdf(image) -> bytes:
@@ -83,14 +88,14 @@ def test_rotated_lease_schedule_recovers_material_terms():
     assert "MERIDIANLOGISTICS" in text
     assert "485,000" in text
     assert "31MARCH2031" in text
-    assert result.pages[0]["extraction_version"] == "reader-v2"
+    assert result.pages[0]["extraction_version"] == "reader-v3"
     regions = result.pages[0]["layout_regions"]
     assert any(region["text"].upper().startswith("MERIDIAN") for region in regions)
     assert all(len(region["bbox"]) == 4 for region in regions)
-    assert all(region["kind"] == "ocr_word" for region in regions)
+    assert all(region["kind"] == "ocr_line" for region in regions)
 
 
-def test_direct_image_rent_roll_preserves_word_level_evidence():
+def test_direct_image_rent_roll_preserves_line_level_evidence():
     from PIL import Image, ImageDraw
 
     image = Image.new("RGB", (1600, 900), "white")
@@ -133,7 +138,7 @@ def test_direct_image_rent_roll_preserves_word_level_evidence():
     )
     assert all(
         len(region["bbox"]) == 4
-        and region["kind"] == "ocr_word"
+        and region["kind"] == "ocr_line"
         for region in page["layout_regions"]
     )
 

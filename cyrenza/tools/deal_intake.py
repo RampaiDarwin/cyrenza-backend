@@ -6,18 +6,16 @@ import uuid
 from dataclasses import asdict
 from typing import Any
 
-from fastapi import HTTPException
 from sqlalchemy import select
 
-from cyrenza.cre.deal_documents import schedule_deal_document_ingestion
 from cyrenza.cre.deal_intake import (
     TERMINAL_INTAKE_STATUSES,
     append_intake_event,
     attach_vault_file,
     begin_intake_preparation,
-    confirm_intake,
     intake_file_rows,
     prepare_intake,
+    proposal_is_complete,
 )
 from cyrenza.models import ConnectorConfigRow, DealIntakeRow, VaultFileRow
 from cyrenza.tools.authorization import ToolAuthorizationRequirement
@@ -25,7 +23,7 @@ from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
 
 class DealIntakeTool(BaseTool):
-    """Create, prepare and confirm a Deal without conversational shadow state."""
+    """Create and prepare Deal intake without conversational shadow state."""
 
     @property
     def name(self) -> str:
@@ -36,7 +34,7 @@ class DealIntakeTool(BaseTool):
         return (
             "Create and advance the durable intake that exists before a CRE Deal is "
             "confirmed. Add canonical Vault files, prepare a reviewable Property/Deal "
-            "proposal, inspect attention items, and confirm atomically. Use this when "
+            "proposal and inspect attention items for user confirmation. Use this when "
             "the user asks Cyrenza to create a Deal from evidence; never create a "
             "parallel conversational Deal record."
         )
@@ -50,13 +48,13 @@ class DealIntakeTool(BaseTool):
                     "type": "string",
                     "enum": [
                         "create", "list", "get", "add_files", "browse_source",
-                        "import_connected", "prepare", "confirm", "cancel",
+                        "import_connected", "prepare",
                     ],
                 },
                 "intake_id": {"type": "string"},
-                "source_type": {
+                "evidence_mode": {
                     "type": "string",
-                    "enum": ["local", "connected_source", "manual", "mixed"],
+                    "enum": ["none", "local", "connected", "mixed"],
                 },
                 "proposal": {"type": "object", "additionalProperties": True},
                 "vault_file_ids": {
@@ -93,7 +91,17 @@ class DealIntakeTool(BaseTool):
 
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         action = str(args.get("action") or "")
+        if action in {"confirm", "cancel"}:
+            return ToolResult.error(
+                "Confirming or cancelling a Deal intake is reserved to an authenticated user action.",
+                code=ErrorCode.PERMISSION,
+            )
         if action == "create":
+            if not ctx.conversation_id:
+                return ToolResult.error(
+                    "Assistant-led Deal creation requires a durable conversation.",
+                    code=ErrorCode.VALIDATION,
+                )
             idempotency_key = str(args.get("idempotency_key") or "").strip()
             if not idempotency_key:
                 idempotency_key = f"assistant-{ctx.conversation_id or ctx.user_id}-{uuid.uuid4().hex[:12]}"
@@ -107,7 +115,8 @@ class DealIntakeTool(BaseTool):
                 existing = DealIntakeRow(
                     tenant_id=ctx.tenant_id,
                     workspace_id=ctx.workspace_id,
-                    source_type=str(args.get("source_type") or "manual"),
+                    conversation_id=ctx.conversation_id,
+                    evidence_mode=str(args.get("evidence_mode") or "none"),
                     proposal=dict(args.get("proposal") or {}),
                     idempotency_key=idempotency_key,
                     created_by_user_id=ctx.user_id,
@@ -118,7 +127,10 @@ class DealIntakeTool(BaseTool):
                     ctx.db,
                     intake=existing,
                     event_type="intake_created",
-                    payload={"source_type": existing.source_type, "created_via": "assistant"},
+                    payload={
+                        "evidence_mode": existing.evidence_mode,
+                        "created_via": "assistant",
+                    },
                 )
             try:
                 await self._attach_files(
@@ -210,27 +222,6 @@ class DealIntakeTool(BaseTool):
                 await _detail(ctx.db, intake),
                 preview_text="Deal proposal prepared",
             )
-        if action == "confirm":
-            try:
-                deal, property_row, linked = await confirm_intake(
-                    ctx.db, intake=intake, user_id=ctx.user_id,
-                )
-            except HTTPException as exc:
-                return ToolResult.error(str(exc.detail), code=ErrorCode.VALIDATION)
-            for document, vault_file in linked:
-                schedule_deal_document_ingestion(document, vault_file)
-            return ToolResult.success({
-                "intake": _serialize_intake(intake),
-                "deal_id": deal.id,
-                "property_id": property_row.id if property_row else None,
-            }, preview_text=f"Deal created: {deal.name}")
-        if action == "cancel":
-            intake.status = "cancelled"
-            await append_intake_event(
-                ctx.db, intake=intake, event_type="intake_cancelled", payload={},
-            )
-            await ctx.db.commit()
-            return ToolResult.success(await _detail(ctx.db, intake))
         return ToolResult.error("Unsupported Deal Intake action.", code=ErrorCode.VALIDATION)
 
     async def _attach_files(
@@ -288,6 +279,7 @@ async def _browse_source(ctx: ToolContext, args: dict[str, Any]) -> ToolResult:
         db=ctx.db,
         redis=ctx.redis,
         encryption_key=get_settings().connector_encryption_key,
+        connector_id=connector.id,
     )
     try:
         page = await browse_connected_source(
@@ -327,18 +319,83 @@ async def _detail(session, intake: DealIntakeRow) -> dict[str, Any]:
 
 
 def _serialize_intake(row: DealIntakeRow) -> dict[str, Any]:
+    proposal = dict(row.proposal or {})
+    required_questions = _required_questions(row, proposal)
+    evidence_summary = dict(row.document_summary or {})
     return {
         "intake_id": row.id,
         "workspace_id": row.workspace_id,
+        "conversation_id": row.conversation_id,
         "status": row.status,
-        "source_type": row.source_type,
-        "proposal": row.proposal or {},
-        "document_summary": row.document_summary or {},
+        "evidence_mode": row.evidence_mode,
+        "proposal": proposal,
+        "proposal_version": int(row.proposal_version or 0),
+        "evidence_summary": evidence_summary,
+        "required_questions": required_questions,
+        "can_confirm": proposal_is_complete(proposal) and not required_questions,
+        "confirmation_summary": {
+            "name": proposal.get("name"),
+            "deal_type": proposal.get("deal_type"),
+            "subject": (
+                proposal.get("property_id")
+                or (proposal.get("property") or {}).get("name")
+                or proposal.get("subject_label")
+            ),
+            "stage": proposal.get("stage"),
+            "owner_user_id": proposal.get("assigned_user_id"),
+            "evidence_count": int(evidence_summary.get("file_count") or 0),
+            "professional_work": proposal.get("professional_work"),
+        },
+        "document_summary": evidence_summary,
         "attention_items": row.attention_items or [],
         "processing_errors": row.processing_errors or [],
         "confirmed_deal_id": row.confirmed_deal_id,
         "updated_at": row.updated_at,
     }
+
+
+def _required_questions(
+    row: DealIntakeRow,
+    proposal: dict[str, Any],
+) -> list[dict[str, Any]]:
+    questions: list[dict[str, Any]] = []
+    if not proposal.get("deal_type"):
+        questions.append({
+            "field": "deal_type",
+            "reason": "material_choice",
+            "prompt": "What kind of CRE transaction or capital matter is this?",
+        })
+    property_data = dict(proposal.get("property") or {})
+    if not (
+        proposal.get("property_id")
+        or proposal.get("subject_label")
+        or (property_data.get("name") and property_data.get("asset_class"))
+    ):
+        questions.append({
+            "field": "subject",
+            "reason": "clarification",
+            "prompt": "What Property, Property group, requirement or provisional subject does this Deal concern?",
+        })
+    if proposal.get("headline_amount") is not None and not proposal.get("currency"):
+        questions.append({
+            "field": "currency",
+            "reason": "clarification",
+            "prompt": "What currency applies to the proposed headline amount?",
+        })
+    if proposal.get("duplicate_candidates") and proposal.get("duplicate_resolution") != "create_new":
+        questions.append({
+            "field": "duplicate_resolution",
+            "reason": "material_choice",
+            "prompt": "Does this evidence belong to an existing Deal, or should Cyrenza create a separate Deal?",
+        })
+    for item in list(row.attention_items or []):
+        questions.append({
+            "field": str(item.get("field") or "property_match"),
+            "reason": "material_choice",
+            "prompt": str(item.get("reason") or "Resolve this Deal identity question."),
+            **({"options": item["candidates"]} if item.get("candidates") else {}),
+        })
+    return questions
 
 
 __all__ = ["DealIntakeTool"]

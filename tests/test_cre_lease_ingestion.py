@@ -164,6 +164,8 @@ async def test_lease_ingestion_reconciles_current_terms(test_client, monkeypatch
         assert leases[0].source_locator == {
             "sheet": "Lease Abstract", "normalized_row": 1,
         }
+        assert all(lease.validation_status == "passed" for lease in leases)
+        assert all(lease.validation_findings == [] for lease in leases)
 
         variances = list((await session.scalars(
             select(DealVarianceRow).where(DealVarianceRow.deal_id == deal_id)
@@ -181,6 +183,7 @@ async def test_lease_ingestion_reconciles_current_terms(test_client, monkeypatch
 
         document = await session.get(DealDocumentRow, document_id)
         assert document.extraction_status == "extracted"
+        assert document.review_status == "system_validated"
         assert document.metadata_["cre_reconciliation_variance_count"] == 4
 
         original_ids = {row.canonical_key: row.id for row in variances}

@@ -44,6 +44,9 @@ class UnderwritingRunRequest(BaseModel):
     current_debt_balance: Decimal | None = Field(None, ge=0)
     requested_loan_amount: Decimal | None = Field(None, gt=0)
     loan_term_years: int | None = Field(None, ge=1, le=50)
+    debt_placement_objective: Literal[
+        "maximize_net_proceeds", "minimize_all_in_cost", "fastest_execution",
+    ] = "maximize_net_proceeds"
     origination_fee_rate: Decimal = Field(Decimal("0.01"), ge=0, le=Decimal("0.10"))
     land_cost: Decimal | None = Field(None, ge=0)
     hard_costs: Decimal | None = Field(None, ge=0)
@@ -51,15 +54,33 @@ class UnderwritingRunRequest(BaseModel):
     financing_costs: Decimal | None = Field(None, ge=0)
     contingency_rate: Decimal = Field(Decimal("0.05"), ge=0, le=Decimal("0.50"))
     developer_fee: Decimal = Field(Decimal("0"), ge=0)
+    development_paid_to_date: Decimal = Field(Decimal("0"), ge=0)
     stabilized_noi: Decimal | None = Field(None, gt=0)
     stabilized_cap_rate: Decimal | None = Field(None, gt=0, le=Decimal("0.25"))
     construction_ltc: Decimal = Field(Decimal("0.65"), gt=0, le=Decimal("0.95"))
+    construction_months: int = Field(24, ge=1, le=120)
+    construction_annual_rate: Decimal = Field(
+        Decimal("0.10"), ge=0, le=Decimal("0.50"),
+    )
+    lease_up_months: int = Field(12, ge=0, le=120)
+    initial_occupancy_rate: Decimal = Field(Decimal("0"), ge=0, le=1)
+    stabilized_occupancy_rate: Decimal = Field(Decimal("0.95"), gt=0, le=1)
     total_area: Decimal | None = Field(None, gt=0)
     sale_price: Decimal | None = Field(None, gt=0)
     sale_cost_rate: Decimal = Field(Decimal("0.02"), ge=0, le=Decimal("0.25"))
     disposition_capex: Decimal = Field(Decimal("0"), ge=0)
     taxes_on_sale: Decimal = Field(Decimal("0"), ge=0)
     adjusted_cost_basis: Decimal | None = Field(None, ge=0)
+    disposition_objective: Literal[
+        "highest_time_adjusted_net", "highest_stated_net", "fastest_close",
+    ] = "highest_time_adjusted_net"
+    sale_process_discount_rate: Decimal = Field(
+        Decimal("0.10"), ge=0, le=Decimal("0.50"),
+    )
+    monthly_carry_cost: Decimal = Field(Decimal("0"), ge=0)
+    initial_equity_invested: Decimal | None = Field(None, gt=0)
+    prior_distributions: Decimal = Field(Decimal("0"), ge=0)
+    holding_period_years: Decimal | None = Field(None, gt=0, le=Decimal("100"))
     rentable_area: Decimal | None = Field(None, gt=0)
     term_months: int | None = Field(None, ge=1, le=600)
     base_rent_monthly: Decimal | None = Field(None, ge=0)
@@ -76,6 +97,13 @@ class UnderwritingRunRequest(BaseModel):
     other_landlord_costs: Decimal = Field(Decimal("0"), ge=0)
     discount_rate: Decimal = Field(Decimal("0.10"), ge=0, le=Decimal("0.50"))
     existing_base_rent_monthly: Decimal | None = Field(None, ge=0)
+    lease_perspective: Literal["landlord", "tenant"] = "landlord"
+    tenant_discount_rate: Decimal = Field(
+        Decimal("0.10"), ge=0, le=Decimal("0.50"),
+    )
+    tenant_operating_cost_monthly: Decimal = Field(Decimal("0"), ge=0)
+    tenant_upfront_costs: Decimal = Field(Decimal("0"), ge=0)
+    tenant_improvement_cost: Decimal = Field(Decimal("0"), ge=0)
     outstanding_principal: Decimal | None = Field(None, gt=0)
     accrued_interest: Decimal = Field(Decimal("0"), ge=0)
     collateral_value: Decimal | None = Field(None, gt=0)
@@ -89,6 +117,17 @@ class UnderwritingRunRequest(BaseModel):
     time_to_recovery_months: int = Field(18, ge=0, le=120)
     recovery_discount_rate: Decimal = Field(Decimal("0.12"), ge=0, le=Decimal("0.50"))
     guarantor_recovery: Decimal = Field(Decimal("0"), ge=0)
+    asset_noi_growth_rate: Decimal = Field(
+        Decimal("0.03"), ge=-Decimal("0.25"), le=Decimal("0.25"),
+    )
+    asset_capex_annual: Decimal = Field(Decimal("0"), ge=0)
+    asset_exit_cap_rate: Decimal | None = Field(None, gt=0, le=Decimal("0.25"))
+    asset_sale_cost_rate: Decimal = Field(
+        Decimal("0.02"), ge=0, le=Decimal("0.25"),
+    )
+    asset_discount_rate: Decimal = Field(
+        Decimal("0.10"), ge=0, le=Decimal("0.50"),
+    )
     vacancy_rate: Decimal | None = Field(None, ge=0, lt=1)
     gpr_annual: Decimal | None = Field(None, ge=0)
     other_income: Decimal | None = Field(None, ge=0)
@@ -213,6 +252,7 @@ class AnalysisInputSchemaResponse(BaseModel):
     title: str
     description: str
     fields: list[AnalysisInputFieldResponse]
+    professional_depth: dict[str, Any]
 
 
 class AnalysisRunResponse(BaseModel):

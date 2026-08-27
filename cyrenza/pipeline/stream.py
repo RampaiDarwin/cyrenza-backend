@@ -202,6 +202,19 @@ def _compact_tool_result_for_turn_log(
                         ),
                     })
             out.append(projected)
+    elif tool_name == "professional_work" and data.get("professional_work_id"):
+        # Supports idempotent assistant execution inside one streamed turn.
+        # Models may repeat a successful create call while synthesising the
+        # final response; the tool can resolve the already-created assignment
+        # from this compact, bounded record instead of creating a duplicate.
+        out.append({
+            "professional_work_id": data.get("professional_work_id"),
+            "deal_id": data.get("deal_id"),
+            "assignment_type": data.get("assignment_type"),
+            "subject_type": data.get("subject_type"),
+            "title": str(data.get("title") or "")[:200],
+            "status": data.get("status"),
+        })
     elif tool_name == "market_data" and data.get("url"):
         url = data.get("url") or ""
         if url:
@@ -273,13 +286,25 @@ def _compact_tool_result_for_turn_log(
                 "section_path": "whole document",
                 "preview": content_preview[:snippet_cap],
             })
-    elif tool_name == "firm_intelligence" and data.get("verification_query"):
-        out.append({
-            "verification_query": str(data.get("verification_query"))[:500],
-            "verification_complete": bool(data.get("verification_complete")),
-            "record_count": int(data.get("count") or 0),
-            "prior_artifact_count": int(data.get("prior_artifact_count") or 0),
-        })
+    elif tool_name == "firm_intelligence":
+        for row in data.get("records") or []:
+            if not isinstance(row, dict) or not row.get("record_id"):
+                continue
+            out.append({
+                "record_id": str(row["record_id"]),
+                "record_type": str(row.get("record_type") or ""),
+                "title": str(row.get("title") or "")[:200],
+                "summary": str(row.get("summary") or "")[:snippet_cap],
+                "citation_marker": str(row.get("citation_marker") or ""),
+                "deal_id": str(row.get("deal_id") or ""),
+            })
+        if data.get("verification_query"):
+            out.append({
+                "verification_query": str(data.get("verification_query"))[:500],
+                "verification_complete": bool(data.get("verification_complete")),
+                "record_count": int(data.get("count") or 0),
+                "prior_artifact_count": int(data.get("prior_artifact_count") or 0),
+            })
     return out
 
 
@@ -558,6 +583,47 @@ async def run_pipeline(
             )
         _structlog.contextvars.bind_contextvars(agent_id=agent.agent_id)
 
+        # Routing selects the primary capability for model configuration and
+        # audit. The actual assignment may require several bounded capabilities;
+        # compose their tools and operating instructions without exposing them
+        # as separate assistants.
+        from cyrenza.assistant.capability_composition import compose_capabilities
+
+        _composition_tenant_ctx = await _build_tenant_context(
+            request, auth, db, stream_id=stream_id, request_id=request_id,
+        )
+        _active_assignment_type = None
+        if request.professional_context is not None:
+            from sqlalchemy import select as _select
+
+            from cyrenza.models import DealProfessionalWorkRow
+
+            _active_work = await db.scalar(_select(DealProfessionalWorkRow).where(
+                DealProfessionalWorkRow.id
+                == request.professional_context.professional_work_id,
+                DealProfessionalWorkRow.tenant_id == auth.tenant_id,
+                DealProfessionalWorkRow.workspace_id == request.workspace_id,
+                DealProfessionalWorkRow.deal_id == request.deal_id,
+                DealProfessionalWorkRow.status != "cancelled",
+            ))
+            if _active_work is not None:
+                _active_assignment_type = _active_work.assignment_type
+        capability_composition = compose_capabilities(
+            primary=agent,
+            registry=registry,
+            message=request.message or "",
+            assignment_type=_active_assignment_type,
+            disabled_agents=_composition_tenant_ctx.disabled_agents,
+        )
+        active_agent_spec = capability_composition.agent_spec
+        active_tool_ids = list(capability_composition.tool_ids)
+        logger.info(
+            "capabilities_composed",
+            primary=capability_composition.primary_id,
+            capabilities=list(capability_composition.capability_ids),
+            tools=active_tool_ids,
+        )
+
         # 2a. Resolve vault folder IDs → file IDs and merge with explicit file IDs
         all_vault_file_ids = list(request.vault_file_ids)
         if request.vault_folder_ids:
@@ -585,10 +651,7 @@ async def run_pipeline(
             from cyrenza.pipeline.intent_classifier import classify_intent
             _intent = await classify_intent(
                 user_message=request.message or "",
-                available_tools=[
-                    tool_id for tool in agent.tools
-                    if isinstance((tool_id := tool.get("tool_id")), str)
-                ],
+                available_tools=active_tool_ids,
             )
             logger.info(
                 "intent_classified",
@@ -742,7 +805,7 @@ async def run_pipeline(
             vault_file_ids=all_vault_file_ids,
             query=request.message,
             system_prompt=build_system_prompt(
-                agent.spec, [], request.context,
+                active_agent_spec, [], request.context,
                 firm_knowledge_enabled=_t8_firm_knowledge_enabled,
                 memory_context=_t8_memory_context,
                 firm_house_style=_t2_firm_house_style,
@@ -851,7 +914,7 @@ async def run_pipeline(
 
         # 3. Build the current capability prompt and authoritative context.
         system_prompt = build_system_prompt(
-            agent.spec, [], request.context,
+            active_agent_spec, [], request.context,
             firm_knowledge_enabled=_t8_firm_knowledge_enabled,
             memory_context=_t8_memory_context,
             vault_overview=_vault_overview,
@@ -876,6 +939,7 @@ async def run_pipeline(
                 deal_id=request.deal_id,
                 user_id=auth.user_id,
                 tenant_role=getattr(auth, "role", "user") or "user",
+                professional_context=request.professional_context,
             )
 
         # Ensure conversation exists before agentic loop (artifacts need the FK)
@@ -886,6 +950,13 @@ async def run_pipeline(
                 workspace_id=request.workspace_id,
                 user_id=auth.user_id,
                 deal_id=request.deal_id,
+                metadata_={
+                    "active_professional_context": (
+                        request.professional_context.model_dump(mode="json")
+                        if request.professional_context is not None
+                        else None
+                    ),
+                } if request.professional_context is not None else {},
                 agent_id=public_agent_id(agent),
                 # Use the fallback generator so the initial provisional
                 # title is also stripped of markdown / quotes / prefixes
@@ -899,44 +970,53 @@ async def run_pipeline(
             db.add(conv)
             await db.flush()
 
+        # Keep the authoritative identifier as a scalar for the rest of the
+        # stream. Tools legitimately commit their domain mutations using this
+        # session; an ORM row may therefore be expired between model rounds.
+        # The pipeline must not trigger implicit async database IO by reading
+        # ``conv.id`` after such a boundary.
+        conversation_row_id = conv.id
+
         # If the last assistant message was interrupted and the user is asking
         # to continue, replace their bare message with an explicit continuation
         # prompt so the LLM knows exactly where to resume.
         effective_message = request.message
 
-        # 2026-05-11 — structured-decision choice consumption. When the
-        # user clicked a ChoicePicker option in the prior turn, the FE
-        # sends ``choice_response`` on the next ChatRequest. Append a
-        # short structured block to the visible user message so the
-        # model has BOTH the human-readable answer (which the user
-        # typed/clicked) AND the structured (choice_id, option_id) so
-        # it can branch deterministically. Invisible to the user
-        # since this only affects the model-visible message, not the
-        # persisted MessageRow.content.
+        # Structured choices become model-visible only after the authenticated
+        # user response resolves a durable, scoped action request. This records
+        # the user's answer; it does not execute any reserved approval.
         _choice = getattr(request, "choice_response", None)
         if _choice is not None:
             try:
-                _cr_choice_id = getattr(_choice, "choice_id", "") or ""
-                _cr_option_id = getattr(_choice, "option_id", "") or ""
-                _cr_free = getattr(_choice, "freeform_text", None) or ""
-                if _cr_choice_id and _cr_option_id:
-                    _structured_tail = (
-                        f"\n\n[STRUCTURED_CHOICE_RESPONSE choice_id="
-                        f"{_cr_choice_id} option_id={_cr_option_id}"
-                        + (f' freeform="{_cr_free[:200]}"' if _cr_free else "")
-                        + "]"
-                    )
-                    effective_message = (request.message or "") + _structured_tail
-                    logger.info(
-                        "choice_response_consumed",
-                        choice_id=_cr_choice_id,
-                        option_id=_cr_option_id,
-                        stream_id=stream_id,
-                    )
-            # rationale: structured-choice consumption is advisory; never break the stream
-            except Exception as _ce:
-                logger.debug(
-                    "choice_response_parse_failed",
+                from cyrenza.assistant.user_actions import (
+                    UserActionResolutionError,
+                    resolve_user_action,
+                    resolved_action_model_context,
+                )
+
+                _resolved_action = await resolve_user_action(
+                    db,
+                    response=_choice,
+                    tenant_id=auth.tenant_id,
+                    workspace_id=request.workspace_id,
+                    conversation_id=conv.id,
+                    user_id=auth.user_id,
+                )
+                effective_message = (
+                    (request.message or "")
+                    + "\n\n"
+                    + resolved_action_model_context(_resolved_action)
+                )
+                logger.info(
+                    "user_action_response_resolved",
+                    choice_id=_resolved_action.id,
+                    option_id=_resolved_action.selected_option_id,
+                    stream_id=stream_id,
+                )
+            except UserActionResolutionError as _ce:
+                logger.warning(
+                    "user_action_response_rejected",
+                    choice_id=getattr(_choice, "choice_id", None),
                     error=str(_ce)[:200],
                 )
 
@@ -965,14 +1045,12 @@ async def run_pipeline(
             )
 
         messages = _build_messages(
-            history, effective_message, agent.spec,
+            history, effective_message, active_agent_spec,
         )
 
         # 4. Build tool definitions
         tool_registry = get_tool_registry()
-        tool_defs = tool_registry.get_anthropic_tools(
-            [t["tool_id"] for t in agent.tools]
-        )
+        tool_defs = tool_registry.get_anthropic_tools(active_tool_ids)
 
         # 2026-05-11 — fast-path single-turn. When the intent classifier
         # is confident the turn is conversational (no deliverable, no
@@ -1005,14 +1083,14 @@ async def run_pipeline(
 
         # 5. Resolve model + thinking before emitting events
         # Resolve model: request override > agent capability tier > default
-        capability_tier = agent.spec.get("model", {}).get("capability_tier", "advanced")
+        capability_tier = active_agent_spec.get("model", {}).get("capability_tier", "advanced")
         if request.model:
             active_model_info = get_model(request.model)
         else:
             active_model_info = resolve_model(capability_tier)
 
         # Resolve thinking: enabled per agent archetype, automatic depth via adaptive thinking
-        agent_model_cfg = agent.spec.get("model", {})
+        agent_model_cfg = active_agent_spec.get("model", {})
         _thinking_enabled = request.thinking if request.thinking is not None else agent_model_cfg.get("thinking", False)
         _thinking_budget: int | None = None
         _thinking_effort: str | None = None
@@ -1040,12 +1118,38 @@ async def run_pipeline(
         # Capability selection is internal. Routing detail belongs in metrics
         # and audit records, not in the user-facing stream.
 
-        # Emit message_start
+        # Durability boundary: the conversation, the user's instruction, and
+        # the recovery snapshot must exist before model execution becomes
+        # visible to the client.  Previously all three lived in the streaming
+        # request transaction until finalisation.  A reload during thinking
+        # could therefore leave a named conversation with zero messages and no
+        # recoverable snapshot.
+        _conversation_was_empty = conv.message_count == 0
+        _user_message_sequence = await _persist_turn_start(
+            db=db,
+            auth=auth,
+            request=request,
+            agent=agent,
+            conv=conv,
+            message_id=message_id,
+            stream_id=stream_id,
+            model_id=active_model_info.model_id,
+            vault_file_ids=all_vault_file_ids or None,
+            vault_folder_ids=(
+                list(request.vault_folder_ids)
+                if request.vault_folder_ids else None
+            ),
+            inline_files=inline_files or None,
+        )
+
+        # Emit message_start only after the instruction and recovery record
+        # are committed.  If that commit fails, the turn fails closed instead
+        # of performing work whose initiating instruction can be lost.
         _thinking_active = _thinking_budget is not None or _thinking_effort is not None
         yield message_start(
             stream_id, message_id, public_agent_id(agent),
             active_model_info.model_id,
-            conversation_id=conv.id,
+            conversation_id=conversation_row_id,
             thinking_enabled=_thinking_active,
             request_id=request_id,
             agent_name=public_agent_name(agent),
@@ -1067,10 +1171,11 @@ async def run_pipeline(
         # the matching content_block_stop too.
         _show_thinking = bool(getattr(request, "show_thinking", True))
         _in_thinking_block = False
-        # Phase G FE-recovery: incremental persistence to
-        # streaming_message_snapshots. Started lazily on first text
-        # emission. Best-effort throughout; never breaks the stream.
-        _snapshot_started = False
+        # Phase G FE-recovery: the snapshot is created by
+        # ``_persist_turn_start`` before MESSAGE_START. Incremental updates are
+        # still throttled, but recovery no longer depends on a first text
+        # delta (which can arrive long after thinking begins).
+        _snapshot_started = True
         thinking_blocks: list[str] = []  # Per-round thinking for metadata persistence
         all_tool_calls: list[dict[str, Any]] = []
         continuation_count = 0  # Tracks consecutive max_tokens continuations
@@ -1129,7 +1234,7 @@ async def run_pipeline(
         _needs_title = (
             conv
             and (
-                conv.message_count == 0
+                _conversation_was_empty
                 or _existing_is_truncation_fallback
             )
         )
@@ -1193,8 +1298,8 @@ async def run_pipeline(
             round_thinking_signature = ""
             round_tool_calls: list[dict[str, Any]] = []
             stop_reason = StopReason.END_TURN
-            _llm_temp = agent.spec.get("model", {}).get("temperature", 0.2)
-            _llm_max = agent.spec.get("model", {}).get("max_tokens", settings.anthropic_max_tokens)
+            _llm_temp = active_agent_spec.get("model", {}).get("temperature", 0.2)
+            _llm_max = active_agent_spec.get("model", {}).get("max_tokens", settings.anthropic_max_tokens)
 
             # Per-round thinking strategy:
             #
@@ -1389,6 +1494,7 @@ async def run_pipeline(
                                         stop_reason="disconnect",
                                         redactions=compiled.redaction_report or None,
                                         stream_id=stream_id,
+                                        user_message_sequence=_user_message_sequence,
                                     )
                                     await db.commit()
                                 # rationale: agentic loop — optional feature failures must degrade, not crash the stream
@@ -2230,6 +2336,7 @@ async def run_pipeline(
                 db=db,
                 redis=redis,
                 conv=conv,
+                conversation_id=conversation_row_id,
                 message_id=message_id,
                 accumulated_text=accumulated_text,
                 system_prompt=system_prompt,
@@ -2367,15 +2474,34 @@ async def run_pipeline(
             )
             _prov = None
 
-        # M3.4 — the memory-spine manifest: what the firm/individual/
-        # agent-learned/conversation layers actually recalled for this
-        # turn. Persisted to MessageRow.metadata so the transparency view
+        # The auxiliary-context manifest records workspace context, evidence,
+        # controlled personal preferences and conversation context used for
+        # this turn. Persisted to MessageRow.metadata so the transparency view
         # reads the true record rather than recomputing it.
         _ctx_manifest: dict | None = None
         try:
-            if compiled and compiled.fragments:
+            if compiled:
                 from cyrenza.pipeline.context import build_context_manifest
                 _ctx_manifest = build_context_manifest(compiled)
+            if request.deal_id:
+                from cyrenza.cre.context import build_active_context_manifest
+
+                _ctx_manifest = _ctx_manifest or {
+                    "items": [],
+                    "by_layer": {},
+                    "total_tokens": 0,
+                    "token_budget": 0,
+                    "degraded_reason": None,
+                }
+                _ctx_manifest["active_context"] = (
+                    await build_active_context_manifest(
+                        db,
+                        tenant_id=auth.tenant_id,
+                        workspace_id=request.workspace_id,
+                        deal_id=request.deal_id,
+                        professional_context=request.professional_context,
+                    )
+                )
         # rationale: agentic loop — optional feature failures must degrade, not crash the stream
         except Exception as _manifest_err:
             logger.warning(
@@ -2387,6 +2513,10 @@ async def run_pipeline(
 
         _persist_start = _time.monotonic()
         try:
+            # Domain tools may have committed the shared session and expired
+            # ConversationRow. Refresh explicitly in async context before the
+            # persistence helper reads or updates conversation attributes.
+            await db.refresh(conv)
             await _persist(
                 db=db,
                 auth=auth,
@@ -2413,6 +2543,7 @@ async def run_pipeline(
                 redactions=compiled.redaction_report or None if compiled else None,
                 stream_id=stream_id,
                 turn_tool_results=_turn_tool_results,
+                user_message_sequence=_user_message_sequence,
             )
             await db.commit()
             _persist_ok = True
@@ -2422,7 +2553,7 @@ async def run_pipeline(
             _persist_ok = False
             logger.error(
                 "conversation_persist_failed", error=str(_persist_err),
-                conversation_id=conv.id if conv else None,
+                conversation_id=conversation_row_id,
             )
         finally:
             try:
@@ -2670,8 +2801,7 @@ async def run_pipeline(
                 getattr(active_model_info, "provider", None)
                 if active_model_info else None
             ),
-            # M3.4 — ride the spine manifest on the final frame so the
-            # "Memory used" card renders on the live turn, not just on reload.
+            # Preserve auxiliary-context provenance on live and restored turns.
             context_manifest=locals().get("_ctx_manifest"),
         ).to_sse()
 
@@ -2847,7 +2977,7 @@ async def run_pipeline(
                 workspace_id=request.workspace_id,
                 user_id=auth.user_id,
                 agent_id=agent.agent_id,
-                conversation_id=request.conversation_id or (conv.id if conv else None),
+                conversation_id=request.conversation_id or conversation_row_id,
                 model_id=active_model_info.model_id if active_model_info else settings.anthropic_model,
                 input_tokens=total_input_tokens,
                 output_tokens=output_tokens_delivered,
@@ -2860,7 +2990,7 @@ async def run_pipeline(
         except Exception as e:
             await db.rollback()
             logger.error("usage_recording_failed", error=str(e),
-                         conversation_id=conv.id if conv else None)
+                         conversation_id=conversation_row_id)
 
     except TimeoutError:
         logger.error("pipeline_timeout", seconds=settings.streaming_timeout_seconds, stream_id=stream_id)
@@ -2910,6 +3040,7 @@ async def run_pipeline(
                         else None
                     ) or None,
                     stream_id=stream_id,
+                    user_message_sequence=locals().get("_user_message_sequence"),
                 )
                 await db.commit()
             # rationale: agentic loop — optional feature failures must degrade, not crash the stream
@@ -2968,6 +3099,7 @@ async def run_pipeline(
                         else None
                     ) or None,
                     stream_id=stream_id,
+                    user_message_sequence=locals().get("_user_message_sequence"),
                 )
                 await db.commit()
             # rationale: agentic loop — optional feature failures must degrade, not crash the stream
@@ -3012,6 +3144,7 @@ async def run_pipeline(
                             else None
                         ) or None,
                         stream_id=stream_id,
+                        user_message_sequence=locals().get("_user_message_sequence"),
                     )
                     await db.commit()
                 # rationale: agentic loop — optional feature failures must degrade, not crash the stream
@@ -3224,7 +3357,19 @@ async def _generate_title_inline(user_message: str, api_key: str) -> str | None:
     from cyrenza.llm.registry import BACKGROUND_MODEL, get_fallback_models, live_equivalent_model
     from cyrenza.llm.registry import get_model as _get_model
 
-    msgs = [{"role": "user", "content": user_message[:500]}]
+    # Do not present the original instruction as a fresh instruction to the
+    # title model.  Short question turns such as "explain debt yield" were
+    # occasionally answered instead of named.  The explicit data boundary
+    # makes the message the subject of the naming task, not the task itself.
+    msgs = [{
+        "role": "user",
+        "content": (
+            "Name the conversation represented by the text below. Return only "
+            "a concise title.\n\n<conversation_text>\n"
+            f"{user_message[:500]}\n"
+            "</conversation_text>"
+        ),
+    }]
 
     # Background model + its fallback chain, each routed through
     # live_equivalent_model and deduped. Without the redirect a gemini/local
@@ -3256,9 +3401,18 @@ async def _generate_title_inline(user_message: str, api_key: str) -> str | None:
                     title_text += event.text
 
             title = clean_conversation_title(title_text)
-            if title:
+            # The provider must return a title, not begin answering the user's
+            # original question.  Eight words accommodates CRE names while
+            # rejecting the prose fragments that created broken sidebar names.
+            if title and 2 <= len(title.split()) <= 8:
                 logger.debug("title_generated", title=title, model=model.model_id)
                 return title
+            if title:
+                logger.debug(
+                    "title_generation_rejected_non_title",
+                    model=model.model_id,
+                    word_count=len(title.split()),
+                )
         # rationale: agentic loop — optional feature failures must degrade, not crash the stream
         except Exception as e:
             logger.debug("title_generation_failed", model=model.model_id, error=str(e))
@@ -3511,6 +3665,125 @@ def _compute_message_idempotency_key(
     return _hashlib.sha256(seed.encode("utf-8")).hexdigest()[:32]
 
 
+def _build_user_message_attachments(
+    *,
+    vault_file_ids: list[str] | None,
+    vault_folder_ids: list[str] | None,
+    inline_files: list[dict] | None,
+) -> dict[str, Any] | None:
+    """Return the durable, content-free attachment manifest for a turn."""
+    if not (vault_file_ids or vault_folder_ids or inline_files):
+        return None
+    attachments: dict[str, Any] = {}
+    if vault_file_ids:
+        attachments["vault_file_ids"] = vault_file_ids
+    if vault_folder_ids:
+        attachments["vault_folder_ids"] = vault_folder_ids
+    if inline_files:
+        # Inline bytes belong to the request boundary, not MessageRow.  The
+        # durable instruction records only the user-visible file identity.
+        attachments["inline_files"] = [
+            {
+                "filename": item.get("filename", ""),
+                "content_type": item.get("content_type", ""),
+                "size_bytes": item.get("size_bytes", 0),
+            }
+            for item in inline_files
+        ]
+    return attachments
+
+
+async def _persist_turn_start(
+    *,
+    db: AsyncSession,
+    auth: AuthContext,
+    request: ChatRequest,
+    agent: LoadedAgent,
+    conv: ConversationRow,
+    message_id: str,
+    stream_id: str,
+    model_id: str | None,
+    vault_file_ids: list[str] | None,
+    vault_folder_ids: list[str] | None,
+    inline_files: list[dict] | None,
+) -> int:
+    """Commit the instruction and recovery record before model execution.
+
+    The accepted user instruction is the start of a professional-production
+    turn.  It must survive navigation, client disconnect, provider latency,
+    and process interruption independently of the eventual assistant output.
+    """
+    from sqlalchemy import select
+
+    next_sequence = int(conv.message_count or 0) + 1
+    idempotency_key = _compute_message_idempotency_key(
+        conversation_id=conv.id,
+        role="user",
+        sequence=next_sequence,
+        tenant_id=auth.tenant_id,
+        content=request.message or "",
+    )
+    existing = await db.scalar(
+        select(MessageRow).where(
+            MessageRow.tenant_id == auth.tenant_id,
+            MessageRow.conversation_id == conv.id,
+            MessageRow.idempotency_key == idempotency_key,
+        )
+    )
+    if existing is None:
+        db.add(MessageRow(
+            conversation_id=conv.id,
+            tenant_id=auth.tenant_id,
+            role="user",
+            content=request.message or "",
+            sequence=next_sequence,
+            token_count=_estimate_tokens(request.message or ""),
+            attachments=_build_user_message_attachments(
+                vault_file_ids=vault_file_ids,
+                vault_folder_ids=vault_folder_ids,
+                inline_files=inline_files,
+            ),
+            metadata_={
+                "stream_id": stream_id,
+                "turn_state": "accepted",
+            },
+            idempotency_key=idempotency_key,
+        ))
+    else:
+        next_sequence = existing.sequence
+
+    conv.message_count = max(int(conv.message_count or 0), next_sequence)
+    if is_cre_skill(agent):
+        conv.agent_id = public_agent_id(agent)
+
+    from cyrenza.pipeline.stream_persistence import (
+        fetch_snapshot,
+        start_snapshot,
+    )
+
+    await start_snapshot(
+        session=db,
+        stream_id=stream_id,
+        tenant_id=auth.tenant_id,
+        conversation_id=conv.id,
+        message_id=message_id,
+        user_id=auth.user_id,
+        agent_id=agent.agent_id,
+        model=model_id,
+    )
+    await db.flush()
+    snapshot = await fetch_snapshot(
+        session=db,
+        stream_id=stream_id,
+        tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
+    )
+    if snapshot is None:
+        raise RuntimeError("Unable to establish durable stream recovery state")
+    await db.commit()
+    return next_sequence
+
+
 _VAULT_UUID_RE = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
     re.IGNORECASE,
@@ -3584,6 +3857,7 @@ async def _persist(
     redactions: dict[str, int] | None = None,
     stream_id: str | None = None,
     turn_tool_results: dict[str, list[dict[str, Any]]] | None = None,
+    user_message_sequence: int | None = None,
 ) -> None:
     """Persist conversation and messages to Postgres.
 
@@ -3602,6 +3876,13 @@ async def _persist(
             workspace_id=request.workspace_id,
             user_id=auth.user_id,
             deal_id=request.deal_id,
+            metadata_={
+                "active_professional_context": (
+                    request.professional_context.model_dump(mode="json")
+                    if request.professional_context is not None
+                    else None
+                ),
+            } if request.professional_context is not None else {},
             agent_id=public_agent_id(agent),
             # Sanitised so the safety-net title also never carries
             # markdown / quotes / "Title:" prefixes through to the FE.
@@ -3614,47 +3895,55 @@ async def _persist(
     if is_cre_skill(agent):
         conv.agent_id = public_agent_id(agent)
 
-    # Get next sequence number
-    next_seq = conv.message_count + 1
+    # New turns persist the user instruction before model execution.  Legacy
+    # and direct helper callers may still ask _persist to write both sides of
+    # the turn atomically, so retain that path when no sequence is supplied.
+    if user_message_sequence is None:
+        next_seq = int(conv.message_count or 0) + 1
+        _user_key = _compute_message_idempotency_key(
+            conversation_id=conv.id,
+            role="user",
+            sequence=next_seq,
+            tenant_id=auth.tenant_id,
+            content=user_message or "",
+        )
+        db.add(MessageRow(
+            conversation_id=conv.id,
+            tenant_id=auth.tenant_id,
+            role="user",
+            content=user_message,
+            sequence=next_seq,
+            token_count=input_tokens,
+            attachments=_build_user_message_attachments(
+                vault_file_ids=vault_file_ids,
+                vault_folder_ids=vault_folder_ids,
+                inline_files=inline_files,
+            ),
+            idempotency_key=_user_key,
+        ))
+    else:
+        from sqlalchemy import select
 
-    # Build user message attachments (vault files, folders, inline files)
-    user_attachments: dict[str, Any] | None = None
-    if vault_file_ids or vault_folder_ids or inline_files:
-        user_attachments = {}
-        if vault_file_ids:
-            user_attachments["vault_file_ids"] = vault_file_ids
-        if vault_folder_ids:
-            user_attachments["vault_folder_ids"] = vault_folder_ids
-        if inline_files:
-            # Store metadata only — not the base64 content
-            user_attachments["inline_files"] = [
-                {
-                    "filename": f.get("filename", ""),
-                    "content_type": f.get("content_type", ""),
-                    "size_bytes": f.get("size_bytes", 0),
-                }
-                for f in inline_files
-            ]
-
-    # Save user message
-    _user_key = _compute_message_idempotency_key(
-        conversation_id=conv.id,
-        role="user",
-        sequence=next_seq,
-        tenant_id=auth.tenant_id,
-        content=user_message or "",
-    )
-    user_msg = MessageRow(
-        conversation_id=conv.id,
-        tenant_id=auth.tenant_id,
-        role="user",
-        content=user_message,
-        sequence=next_seq,
-        token_count=input_tokens,
-        attachments=user_attachments,
-        idempotency_key=_user_key,
-    )
-    db.add(user_msg)
+        next_seq = user_message_sequence
+        user_msg = await db.scalar(
+            select(MessageRow).where(
+                MessageRow.tenant_id == auth.tenant_id,
+                MessageRow.conversation_id == conv.id,
+                MessageRow.role == "user",
+                MessageRow.sequence == next_seq,
+            )
+        )
+        if user_msg is None:
+            raise RuntimeError("Durable user instruction is missing")
+        user_msg.token_count = input_tokens
+        user_msg.attachments = _build_user_message_attachments(
+            vault_file_ids=vault_file_ids,
+            vault_folder_ids=vault_folder_ids,
+            inline_files=inline_files,
+        )
+        user_metadata = dict(user_msg.metadata_ or {})
+        user_metadata["turn_state"] = "completed"
+        user_msg.metadata_ = user_metadata
 
     # Save assistant message
     asst_metadata: dict[str, Any] = {
@@ -3669,8 +3958,8 @@ async def _persist(
         asst_metadata["skill_name"] = agent.name
     if provenance_records:
         asst_metadata["citations"] = provenance_records
-    # M3.4 — the memory-spine manifest (what each layer recalled for this
-    # turn). Distinct from ``citations``: citations is the provenance of
+    # The auxiliary-context manifest for this turn. Distinct from
+    # ``citations``: citations is the provenance of
     # what was cited; the manifest is the layered "what I drew on" view
     # the transparency surface reads back.
     if context_manifest:

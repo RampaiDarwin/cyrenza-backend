@@ -147,6 +147,8 @@ async def test_t12_ingestion_classifies_lines_and_ties_to_rent_roll(
         assert str(categories["property_tax"].normalized_amount) == "500000.000000"
         assert categories["property_tax"].normalization_reason.startswith("Expense sign")
         assert categories["net_operating_income"].period_end == date(2026, 6, 30)
+        assert all(line.validation_status == "passed" for line in lines)
+        assert all(line.validation_findings == [] for line in lines)
 
         variances = list((await session.scalars(
             select(DealVarianceRow).where(DealVarianceRow.deal_id == deal_id)
@@ -163,6 +165,7 @@ async def test_t12_ingestion_classifies_lines_and_ties_to_rent_roll(
 
         document = await session.get(DealDocumentRow, document_id)
         assert document.extraction_status == "extracted"
+        assert document.review_status == "system_validated"
         assert document.metadata_["cre_statement_header_row"] == 1
         assert document.metadata_["cre_row_count"] == 4
 

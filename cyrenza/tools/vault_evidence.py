@@ -29,7 +29,8 @@ class VaultEvidenceTool(BaseTool):
             "Search, list and read canonical evidence in the current workspace's "
             "Vault. Use filenames and source-linked content to ground work. This "
             "tool does not create parallel document analyses or professional "
-            "outputs; put structured evidence work into deal_review."
+            "outputs; put structured evidence work into evidence_review or "
+            "tabular_review."
         )
 
     @property
@@ -65,13 +66,19 @@ class VaultEvidenceTool(BaseTool):
         if action == "search":
             if not str(args.get("query") or "").strip():
                 return ToolResult.error("query is required.", code=ErrorCode.VALIDATION)
-            return await VaultSearchTool().safe_execute({
+            result = await VaultSearchTool().safe_execute({
                 "query": args["query"],
                 "document_type": args.get("document_type"),
                 "scope_folder_id": args.get("folder_id"),
                 "semantic": bool(args.get("semantic", False)),
                 "limit": min(int(args.get("limit") or 20), 50),
             }, ctx)
+            if not result.is_error:
+                result.presentation = _vault_search_presentation(
+                    result.data,
+                    title=f"Vault results for “{str(args['query']).strip()}”",
+                )
+            return result
         if action == "read_file":
             if not args.get("file_id"):
                 return ToolResult.error("file_id is required.", code=ErrorCode.VALIDATION)
@@ -162,7 +169,83 @@ async def _browse_folder(
             "updated_at": row.updated_at,
         } for row in files],
         "truncated": len(children) > limit or len(files) >= limit,
-    })
+    }, presentation=_vault_folder_presentation(
+        current_name=current.name if current else "Vault",
+        files=files,
+    ))
+
+
+def _vault_search_presentation(
+    payload: dict[str, Any],
+    *,
+    title: str,
+) -> dict[str, Any]:
+    rows = []
+    for item in list(payload.get("results") or [])[:25]:
+        file_id = str(item.get("file_id") or "")
+        filename = str(item.get("filename") or "Document")
+        rows.append({
+            "id": file_id,
+            "reference": {
+                "kind": "vault_file",
+                "id": file_id,
+                "title": filename,
+            },
+            "values": {
+                "document": filename,
+                "type": _human_document_type(item.get("document_type")),
+                "location": item.get("folder_path") or "Vault",
+                "match": _human_document_type(item.get("match_type")),
+            },
+        })
+    return {
+        "kind": "collection",
+        "title": title,
+        "columns": [
+            {"key": "document", "label": "Document"},
+            {"key": "type", "label": "Type"},
+            {"key": "location", "label": "Location"},
+            {"key": "match", "label": "Match"},
+        ],
+        "rows": rows,
+        "empty_message": "No Vault evidence matched this request.",
+    }
+
+
+def _vault_folder_presentation(
+    *,
+    current_name: str,
+    files: list[VaultFileRow],
+) -> dict[str, Any]:
+    return {
+        "kind": "collection",
+        "title": current_name,
+        "columns": [
+            {"key": "document", "label": "Document"},
+            {"key": "type", "label": "Type"},
+            {"key": "state", "label": "Evidence state"},
+            {"key": "version", "label": "Version", "align": "right"},
+        ],
+        "rows": [{
+            "id": row.id,
+            "reference": {
+                "kind": "vault_file",
+                "id": row.id,
+                "title": row.filename,
+            },
+            "values": {
+                "document": row.filename,
+                "type": _human_document_type(row.document_type),
+                "state": _human_document_type(row.indexing_status),
+                "version": row.version,
+            },
+        } for row in files[:25]],
+        "empty_message": "This Vault location contains no documents.",
+    }
+
+
+def _human_document_type(value: Any) -> str:
+    return str(value or "—").replace("_", " ").strip().title()
 
 
 def _folder_visible(folder: VaultFolderRow, ctx: ToolContext) -> bool:

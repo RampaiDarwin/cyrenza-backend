@@ -236,6 +236,64 @@ class TestFolderDelete:
         assert u["file_id"] not in ids
 
     @pytest.mark.asyncio
+    async def test_deleted_subtree_is_listed_once_and_restored_atomically(
+        self, test_client, monkeypatch,
+    ):
+        monkeypatch.setattr(
+            "cyrenza.observability.task_manager.spawn",
+            lambda _name, coroutine: coroutine.close(),
+        )
+        parent = await _create_folder(test_client, "Recoverable")
+        child = await _create_folder(
+            test_client, "Evidence", parent_id=parent["id"],
+        )
+        uploaded = await _upload(
+            test_client, folder_id=child["id"], filename="retained.pdf",
+        )
+        await mark_vault_file_clean(test_client, uploaded["file_id"])
+
+        deleted = await test_client.delete(
+            f"/v1/vault/folders/{parent['id']}", headers=auth_headers(),
+        )
+        assert deleted.status_code == 204
+
+        trash = await test_client.get(
+            "/v1/vault/trash/folders?workspace_id=test-ws-001",
+            headers=auth_headers(),
+        )
+        assert trash.status_code == 200, trash.text
+        subtree = next(
+            row for row in trash.json()
+            if row["folder_id"] == parent["id"]
+        )
+        assert subtree["retained_folder_count"] == 2
+        assert subtree["retained_file_count"] == 1
+        assert not any(
+            row["folder_id"] == child["id"] for row in trash.json()
+        )
+
+        restored = await test_client.post(
+            f"/v1/vault/folders/{parent['id']}/restore",
+            headers=auth_headers(),
+        )
+        assert restored.status_code == 200, restored.text
+        assert restored.json()["restored_folder_count"] == 2
+        assert restored.json()["restored_file_count"] == 1
+
+        children = await test_client.get(
+            f"/v1/vault/folders?workspace_id=test-ws-001&parent_id={parent['id']}",
+            headers=auth_headers(),
+        )
+        assert {row["id"] for row in children.json()} == {child["id"]}
+        files = await test_client.get(
+            f"/v1/vault/files?workspace_id=test-ws-001&folder_id={child['id']}",
+            headers=auth_headers(),
+        )
+        assert uploaded["file_id"] in {
+            row["file_id"] for row in files.json()["files"]
+        }
+
+    @pytest.mark.asyncio
     async def test_delete_idempotent(self, test_client):
         f = await _create_folder(test_client, "OnceOnly")
         await test_client.delete(

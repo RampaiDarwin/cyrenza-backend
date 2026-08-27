@@ -12,7 +12,7 @@ Cyrenza requires distinct PostgreSQL identities:
 |---|---|---|
 | `cyrenza_migration` | release-time schema ownership | Alembic DDL, RLS policy ownership and grants |
 | `cyrenza_runtime` | authenticated tenant-bound API requests | tenant-scoped DML on application tables and sequences |
-| `cyrenza_identity` | pre-tenant credential discovery | read-only access to users, invitations and API keys |
+| `cyrenza_identity` | credential discovery and tenant-bound identity activation | global identity lookup plus tenant-bound user activation, personal-workspace provisioning, invitations and membership |
 | `cyrenza_worker` | durable cross-tenant maintenance | only approved queue/maintenance operations |
 | `cyrenza_platform` | audited workforce control plane | narrowly approved cross-tenant operational queries |
 

@@ -223,7 +223,7 @@ async def test_live_upload_quarantine_scan_promote_ocr_and_download(
         assert page is not None
         assert page.processing_state == "ocr_complete"
         assert page.text_length > 50
-        assert page.extraction_version == "reader-v2"
+        assert page.extraction_version == "reader-v3"
         assert any(
             "ATLANTIC" in str(region.get("text") or "").upper()
             for region in page.layout_regions

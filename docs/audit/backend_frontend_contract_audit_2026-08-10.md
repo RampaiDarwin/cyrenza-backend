@@ -52,7 +52,7 @@ Latest verification:
 - isolated PostgreSQL/RLS group: 14 passed, 1 skipped;
 - frontend (before the latest backend read-model tranche): 66 passed and the
   monorepo TypeScript check passed; and
-- the backend is running through `make slice1-app`, which enforces distinct
+- the backend is running through `make dev`, which loads the repository-local
   runtime, identity, worker, platform, and migration database roles.
 
 ## Initial audit conclusion

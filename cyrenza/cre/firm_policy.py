@@ -137,7 +137,6 @@ async def active_policy_versions_for_deal(
             await session.scalars(
                 select(FirmPolicyVersionRow).where(
                     FirmPolicyVersionRow.tenant_id == deal.tenant_id,
-                    FirmPolicyVersionRow.workspace_id == deal.workspace_id,
                     FirmPolicyVersionRow.status == "active",
                     FirmPolicyVersionRow.effective_from <= now,
                 )
@@ -790,6 +789,13 @@ def _compare(actual: Any, operator: str, expected: Any) -> bool:
         "lt": left < right,
         "lte": left <= right,
     }[operator]
+
+
+def evaluate_policy_value(actual: Any, operator: str, expected: Any) -> bool:
+    """Evaluate one policy operand through the same closed operator registry."""
+    if operator not in OPERATORS:
+        raise ValueError("Unsupported policy operator")
+    return _compare(actual, operator, expected)
 
 
 def _decimal(value: Any) -> Decimal | None:

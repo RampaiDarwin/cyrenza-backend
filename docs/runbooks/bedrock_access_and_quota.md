@@ -5,6 +5,11 @@
 **Context:** the charter pins all inference on Bedrock ([`../architecture/infrastructure_charter.md`](../architecture/infrastructure_charter.md)).
 This runbook is the path to get Claude + embeddings live on Bedrock in **us-east-1** and to size quota — written after a cold quota request to AWS went silent.
 
+> **Historical provider runbook:** Current provider configuration and deployment
+> state must be verified before following it. Do not reuse the external company
+> descriptions below; current company and claim authority is
+> [`../strategy/cyrenza_company_decisions_2026-08-24.md`](../strategy/cyrenza_company_decisions_2026-08-24.md).
+
 ---
 
 ## Why the earlier request went silent (the uncomfortable truth)

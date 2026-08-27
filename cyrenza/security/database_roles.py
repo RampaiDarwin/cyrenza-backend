@@ -18,14 +18,15 @@ LOGIN_ROLES = (
     PLATFORM_ROLE,
 )
 
-# Identity establishes a tenant boundary, activates invited users, and creates
-# their firm-workspace membership. It cannot read Deal or Vault data.
+# Identity establishes a tenant boundary, activates invited users, provisions
+# their one personal workspace, and may create explicit membership rows. It
+# cannot read Deal or Vault data. Workspace writes remain tenant-bound by RLS.
 IDENTITY_TABLE_PRIVILEGES = {
     "tenants": ("SELECT",),
     "api_keys": ("SELECT",),
     "users": ("SELECT", "INSERT", "UPDATE"),
     "invitations": ("SELECT", "UPDATE"),
-    "workspaces": ("SELECT",),
+    "workspaces": ("SELECT", "INSERT", "UPDATE"),
     "workspace_members": ("SELECT", "INSERT"),
 }
 

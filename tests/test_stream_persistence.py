@@ -44,6 +44,7 @@ class TestSnapshotHelpers:
         snap = await sp.fetch_snapshot(
             session=session, stream_id="test-stream-1",
             tenant_id="test-tenant-456",
+            user_id="test-user-123",
         )
         assert snap is not None
         assert snap["status"] == "streaming"
@@ -66,6 +67,7 @@ class TestSnapshotHelpers:
         snap = await sp.fetch_snapshot(
             session=session, stream_id="test-stream-2",
             tenant_id="test-tenant-456",
+            user_id="test-user-123",
         )
         assert snap["content"] == "Hello, partial output..."
         assert snap["status"] == "streaming"
@@ -106,6 +108,7 @@ class TestSnapshotHelpers:
         snap = await sp.fetch_snapshot(
             session=session, stream_id="test-stream-final",
             tenant_id="test-tenant-456",
+            user_id="test-user-123",
         )
         assert snap["status"] == "completed"
         assert snap["content"] == "Final assembled output"
@@ -132,6 +135,7 @@ class TestSnapshotHelpers:
         snap = await sp.fetch_snapshot(
             session=session, stream_id="test-stream-irq",
             tenant_id="test-tenant-456",
+            user_id="test-user-123",
         )
         assert snap["status"] == "interrupted"
         assert snap["content"] == "halfway there..."
@@ -147,6 +151,22 @@ class TestSnapshotHelpers:
         snap = await sp.fetch_snapshot(
             session=session, stream_id="test-stream-iso",
             tenant_id="some-other-tenant",
+            user_id="test-user-123",
+        )
+        assert snap is None
+
+    async def test_fetch_returns_none_for_other_user(self, db_session):
+        session = db_session
+        await sp.start_snapshot(
+            session=session, stream_id="test-stream-user-iso",
+            tenant_id="test-tenant-456",
+            conversation_id="conv-1", message_id="msg-user-iso",
+            user_id="test-user-123", agent_id="x", model=None,
+        )
+        snap = await sp.fetch_snapshot(
+            session=session, stream_id="test-stream-user-iso",
+            tenant_id="test-tenant-456",
+            user_id="another-user",
         )
         assert snap is None
 
@@ -158,7 +178,13 @@ class TestSnapshotHelpers:
 
 @pytest.mark.asyncio
 class TestStateEndpoint:
-    async def _seed(self, stream_id: str, content: str = "", status: str | None = None):
+    async def _seed(
+        self,
+        stream_id: str,
+        content: str = "",
+        status: str | None = None,
+        tool_calls: list[dict] | None = None,
+    ):
         from cyrenza import db as _db_module
         async for s in _db_module.get_session():
             await sp.start_snapshot(
@@ -173,7 +199,7 @@ class TestStateEndpoint:
             if content:
                 await sp.update_snapshot(
                     session=s, stream_id=stream_id,
-                    content=content, force=True,
+                    content=content, tool_calls=tool_calls, force=True,
                 )
             if status == "completed":
                 await sp.finalize_snapshot(
@@ -199,6 +225,45 @@ class TestStateEndpoint:
         assert body["status"] == "streaming"
         assert body["content"] == "partial..."
         assert body["agent_id"] == "contract-review"
+
+    async def test_state_endpoint_projects_private_tool_state(self, test_client):
+        await self._seed(
+            "ep-stream-safe-tool",
+            content="Working...",
+            tool_calls=[{
+                "id": "tool-1",
+                "name": "vault_evidence",
+                "input": {"query": "private model input"},
+                "result_content": '{"private": true}',
+                "display_label": "Searching Vault",
+                "presentation": {
+                    "kind": "collection",
+                    "title": "Evidence",
+                    "columns": [{"key": "document", "label": "Document"}],
+                    "rows": [{
+                        "href": "https://unsafe.example/file",
+                        "values": {"document": "Lease.pdf", "raw": {"x": 1}},
+                    }],
+                },
+            }],
+        )
+        response = await test_client.get(
+            "/v1/chat/completions/ep-stream-safe-tool/state",
+            headers=auth_headers(),
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["tool_calls"] == [{
+            "tool_use_id": "tool-1",
+            "tool_name": "vault_evidence",
+            "is_error": False,
+            "display_label": "Searching Vault",
+            "presentation": {
+                "kind": "collection",
+                "title": "Evidence",
+                "columns": [{"key": "document", "label": "Document"}],
+                "rows": [{"values": {"document": "Lease.pdf"}}],
+            },
+        }]
 
     async def test_state_endpoint_returns_completed(self, test_client):
         await self._seed("ep-stream-2", content="final form", status="completed")
@@ -233,3 +298,11 @@ class TestStateEndpoint:
         # → 401.
         r = await test_client.get("/v1/chat/completions/x/state")
         assert r.status_code == 401
+
+    async def test_state_endpoint_hides_other_users_stream(self, test_client):
+        await self._seed("ep-stream-user-isolation", content="private")
+        response = await test_client.get(
+            "/v1/chat/completions/ep-stream-user-isolation/state",
+            headers=auth_headers(user_id="another-user"),
+        )
+        assert response.status_code == 404

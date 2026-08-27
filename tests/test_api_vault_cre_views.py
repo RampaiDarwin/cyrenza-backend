@@ -89,8 +89,8 @@ async def test_vault_folder_detail_and_cre_file_views(test_client) -> None:
             content_hash="2" * 64,
             status="ready",
             security_status="clean",
-            indexing_status="indexed",
-            is_indexed=True,
+            indexing_status="unsupported",
+            is_indexed=False,
             owner_id="test-user-123",
         )
         session.add_all([root, child, property_row, deal, linked_file, unassigned_file])
@@ -140,13 +140,13 @@ async def test_vault_folder_detail_and_cre_file_views(test_client) -> None:
     }
 
     needs_review = await test_client.get(
-        "/v1/vault/files?workspace_id=test-ws-001&view=needs_review",
+        "/v1/vault/files?workspace_id=test-ws-001&view=needs_attention",
         headers=auth_headers(),
     )
     assert needs_review.status_code == 200, needs_review.text
-    assert [row["file_id"] for row in needs_review.json()["files"]] == [
-        "vault-cre-linked-file",
-    ]
+    assert {row["file_id"] for row in needs_review.json()["files"]} == {
+        "vault-cre-linked-file", "vault-cre-unassigned-file",
+    }
 
     unassigned = await test_client.get(
         "/v1/vault/files?workspace_id=test-ws-001&view=unassigned",
@@ -170,6 +170,19 @@ async def test_vault_folder_detail_and_cre_file_views(test_client) -> None:
     ]
     assert property_search.json()["files"][0]["deal_links"][0]["document_kind"] == "rent_roll"
 
+    evidence = await test_client.get(
+        "/v1/vault/files/vault-cre-linked-file/evidence",
+        headers=auth_headers(),
+    )
+    assert evidence.status_code == 200, evidence.text
+    evidence_payload = evidence.json()
+    assert evidence_payload["file"]["file_id"] == "vault-cre-linked-file"
+    assert evidence_payload["processing"]["deal_documents"][0]["document_kind"] == "rent_roll"
+    assert evidence_payload["admitted_facts"] == []
+    assert evidence_payload["unresolved_evidence"] == []
+    assert evidence_payload["capabilities"]["can_open_source"] is True
+    assert evidence_payload["provenance"]["canonical_file_id"] == "vault-cre-linked-file"
+
 
 @pytest.mark.asyncio
 async def test_vault_rejects_unknown_smart_view(test_client) -> None:
@@ -181,10 +194,17 @@ async def test_vault_rejects_unknown_smart_view(test_client) -> None:
 
 
 @pytest.mark.asyncio
-async def test_file_from_removed_folder_restores_safely_to_vault_root(test_client) -> None:
+async def test_file_from_removed_folder_restores_safely_to_vault_root(
+    test_client, monkeypatch,
+) -> None:
     from datetime import UTC, datetime
 
     from cyrenza.models import VaultFileRow, VaultFolderRow
+
+    monkeypatch.setattr(
+        "cyrenza.observability.task_manager.spawn",
+        lambda _name, coroutine: coroutine.close(),
+    )
 
     factory = _session_factory_from(test_client)
     async with factory() as session:
@@ -233,6 +253,11 @@ async def test_file_from_removed_folder_restores_safely_to_vault_root(test_clien
     assert restored.status_code == 200, restored.text
     assert restored.json()["folder_id"] is None
     assert restored.json()["restored_to_root"] is True
+
+    async with factory() as session:
+        restored_row = await session.get(VaultFileRow, "deleted-vault-file")
+        assert restored_row.indexing_status == "pending"
+        assert restored_row.is_indexed is False
 
     root = await test_client.get(
         "/v1/vault/files?workspace_id=test-ws-001", headers=auth_headers(),

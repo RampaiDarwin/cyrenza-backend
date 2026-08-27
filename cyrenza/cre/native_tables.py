@@ -11,6 +11,7 @@ from cyrenza.cre.native_review_tables import (
     table_applies,
     validate_native_values,
 )
+from cyrenza.cre.review_validation import apply_native_row_validation
 from cyrenza.models import DealDocumentRow, DealReviewTableRow, DealRow, PropertyRow
 
 
@@ -74,8 +75,11 @@ async def replace_native_rows(
     inputs: list[dict],
     user_id: str,
     update_document_status: bool = True,
+    system_validate: bool = True,
 ) -> list[DealReviewTableRow]:
-    await ensure_native_table_for_deal(session, deal=deal, table_name=table_name)
+    definition = await ensure_native_table_for_deal(
+        session, deal=deal, table_name=table_name,
+    )
     keys = [str(row["record_key"]) for row in inputs]
     if len(keys) != len(set(keys)):
         raise NativeReviewTableConflictError(
@@ -117,6 +121,13 @@ async def replace_native_rows(
         )
         for row in inputs
     ]
+    if system_validate:
+        required_fields = {
+            column["key"] for column in definition["columns"]
+            if column["required"]
+        }
+        for row in target:
+            apply_native_row_validation(row, required_fields=required_fields)
     delete_stmt = delete(DealReviewTableRow).where(
         DealReviewTableRow.tenant_id == deal.tenant_id,
         DealReviewTableRow.deal_id == deal.id,
@@ -136,6 +147,12 @@ async def replace_native_rows(
         document.extraction_status = "extracted"
         document.review_status = "unreviewed"
     await session.flush()
+    if document:
+        await sync_deal_document_review_status(
+            session,
+            tenant_id=deal.tenant_id,
+            deal_document_id=document.id,
+        )
     return target
 
 
@@ -146,6 +163,7 @@ async def fetch_native_rows(
     table_name: str,
     deal_document_id: str | None,
     review_status: str | None,
+    validation_status: str | None,
     q: str | None,
     sort: str,
     order: str,
@@ -170,6 +188,10 @@ async def fetch_native_rows(
         stmt = stmt.where(DealReviewTableRow.deal_document_id == deal_document_id)
     if review_status:
         stmt = stmt.where(DealReviewTableRow.review_status == review_status)
+    if validation_status:
+        stmt = stmt.where(
+            DealReviewTableRow.validation_status == validation_status,
+        )
     if q:
         stmt = stmt.where(cast(DealReviewTableRow.values, String).ilike(f"%{q}%"))
     total = int(await session.scalar(
@@ -232,6 +254,20 @@ def review_native_row(
         )
     if changes:
         row.values = {**(row.values or {}), **changes}
+    if review_status in {"approved", "corrected"}:
+        definition = native_table_definition(table_name)
+        required_fields = {
+            column["key"] for column in definition["columns"]
+            if column["required"]
+        }
+        validation = apply_native_row_validation(
+            row, required_fields=required_fields,
+        )
+        if validation != "passed":
+            raise NativeReviewTableConflictError(
+                "A customer review cannot override failed system validation; "
+                "correct the supported evidence or re-run extraction"
+            )
     row.review_status = review_status
     row.reviewed_by_user_id = user_id
     row.reviewed_at = datetime.now(UTC)

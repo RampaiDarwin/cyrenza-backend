@@ -153,63 +153,46 @@ async def _try_write_ctx_cache(request_hash: str, compiled: CompiledContext) -> 
 class FragmentType(StrEnum):
     IDENTITY = "identity"
     WORKSPACE = "workspace"
-    # Phase 5 — the user's synthesized identity profile (preferences +
-    # decisions + role). Renders under its own `## USER PROFILE` section
-    # at the top of the compiled context.
+    # Explicit, user-controlled presentation preferences. This must never
+    # contain inferred Deal facts, Firm Standards or behavioural profiling.
     USER_PROFILE = "user_profile"
-    MEMORY = "memory"
     SOURCE = "source"          # RAG chunks
     VAULT = "vault"            # Vault file references
     INLINE = "inline"          # Inline files (base64-encoded, not in vault)
     ARTIFACT = "artifact"      # Previously generated artifacts
     CONVERSATION = "conversation"
-    # M3.3 — distilled agent-learned lesson (the firm's work-style learnings).
-    LESSON = "lesson"
 
 
 # ---------------------------------------------------------------------------
-# M3.1 — memory-spine layers.
-#
-# Every context fragment belongs to one of the firm's memory layers. The
-# composite score applies a per-layer weight so the unified context
-# deliberately *blends* the layers — firm work product and the user's own
-# profile/memory stay sticky under tight token budgets — rather than letting
-# raw relevance/recency decide the mix incidentally. Precise weight tuning
-# belongs to a future CRE tuning pass; these are mild, defensible defaults. The
-# ``agent_learned`` layer is reserved for M3.3 (lessons-as-recallable-memory)
-# and has no fragment source yet.
+# Auxiliary context provenance layers. Deal context, Firm Standards and Firm
+# learning are governed through their native records and tools; they are not
+# collapsed into a generic memory layer here. These labels describe only what
+# the context compiler actually fetched for this turn.
 # ---------------------------------------------------------------------------
-MEMORY_LAYER_FIRM = "firm"
-MEMORY_LAYER_INDIVIDUAL = "individual"
-MEMORY_LAYER_AGENT_LEARNED = "agent_learned"
-MEMORY_LAYER_CONVERSATION = "conversation"
+CONTEXT_LAYER_EVIDENCE = "evidence"
+CONTEXT_LAYER_PERSONAL = "personal_preference"
+CONTEXT_LAYER_WORKSPACE = "workspace_context"
+CONTEXT_LAYER_CONVERSATION = "conversation"
 
 _FRAGMENT_LAYER: dict[FragmentType, str] = {
-    FragmentType.USER_PROFILE: MEMORY_LAYER_INDIVIDUAL,
-    FragmentType.MEMORY: MEMORY_LAYER_INDIVIDUAL,
-    FragmentType.IDENTITY: MEMORY_LAYER_INDIVIDUAL,
-    FragmentType.SOURCE: MEMORY_LAYER_FIRM,
-    FragmentType.VAULT: MEMORY_LAYER_FIRM,
-    FragmentType.ARTIFACT: MEMORY_LAYER_FIRM,
-    FragmentType.INLINE: MEMORY_LAYER_FIRM,
-    FragmentType.WORKSPACE: MEMORY_LAYER_CONVERSATION,
-    FragmentType.CONVERSATION: MEMORY_LAYER_CONVERSATION,
-    FragmentType.LESSON: MEMORY_LAYER_AGENT_LEARNED,
+    FragmentType.USER_PROFILE: CONTEXT_LAYER_PERSONAL,
+    FragmentType.IDENTITY: CONTEXT_LAYER_PERSONAL,
+    FragmentType.SOURCE: CONTEXT_LAYER_EVIDENCE,
+    FragmentType.VAULT: CONTEXT_LAYER_EVIDENCE,
+    FragmentType.ARTIFACT: CONTEXT_LAYER_EVIDENCE,
+    FragmentType.INLINE: CONTEXT_LAYER_EVIDENCE,
+    FragmentType.WORKSPACE: CONTEXT_LAYER_WORKSPACE,
+    FragmentType.CONVERSATION: CONTEXT_LAYER_CONVERSATION,
 }
 
-# Governs firm-vs-individual-vs-conversation competition in the
-# CONTESTABLE budget tier (the current turn's own documents are seated
-# separately as a sacred tier — see pack_fragments_to_budget). 2026-06-13
-# (context north-star pillar 1): firm work product is the moat, so it now
-# out-weights personal memory in the contest — pre-fix individual (1.15)
-# sat ABOVE firm (1.10), so a stale user memory could beat a firm prior
-# memo / firm RAG chunk for a budget slot. These are defensible defaults;
-# future context tuning can tune them against real CRE turns.
+# Governs competition in the contestable budget tier. Evidence remains above
+# presentation preferences; the current turn's attached evidence is seated in
+# the separate protected tier below.
 _LAYER_WEIGHT: dict[str, float] = {
-    MEMORY_LAYER_FIRM: 1.20,
-    MEMORY_LAYER_INDIVIDUAL: 1.10,
-    MEMORY_LAYER_AGENT_LEARNED: 1.15,
-    MEMORY_LAYER_CONVERSATION: 0.95,
+    CONTEXT_LAYER_EVIDENCE: 1.20,
+    CONTEXT_LAYER_PERSONAL: 1.10,
+    CONTEXT_LAYER_WORKSPACE: 1.05,
+    CONTEXT_LAYER_CONVERSATION: 0.95,
 }
 
 # Context north-star pillar 2 — the SACRED tier. Fragments whose type is
@@ -218,14 +201,14 @@ _LAYER_WEIGHT: dict[str, float] = {
 # (VAULT, incl. their always-cheap metadata signposts). They are seated
 # in the budget BEFORE any scoring contest and are never silently
 # dropped — overflow truncates with a tool-fetch breadcrumb so the agent
-# knows to fetch the rest. Without this, a high-recency memory could win
-# a budget slot over the rent roll the memo is built from.
+# knows to fetch the rest. Without this, unrelated recalled context could win
+# a budget slot over the rent roll the current instruction concerns.
 _SACRED_FRAGMENT_TYPES: frozenset = frozenset({
     FragmentType.INLINE,
     FragmentType.VAULT,
 })
 # Sacred may consume at most this fraction of the available budget so a
-# giant inline upload can't starve all retrieval + memory; the rest of
+# giant inline upload cannot starve all other relevant context; the rest of
 # the sacred content truncates (breadcrumbed) rather than dropping.
 _SACRED_BUDGET_FRACTION = 0.85
 # Even on the budget cliff (system prompt + message already fill the
@@ -248,7 +231,7 @@ class PIIType(StrEnum):
 @dataclass
 class Provenance:
     """Audit trail for every fragment — where it came from and how confident we are."""
-    source_type: str          # "vault", "rag", "memory", "workspace", "conversation", "identity", "artifact"
+    source_type: str          # "vault", "rag", "workspace", "conversation", "identity", "artifact"
     source_id: str            # File ID, chunk ID, conversation ID, user ID
     source_name: str = ""     # Human-readable: "Q3_Report.pdf", "workspace:Finance Team"
     document_id: str = ""     # Parent document for RAG chunks
@@ -277,15 +260,14 @@ class ContextFragment:
 
     @property
     def layer(self) -> str:
-        """Which firm memory layer this fragment belongs to (M3.1)."""
-        return _FRAGMENT_LAYER.get(self.fragment_type, MEMORY_LAYER_CONVERSATION)
+        """Which auxiliary-context provenance layer owns this fragment."""
+        return _FRAGMENT_LAYER.get(self.fragment_type, CONTEXT_LAYER_CONVERSATION)
 
     @property
     def composite_score(self) -> float:
         """Weighted score: (relevance·0.4 + importance·0.35 + recency·0.25),
-        scaled by the fragment's memory-layer weight (M3.1) so the unified
-        context deliberately blends the firm / individual / agent-learned
-        layers in budget packing rather than blending them incidentally."""
+        scaled by its provenance layer so evidence outranks presentation
+        preferences in budget packing."""
         base = (
             self.relevance_score * 0.4
             + self.importance_score * 0.35
@@ -430,7 +412,17 @@ async def fetch_context_parallel(
     coros = [
         _bounded("identity", _fetch_identity(user_id, tenant_id, db)),
         _bounded("workspace", _fetch_workspace(workspace_id, tenant_id, db)),
-        _bounded("conversation", _fetch_conversation_history(conversation_id, tenant_id, query, db)),
+        _bounded(
+            "conversation",
+            _fetch_conversation_history(
+                conversation_id,
+                tenant_id,
+                workspace_id,
+                user_id,
+                query,
+                db,
+            ),
+        ),
         _bounded(
             "vault",
             _fetch_vault_documents(
@@ -454,7 +446,12 @@ async def fetch_context_parallel(
             ),
         ),
         _bounded("artifacts", _fetch_artifacts(
-            conversation_id, tenant_id, db, limit=10,
+            conversation_id,
+            tenant_id,
+            workspace_id,
+            user_id,
+            db,
+            limit=10,
         )),
     ]
     if inline_files:
@@ -482,27 +479,15 @@ async def _fetch_identity(
     tenant_id: str,
     db: AsyncSession,
 ) -> list[ContextFragment]:
-    """Fetch user identity context — role, preferences, name."""
+    """Fetch identity and explicitly controlled personal preferences."""
     user = await db.get(UserRow, user_id)
     if not user or user.tenant_id != tenant_id:
         return []
 
     profile = user.profile or {}
     name = profile.get("display_name") or profile.get("first_name") or user.username or user.email.split("@")[0]
-    role_info = f"User: {name}, Role: {user.role}"
-
-    prefs = user.preferences or {}
-    if prefs:
-        pref_parts = []
-        if prefs.get("default_agent_id"):
-            pref_parts.append(f"preferred agent: {prefs['default_agent_id']}")
-        if prefs.get("timezone"):
-            pref_parts.append(f"timezone: {prefs['timezone']}")
-        if pref_parts:
-            role_info += f" ({', '.join(pref_parts)})"
-
-    return [ContextFragment(
-        content=role_info,
+    fragments = [ContextFragment(
+        content=f"User: {name}, Role: {user.role}",
         fragment_type=FragmentType.IDENTITY,
         provenance=Provenance(
             source_type="identity",
@@ -514,6 +499,43 @@ async def _fetch_identity(
         importance_score=0.7,  # Identity is always important for framing
         recency_score=1.0,
     )]
+
+    professional = dict(
+        ((user.preferences or {}).get("professional") or {}),
+    )
+    if professional.get("enabled", True) and professional:
+        controlled = {
+            key: professional[key]
+            for key in (
+                "preferred_area_unit",
+                "preferred_currency",
+                "response_detail",
+                "citation_presentation",
+                "output_conventions",
+            )
+            if professional.get(key) not in (None, "", [], "firm_default")
+        }
+        if controlled:
+            fragments.append(ContextFragment(
+                content=(
+                    "Personal working preferences only. Apply these to presentation "
+                    "where they do not conflict with governed Firm Standards. Never "
+                    "treat them as Deal facts, underwriting assumptions, Firm Policy "
+                    "or Firm learning.\n"
+                    + json.dumps(controlled, separators=(",", ":"))
+                ),
+                fragment_type=FragmentType.USER_PROFILE,
+                provenance=Provenance(
+                    source_type="explicit_user_preferences",
+                    source_id=user_id,
+                    source_name="Professional working preferences",
+                    confidence=1.0,
+                ),
+                relevance_score=0.25,
+                importance_score=0.55,
+                recency_score=1.0,
+            ))
+    return fragments
 
 
 async def _fetch_workspace(
@@ -548,6 +570,8 @@ async def _fetch_workspace(
 async def _fetch_conversation_history(
     conversation_id: str | None,
     tenant_id: str,
+    workspace_id: str,
+    user_id: str,
     query: str,
     db: AsyncSession,
 ) -> list[ContextFragment]:
@@ -559,7 +583,12 @@ async def _fetch_conversation_history(
     # 1. Current conversation messages
     if conversation_id:
         conv = await db.get(ConversationRow, conversation_id)
-        if conv and conv.tenant_id == tenant_id:
+        if (
+            conv
+            and conv.tenant_id == tenant_id
+            and conv.workspace_id == workspace_id
+            and conv.user_id == user_id
+        ):
             stmt = (
                 select(MessageRow)
                 .where(MessageRow.conversation_id == conversation_id)
@@ -874,11 +903,22 @@ async def _fetch_rag_context(
 async def _fetch_artifacts(
     conversation_id: str | None,
     tenant_id: str,
+    workspace_id: str,
+    user_id: str,
     db: AsyncSession,
     limit: int = 10,
 ) -> list[ContextFragment]:
     """Fetch previously generated artifacts in this conversation."""
     if not conversation_id:
+        return []
+
+    conversation = await db.get(ConversationRow, conversation_id)
+    if (
+        conversation is None
+        or conversation.tenant_id != tenant_id
+        or conversation.workspace_id != workspace_id
+        or conversation.user_id != user_id
+    ):
         return []
 
     stmt = (
@@ -1179,7 +1219,7 @@ def pack_fragments_to_budget(
     North-star pillars 1–2: the documents THIS turn is about
     (``_SACRED_FRAGMENT_TYPES``) are seated BEFORE the contest and never
     silently dropped — overflow truncates with a tool-fetch breadcrumb.
-    Everything else (RAG, memory, lessons, artifacts, other-user convos)
+    Everything else (retrieval, artifacts and current-conversation context)
     competes on ``composite_score`` for the remaining budget exactly as
     before. Dedup-by-hash is shared across both tiers.
     """
@@ -1393,21 +1433,18 @@ def collect_provenance(fragments: list[ContextFragment]) -> list[Provenance]:
     return [f.provenance for f in fragments]
 
 
-# Stable order the four memory-spine layers render in (firm → individual →
-# agent-learned → conversation). M3.4 transparency view groups recalled
-# fragments under these.
-MEMORY_LAYER_ORDER: tuple[str, ...] = (
-    MEMORY_LAYER_FIRM,
-    MEMORY_LAYER_INDIVIDUAL,
-    MEMORY_LAYER_AGENT_LEARNED,
-    MEMORY_LAYER_CONVERSATION,
+# Stable order for auxiliary context transparency. This is not a Firm
+# Intelligence taxonomy and does not imply that evidence is policy.
+CONTEXT_LAYER_ORDER: tuple[str, ...] = (
+    CONTEXT_LAYER_WORKSPACE,
+    CONTEXT_LAYER_EVIDENCE,
+    CONTEXT_LAYER_PERSONAL,
+    CONTEXT_LAYER_CONVERSATION,
 )
 
 
 def build_context_manifest(compiled: CompiledContext) -> dict[str, Any]:
-    """M3.4 — derive a compact, persistable *spine manifest* from a
-    compiled context: exactly what the memory spine recalled for this
-    turn, grouped by the four memory layers (M3.1).
+    """Derive a compact record of auxiliary context used for this turn.
 
     This is the honest record of what actually entered the prompt budget
     (``compiled.fragments`` is the ordered + budgeted set), NOT a
@@ -1423,8 +1460,8 @@ def build_context_manifest(compiled: CompiledContext) -> dict[str, Any]:
              "source_name", "score", "tokens"},
             ...
           ],
-          "by_layer": {"firm": n, "individual": n,
-                       "agent_learned": n, "conversation": n},
+          "by_layer": {"workspace_context": n, "evidence": n,
+                       "personal_preference": n, "conversation": n},
           "total_tokens": int,
           "token_budget": int,
           "degraded_reason": str | None,
@@ -1438,7 +1475,7 @@ def build_context_manifest(compiled: CompiledContext) -> dict[str, Any]:
     honouring the same discipline the typed citation wire shape enforces.
     """
     items: list[dict[str, Any]] = []
-    by_layer: dict[str, int] = {layer: 0 for layer in MEMORY_LAYER_ORDER}
+    by_layer: dict[str, int] = {layer: 0 for layer in CONTEXT_LAYER_ORDER}
 
     for f in compiled.fragments:
         layer = f.layer
@@ -1476,23 +1513,19 @@ TYPE_ORDER: list[FragmentType] = [
     FragmentType.INLINE,
     FragmentType.VAULT,
     FragmentType.SOURCE,
-    FragmentType.LESSON,
     FragmentType.CONVERSATION,
-    FragmentType.MEMORY,
 ]
 
 # Section headers for each fragment type — gives the LLM structure
 TYPE_HEADERS: dict[FragmentType, str] = {
     FragmentType.IDENTITY: "## USER CONTEXT",
-    FragmentType.USER_PROFILE: "## USER PROFILE",
+    FragmentType.USER_PROFILE: "## PERSONAL WORKING PREFERENCES",
     FragmentType.WORKSPACE: "## WORKSPACE CONTEXT",
     FragmentType.ARTIFACT: "## PREVIOUSLY GENERATED ARTIFACTS",
     FragmentType.INLINE: "## INLINE ATTACHMENTS",
     FragmentType.VAULT: "## ATTACHED FILES",
     FragmentType.SOURCE: "## RELEVANT KNOWLEDGE",
-    FragmentType.LESSON: "## FIRM LESSONS",
     FragmentType.CONVERSATION: "## CONVERSATION HISTORY",
-    FragmentType.MEMORY: "## MEMORY",
 }
 
 

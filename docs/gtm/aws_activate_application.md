@@ -1,5 +1,9 @@
 # AWS Activate Founders — Application Pack (2026-06-10)
 
+> **Historical application record — do not reuse its company or product
+> claims.** Current positioning and permitted external claims are controlled by
+> [`../strategy/cyrenza_company_decisions_2026-08-24.md`](../strategy/cyrenza_company_decisions_2026-08-24.md).
+
 > Purpose: copy-paste answers for the AWS Activate **Founders** tier application
 > (~$1,000 credits, self-funded eligible, no VC required, ~24h review).
 > Goal: run **Anthropic Claude via Amazon Bedrock** to complete the Phase 2b

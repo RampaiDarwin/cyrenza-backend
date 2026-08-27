@@ -24,17 +24,22 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 
 def _postgres_url() -> str:
-    url = os.environ.get(
-        "CYRENZA_TEST_DB_URL",
-        "postgresql+asyncpg://postgres:postgres@localhost:5432/cyrenza_test",
-    )
+    url = os.environ.get("CYRENZA_TEST_DB_URL", "").strip()
+    if not url:
+        pytest.skip(
+            "real_db tests require an explicit disposable CYRENZA_TEST_DB_URL"
+        )
     if "postgresql" not in url:
         pytest.skip("real_db tests require PostgreSQL; got " + url)
     return url
 
 
 def _redis_url() -> str:
-    url = os.environ.get("CYRENZA_TEST_REDIS_URL", "redis://localhost:6379/15")
+    url = os.environ.get("CYRENZA_TEST_REDIS_URL", "").strip()
+    if not url:
+        pytest.skip(
+            "real_redis tests require an explicit disposable CYRENZA_TEST_REDIS_URL"
+        )
     return url
 
 
@@ -133,6 +138,7 @@ async def test_redis_handles_concurrent_traffic_without_leak():
     try:
         await client.ping()
     except Exception:
+        await client.aclose()
         pytest.skip(f"Redis unreachable at {url}")
 
     try:
@@ -175,3 +181,7 @@ async def test_redis_outage_midstream_is_observable():
             pass
     except TimeoutError:
         pytest.fail("Redis client hung after close instead of raising")
+    finally:
+        # redis-py may lazily reconnect for the post-close command above.
+        # Close again so the test never leaves that replacement connection.
+        await client.aclose()

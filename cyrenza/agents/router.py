@@ -436,13 +436,19 @@ _LLM_FEW_SHOT = """\
 Examples:
 
 User message: "Reconcile this rent roll against the leases"
-{"agent_id": "cre-rent-roll", "reason": "Rent-roll and lease reconciliation"}
+{"agent_id": "cre-evidence-review", "reason": "Evidence reconciliation"}
 
 User message: "Underwrite this office acquisition at a 7.5% exit cap"
-{"agent_id": "cre-underwriting", "reason": "Acquisition underwriting"}
+{"agent_id": "cre-analysis-capital", "reason": "Deterministic acquisition analysis"}
 
 User message: "Draft the quarterly property performance review"
-{"agent_id": "cre-portfolio-management", "reason": "Asset performance review"}
+{"agent_id": "cre-property-surveillance", "reason": "Property surveillance"}
+
+User message: "Prepare the investment committee memo"
+{"agent_id": "cre-professional-production", "reason": "Governed professional output"}
+
+User message: "Record the final investment decision"
+{"agent_id": "cre-decision-governance", "reason": "Reserved decision authority"}
 """
 
 

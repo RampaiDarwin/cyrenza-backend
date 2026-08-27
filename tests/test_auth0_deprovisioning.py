@@ -29,7 +29,7 @@ async def test_remove_user_deactivates_locally_and_removes_auth0_membership(
         tenant_id=tenant.id,
         email="admin@example.com",
         username="admin",
-        role="admin",
+        role="owner",
         status="active",
     )
     member = UserRow(
@@ -85,7 +85,7 @@ async def test_remove_user_deactivates_locally_and_removes_auth0_membership(
             user_id=admin.id,
             tenant_id=tenant.id,
             email=admin.email,
-            role="admin",
+            role="owner",
         ),
         db_session,
     )
@@ -122,7 +122,7 @@ async def test_remove_user_remains_locally_deactivated_when_auth0_is_unavailable
         tenant_id=tenant.id,
         email="admin@example.com",
         username="admin-failure",
-        role="admin",
+        role="owner",
         status="active",
     )
     member = UserRow(
@@ -158,7 +158,7 @@ async def test_remove_user_remains_locally_deactivated_when_auth0_is_unavailable
                 user_id=admin.id,
                 tenant_id=tenant.id,
                 email=admin.email,
-                role="admin",
+                role="owner",
             ),
             db_session,
         )

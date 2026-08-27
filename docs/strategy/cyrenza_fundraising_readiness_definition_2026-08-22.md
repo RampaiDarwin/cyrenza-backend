@@ -6,11 +6,19 @@
 design-partner preparation. This document does not constitute legal, tax, or
 investment advice and does not authorize external outreach.
 
+> **Company-position authority:** The company constitution, formal definition,
+> internal CRE-expert boundary, initial design-partner assignment, target
+> client, and external-claim boundary were locked on 24 August 2026 in
+> [`cyrenza_company_decisions_2026-08-24.md`](./cyrenza_company_decisions_2026-08-24.md).
+> That record resolves the open company decisions referenced in this
+> preparation brief.
+
 ## 1. Current financing position
 
-Cyrenza is a technically advanced, pre-commercial professional CRE production
-platform. Its domain architecture and backend capability are substantially
-ahead of its visible product experience and commercial proof.
+Cyrenza is a technically advanced, pre-commercial software-delivered
+professional-production company for CRE. Its domain architecture and backend
+capability are substantially ahead of its visible product experience and
+commercial proof.
 
 The company can raise on founder conviction, market insight, technical depth,
 and an operational product demonstration. It cannot yet raise honestly on
@@ -43,8 +51,8 @@ The round should fund a bounded proof programme:
 5. Measure turnaround, review burden, material error and acceptance.
 6. Establish the security, legal, integration, and operational readiness needed
    for institutional pilots.
-7. Determine whether revenue can grow materially faster than professional
-   production headcount.
+7. Determine whether revenue can grow materially faster than human production
+   headcount without turning internal CRE experts into client delivery staff.
 
 The use of funds should be tied to these proofs rather than a broad promise to
 build an entire global platform immediately.
@@ -69,10 +77,15 @@ Source evidence
 → institutional learning
 ```
 
-If production volume can grow materially faster than professional review
-headcount while quality remains professionally acceptable, Cyrenza is neither
-ordinary SaaS nor a labor-linear outsourced service. It becomes scalable
-professional production capacity.
+If production volume can grow materially faster than human production
+headcount while customer review remains bounded and quality remains
+professionally acceptable, Cyrenza is neither ordinary SaaS nor a labor-linear
+outsourced service. It becomes scalable professional production capacity.
+
+Cyrenza's internal CRE experts improve methods, evidence contracts,
+evaluations, and product quality. They do not perform, review, approve, clear
+exceptions for, or rescue client assignments. The investment case fails if
+growth depends on converting them into a Deal-by-Deal delivery team.
 
 ## 4. What is genuinely differentiated
 
@@ -293,7 +306,8 @@ The engagement must define:
 - expected professional output;
 - baseline process and time;
 - acceptance criteria;
-- customer and Cyrenza review responsibilities;
+- customer professional-review responsibilities and Cyrenza system-evaluation
+  responsibilities;
 - confidentiality and permitted learning;
 - implementation and support boundary;
 - commercial consideration or explicit exchange of value;
@@ -303,11 +317,13 @@ The engagement must define:
 Measure at minimum:
 
 - turnaround;
-- internal and customer review minutes;
+- customer review minutes;
+- Cyrenza system-intervention minutes, classified by production defect and
+  explicitly excluding client assignment work by internal CRE experts;
 - first-pass acceptance;
 - rework cycles;
 - T3/T4 material findings detected and escaped;
-- output volume per senior-review hour;
+- output volume per customer senior-review hour;
 - direct delivery cost; and
 - willingness to delegate the next piece of work.
 
@@ -358,4 +374,3 @@ Cyrenza is ready for a coordinated investor process when:
 Preparation should be urgent, but claims and governance cannot be rushed into
 fiction. Cyrenza's strongest financing argument is disciplined production; its
 fundraising process must demonstrate the same discipline.
-

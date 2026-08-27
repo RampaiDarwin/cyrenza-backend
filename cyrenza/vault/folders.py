@@ -260,6 +260,53 @@ async def create_folder(
     return folder
 
 
+async def ensure_folder_path(
+    *,
+    path: str,
+    workspace_id: str,
+    tenant_id: str,
+    owner_id: str,
+    db: AsyncSession,
+) -> VaultFolderRow:
+    """Resolve or create a canonical folder hierarchy from a display path.
+
+    Connector providers naturally return paths, while Vault files require a
+    real ``vault_folders.id``. This adapter prevents provider paths from ever
+    being written into the foreign-key column and makes repeated syncs reuse
+    the same hierarchy.
+    """
+    components = [part.strip() for part in path.strip("/").split("/") if part.strip()]
+    if not components:
+        raise HTTPException(400, "Folder path cannot be empty")
+    if len(components) >= MAX_FOLDER_DEPTH:
+        raise FolderDepthExceeded(len(components))
+
+    parent_id: str | None = None
+    current: VaultFolderRow | None = None
+    for component in components:
+        current = (await db.execute(
+            select(VaultFolderRow).where(
+                VaultFolderRow.tenant_id == tenant_id,
+                VaultFolderRow.workspace_id == workspace_id,
+                VaultFolderRow.parent_id == parent_id,
+                func.lower(VaultFolderRow.name) == component.lower(),
+                VaultFolderRow.deleted_at.is_(None),
+            ).limit(1)
+        )).scalar_one_or_none()
+        if current is None:
+            current = await create_folder(
+                name=component,
+                workspace_id=workspace_id,
+                tenant_id=tenant_id,
+                owner_id=owner_id,
+                parent_id=parent_id,
+                db=db,
+            )
+        parent_id = current.id
+    assert current is not None
+    return current
+
+
 async def move_folder(
     *,
     folder_id: str,

@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
@@ -75,6 +75,9 @@ class ProfessionalWorkCreate(_StrictModel):
     source_cutoff_at: datetime | None = None
     due_at: datetime | None = None
     owner_user_id: str | None = Field(None, max_length=36)
+    reviewer_user_id: str | None = Field(None, max_length=36)
+    attention_reason: str | None = Field(None, max_length=4000)
+    next_action: str | None = Field(None, max_length=2000)
 
 
 class ProfessionalWorkPatch(_StrictModel):
@@ -93,6 +96,9 @@ class ProfessionalWorkPatch(_StrictModel):
     source_cutoff_at: datetime | None = None
     due_at: datetime | None = None
     owner_user_id: str | None = Field(None, max_length=36)
+    reviewer_user_id: str | None = Field(None, max_length=36)
+    attention_reason: str | None = Field(None, max_length=4000)
+    next_action: str | None = Field(None, max_length=2000)
 
 
 class ProfessionalWorkComponentAttach(_StrictModel):
@@ -106,6 +112,8 @@ class ProfessionalWorkCapabilities(BaseModel):
     can_attach_components: bool
     can_complete: bool
     can_cancel: bool
+    can_submit_for_review: bool
+    can_review: bool
 
 
 class ProfessionalWorkSubjectResponse(BaseModel):
@@ -134,6 +142,11 @@ class ProfessionalWorkSummaryResponse(BaseModel):
     status: str
     expected_outputs: list[Any]
     owner_user_id: str | None
+    reviewer_user_id: str | None
+    action_required_by_user_id: str | None
+    needs_attention: bool
+    attention_reason: str | None
+    next_action: str | None
     due_at: datetime | None
     version: int
     component_counts: dict[str, int]
@@ -160,6 +173,10 @@ class ProfessionalWorkEnvelope(BaseModel):
 
 class ProfessionalWorkListResponse(BaseModel):
     count: int
+    total: int
+    offset: int
+    limit: int
+    has_more: bool
     items: list[ProfessionalWorkSummaryResponse]
 
 
@@ -382,6 +399,8 @@ async def create_deal_professional_work(
     deal = await _load_deal(deal_id, auth, session, min_role="editor")
     if body.owner_user_id:
         await _require_workspace_user(body.owner_user_id, deal, auth, session)
+    if body.reviewer_user_id:
+        await _require_workspace_user(body.reviewer_user_id, deal, auth, session)
     try:
         row = await create_professional_work(
             session,
@@ -395,7 +414,9 @@ async def create_deal_professional_work(
         raise HTTPException(422, str(exc)) from exc
     await session.commit()
     await session.refresh(row)
-    return {"professional_work": await _serialize_work_detail(session, row, can_edit=True)}
+    return {"professional_work": await _serialize_work_detail(
+        session, row, can_edit=True, actor_user_id=auth.user_id,
+    )}
 
 
 @router.get(
@@ -406,6 +427,17 @@ async def list_deal_professional_work(
     deal_id: str,
     status: WorkStatus | None = Query(None),
     assignment_type: str | None = Query(None, max_length=64),
+    surface: Literal["tabular", "analysis", "diligence", "deliverable"] | None = Query(None),
+    owner_user_id: str | None = Query(None, max_length=36),
+    reviewer_user_id: str | None = Query(None, max_length=36),
+    needs_attention: bool = Query(False),
+    needs_my_action: bool = Query(False),
+    due_before: datetime | None = Query(None),
+    due_after: datetime | None = Query(None),
+    q: str | None = Query(None, min_length=2, max_length=160),
+    sort: Literal["updated", "due", "title", "created"] = Query("updated"),
+    order: Literal["asc", "desc"] = Query("desc"),
+    offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=200),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
@@ -420,12 +452,61 @@ async def list_deal_professional_work(
         query = query.where(DealProfessionalWorkRow.status == status)
     if assignment_type:
         query = query.where(DealProfessionalWorkRow.assignment_type == assignment_type)
+    if surface:
+        surface_types = [
+            assignment for assignment, natural in PROFESSIONAL_ASSIGNMENT_SURFACES.items()
+            if natural == surface
+        ]
+        query = query.where(DealProfessionalWorkRow.assignment_type.in_(surface_types))
+    if owner_user_id:
+        query = query.where(DealProfessionalWorkRow.owner_user_id == owner_user_id)
+    if reviewer_user_id:
+        query = query.where(DealProfessionalWorkRow.reviewer_user_id == reviewer_user_id)
+    if needs_attention:
+        query = query.where(DealProfessionalWorkRow.attention_reason.is_not(None))
+    if needs_my_action:
+        query = query.where(
+            DealProfessionalWorkRow.attention_reason.is_not(None),
+            or_(
+                DealProfessionalWorkRow.owner_user_id == auth.user_id,
+                DealProfessionalWorkRow.reviewer_user_id == auth.user_id,
+            ),
+        )
+    if due_before:
+        query = query.where(DealProfessionalWorkRow.due_at <= due_before)
+    if due_after:
+        query = query.where(DealProfessionalWorkRow.due_at >= due_after)
+    if q:
+        search = f"%{q}%"
+        query = query.where(or_(
+            DealProfessionalWorkRow.title.ilike(search),
+            DealProfessionalWorkRow.purpose.ilike(search),
+            DealProfessionalWorkRow.instructions.ilike(search),
+        ))
+    total = int(await session.scalar(
+        select(func.count()).select_from(query.order_by(None).subquery()),
+    ) or 0)
+    sort_column = {
+        "updated": DealProfessionalWorkRow.updated_at,
+        "due": DealProfessionalWorkRow.due_at,
+        "title": DealProfessionalWorkRow.title,
+        "created": DealProfessionalWorkRow.created_at,
+    }[sort]
+    direction = sort_column.asc() if order == "asc" else sort_column.desc()
+    if sort == "due":
+        direction = direction.nulls_last()
     rows = list((await session.scalars(
-        query.order_by(DealProfessionalWorkRow.updated_at.desc()).limit(limit)
+        query.order_by(direction, DealProfessionalWorkRow.id).offset(offset).limit(limit)
     )).all())
     return {
         "count": len(rows),
-        "items": [await _serialize_work_summary(session, row, can_edit=can_edit) for row in rows],
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "has_more": offset + len(rows) < total,
+        "items": [await _serialize_work_summary(
+            session, row, can_edit=can_edit, actor_user_id=auth.user_id,
+        ) for row in rows],
     }
 
 
@@ -444,6 +525,7 @@ async def get_deal_professional_work(
     return {
         "professional_work": await _serialize_work_detail(
             session, row, can_edit=await _can_edit(deal, auth, session),
+            actor_user_id=auth.user_id,
         )
     }
 
@@ -463,6 +545,8 @@ async def patch_deal_professional_work(
     row = await _load_work(professional_work_id, deal, auth, session)
     if body.owner_user_id:
         await _require_workspace_user(body.owner_user_id, deal, auth, session)
+    if body.reviewer_user_id:
+        await _require_workspace_user(body.reviewer_user_id, deal, auth, session)
     payload = body.model_dump(exclude_unset=True)
     expected_version = payload.pop("expected_version")
     change_summary = payload.pop("change_summary")
@@ -486,7 +570,9 @@ async def patch_deal_professional_work(
         raise HTTPException(422, str(exc)) from exc
     await session.commit()
     await session.refresh(row)
-    return {"professional_work": await _serialize_work_detail(session, row, can_edit=True)}
+    return {"professional_work": await _serialize_work_detail(
+        session, row, can_edit=True, actor_user_id=auth.user_id,
+    )}
 
 
 @router.get(
@@ -550,7 +636,9 @@ async def add_professional_work_component(
         raise HTTPException(422, str(exc)) from exc
     await session.commit()
     await session.refresh(work)
-    return {"professional_work": await _serialize_work_detail(session, work, can_edit=True)}
+    return {"professional_work": await _serialize_work_detail(
+        session, work, can_edit=True, actor_user_id=auth.user_id,
+    )}
 
 
 @router.delete(
@@ -617,7 +705,7 @@ async def _require_workspace_user(user_id, deal, auth, session) -> None:
         or workspace is None
         or (workspace.owner_id != user_id and membership is None)
     ):
-        raise HTTPException(400, "Owner must be an active member of the Deal workspace")
+        raise HTTPException(400, "User must be an active member of the Deal workspace")
 
 
 async def _can_edit(deal, auth, session) -> bool:
@@ -680,12 +768,19 @@ def _serialize_property_link(row, prop) -> dict[str, Any]:
     }
 
 
-async def _serialize_work_summary(session, row, *, can_edit) -> dict[str, Any]:
+async def _serialize_work_summary(
+    session, row, *, can_edit, actor_user_id: str,
+) -> dict[str, Any]:
     components = await list_work_components(session, work=row)
     counts: dict[str, int] = {}
     for component in components:
         counts[component.component_type] = counts.get(component.component_type, 0) + 1
     mutable = can_edit and row.status not in {"completed", "cancelled"}
+    action_required_by_user_id = None
+    if row.status == "in_review":
+        action_required_by_user_id = row.reviewer_user_id or row.owner_user_id
+    elif row.status in {"scoped", "in_progress"}:
+        action_required_by_user_id = row.owner_user_id
     return {
         "professional_work_id": row.id,
         "deal_id": row.deal_id,
@@ -698,6 +793,11 @@ async def _serialize_work_summary(session, row, *, can_edit) -> dict[str, Any]:
         "status": row.status,
         "expected_outputs": row.expected_outputs or [],
         "owner_user_id": row.owner_user_id,
+        "reviewer_user_id": row.reviewer_user_id,
+        "action_required_by_user_id": action_required_by_user_id,
+        "needs_attention": bool(row.attention_reason),
+        "attention_reason": row.attention_reason,
+        "next_action": row.next_action,
         "due_at": row.due_at,
         "version": row.version,
         "component_counts": counts,
@@ -709,12 +809,22 @@ async def _serialize_work_summary(session, row, *, can_edit) -> dict[str, Any]:
             "can_attach_components": mutable,
             "can_complete": mutable and row.status in {"in_progress", "in_review"},
             "can_cancel": mutable,
+            "can_submit_for_review": mutable and row.status in {"scoped", "in_progress"},
+            "can_review": (
+                mutable
+                and row.status == "in_review"
+                and (row.reviewer_user_id is None or row.reviewer_user_id == actor_user_id)
+            ),
         },
     }
 
 
-async def _serialize_work_detail(session, row, *, can_edit) -> dict[str, Any]:
-    summary = await _serialize_work_summary(session, row, can_edit=can_edit)
+async def _serialize_work_detail(
+    session, row, *, can_edit, actor_user_id: str,
+) -> dict[str, Any]:
+    summary = await _serialize_work_summary(
+        session, row, can_edit=can_edit, actor_user_id=actor_user_id,
+    )
     subjects = await list_work_subjects(session, work=row)
     components = await list_work_components(session, work=row)
     return {

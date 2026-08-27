@@ -58,6 +58,21 @@ class _ErrorRegistry:
         return ToolResult.error("boom", code="upstream", execution_time_ms=4.5)
 
 
+class _ConversationIdRegistry:
+    def __init__(self) -> None:
+        self.conversation_id: str | None = None
+
+    async def execute(self, *, conversation_id: str | None = None, **_) -> ToolResult:
+        self.conversation_id = conversation_id
+        return ToolResult.success(data={"ok": True})
+
+
+class _ExpiredConversation:
+    @property
+    def id(self):
+        raise AssertionError("expired ConversationRow must not be accessed")
+
+
 def _stub_args() -> dict:
     return {
         "round_thinking": "",
@@ -112,6 +127,30 @@ async def test_executor_emits_exactly_one_close_per_tool_block() -> None:
         f"executor must emit exactly one content_block_stop per tool call; "
         f"saw {types['content_block_stop']} (full counts: {dict(types)})"
     )
+
+
+@pytest.mark.asyncio
+async def test_executor_uses_stable_conversation_id_after_domain_commit() -> None:
+    """Tool rounds must not read an ORM Conversation row after a domain tool
+    has committed and potentially expired it."""
+    registry = _ConversationIdRegistry()
+    args = _stub_args()
+    args["conv"] = _ExpiredConversation()
+    args["conversation_id"] = "stable-conversation-id"
+
+    async for event in execute_round_tool_calls(
+        round_tool_calls=[{
+            "id": "tu-stable-conversation",
+            "name": "professional_work",
+            "input": {"action": "create"},
+        }],
+        tool_registry=registry,
+        **args,
+    ):
+        if isinstance(event, ToolExecutionOutcome):
+            break
+
+    assert registry.conversation_id == "stable-conversation-id"
 
 
 @pytest.mark.asyncio

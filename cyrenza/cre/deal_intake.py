@@ -1,4 +1,5 @@
 """Deterministic services for durable pre-Deal intake and confirmation."""
+
 from __future__ import annotations
 
 import json
@@ -10,15 +11,19 @@ from typing import Any
 
 import structlog
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
+from cyrenza.cre.deal_creation import DealCreationError, create_authoritative_deal
 from cyrenza.cre.deal_documents import link_vault_file_to_deal
-from cyrenza.cre.professional_work import link_property_to_deal
 from cyrenza.cre.taxonomy import (
     ASSET_CLASSES,
+    DEAL_DEFAULT_HEADLINE_AMOUNT_TYPES,
     DEAL_REQUIRED_EVIDENCE,
     DEAL_TYPES,
-    assert_known_deal_type,
+    PROFESSIONAL_ASSIGNMENT_SURFACES,
+    assert_known_deal_stage,
+    assert_known_headline_amount_type,
+    initial_deal_stage,
 )
 from cyrenza.models import (
     DealIntakeEventRow,
@@ -32,12 +37,16 @@ from cyrenza.models import (
 
 logger = structlog.get_logger(__name__)
 
-TERMINAL_INTAKE_STATUSES = frozenset({"completed", "failed", "cancelled"})
+TERMINAL_INTAKE_STATUSES = frozenset({"confirmed", "failed", "cancelled"})
 
 _DOCUMENT_PATTERNS: tuple[tuple[str, tuple[str, ...], Decimal], ...] = (
     ("offering_memorandum", (r"\boffering memorandum\b", r"\boffer memo\b", r"\bom\b"), Decimal("0.95")),
     ("rent_roll", (r"\brent[ _-]?roll\b",), Decimal("0.98")),
-    ("operating_statement", (r"\bt[ _-]?12\b", r"\boperating statement\b", r"\bprofit.{0,3}loss\b", r"\bp&l\b"), Decimal("0.93")),
+    (
+        "operating_statement",
+        (r"\bt[ _-]?12\b", r"\boperating statement\b", r"\bprofit.{0,3}loss\b", r"\bp&l\b"),
+        Decimal("0.93"),
+    ),
     ("operating_metrics", (r"\boperating metrics\b", r"\bproperty performance\b", r"\bSTR report\b"), Decimal("0.88")),
     ("unit_mix", (r"\bunit mix\b",), Decimal("0.94")),
     ("lease_amendment", (r"\blease amendment\b", r"\bamendment.*lease\b"), Decimal("0.94")),
@@ -59,9 +68,17 @@ _DOCUMENT_PATTERNS: tuple[tuple[str, tuple[str, ...], Decimal], ...] = (
     ("borrower_financials", (r"\bborrower financials?\b", r"\bsponsor financials?\b"), Decimal("0.88")),
     ("default_notice", (r"\bdefault notice\b", r"\bnotice of default\b"), Decimal("0.95")),
     ("covenant_compliance", (r"\bcovenant compliance\b", r"\bcompliance certificate\b"), Decimal("0.94")),
-    ("modification_proposal", (r"\bmodification proposal\b", r"\bforbearance proposal\b", r"\bworkout proposal\b"), Decimal("0.94")),
+    (
+        "modification_proposal",
+        (r"\bmodification proposal\b", r"\bforbearance proposal\b", r"\bworkout proposal\b"),
+        Decimal("0.94"),
+    ),
     ("construction_budget", (r"\bconstruction budget\b", r"\bdevelopment budget\b"), Decimal("0.91")),
-    ("development_programme", (r"\bdevelopment programme\b", r"\bconstruction schedule\b", r"\bdevelopment schedule\b"), Decimal("0.90")),
+    (
+        "development_programme",
+        (r"\bdevelopment programme\b", r"\bconstruction schedule\b", r"\bdevelopment schedule\b"),
+        Decimal("0.90"),
+    ),
     ("draw_report", (r"\bdraw report\b", r"\bdraw request\b", r"\bpayment application\b"), Decimal("0.90")),
     ("leasing_report", (r"\bleasing report\b", r"\babsorption report\b"), Decimal("0.90")),
     ("capital_plan", (r"\bcapital plan\b", r"\bcapex plan\b"), Decimal("0.91")),
@@ -69,33 +86,49 @@ _DOCUMENT_PATTERNS: tuple[tuple[str, tuple[str, ...], Decimal], ...] = (
     ("broker_correspondence", (r"\bbroker correspondence\b", r"\bbroker email\b"), Decimal("0.84")),
 )
 
-_VERSION_SENSITIVE_KINDS = frozenset({
-    "offering_memorandum", "rent_roll", "operating_statement", "appraisal",
-    "construction_budget", "development_programme", "loan_statement",
-    "capital_plan", "sale_bids",
-})
+_VERSION_SENSITIVE_KINDS = frozenset(
+    {
+        "offering_memorandum",
+        "rent_roll",
+        "operating_statement",
+        "appraisal",
+        "construction_budget",
+        "development_programme",
+        "loan_statement",
+        "capital_plan",
+        "sale_bids",
+    }
+)
 
 _DEAL_TYPE_KIND_SCORES: dict[str, dict[str, int]] = {
     "acquisition": {
-        "offering_memorandum": 6, "purchase_sale_agreement": 5,
-        "environmental": 1, "property_condition": 1, "title": 1,
+        "offering_memorandum": 6,
+        "purchase_sale_agreement": 5,
+        "environmental": 1,
+        "property_condition": 1,
+        "title": 1,
     },
     "refinance": {"loan_statement": 5, "loan_agreement": 2, "appraisal": 2},
     "debt_placement": {
-        "lender_term_sheet": 6, "borrower_financials": 4,
+        "lender_term_sheet": 6,
+        "borrower_financials": 4,
         "loan_agreement": 2,
     },
     "development": {
-        "construction_budget": 6, "development_programme": 5,
-        "draw_report": 4, "zoning_report": 2,
+        "construction_budget": 6,
+        "development_programme": 5,
+        "draw_report": 4,
+        "zoning_report": 2,
     },
     "lease_transaction": {
-        "lease_proposal": 6, "heads_of_terms": 6,
+        "lease_proposal": 6,
+        "heads_of_terms": 6,
         "broker_correspondence": 1,
     },
     "disposition": {"sale_bids": 7, "broker_correspondence": 1},
     "workout": {
-        "default_notice": 7, "modification_proposal": 7,
+        "default_notice": 7,
+        "modification_proposal": 7,
         "covenant_compliance": 4,
     },
     "asset_review": {"capital_plan": 5, "leasing_report": 3},
@@ -131,12 +164,14 @@ async def intake_file_rows(
     intake_id: str,
 ) -> list[tuple[DealIntakeFileRow, VaultFileRow]]:
     """Load intake files with their canonical Vault records."""
-    rows = (await session.execute(
-        select(DealIntakeFileRow, VaultFileRow)
-        .join(VaultFileRow, VaultFileRow.id == DealIntakeFileRow.vault_file_id)
-        .where(DealIntakeFileRow.intake_id == intake_id)
-        .order_by(DealIntakeFileRow.created_at)
-    )).all()
+    rows = (
+        await session.execute(
+            select(DealIntakeFileRow, VaultFileRow)
+            .join(VaultFileRow, VaultFileRow.id == DealIntakeFileRow.vault_file_id)
+            .where(DealIntakeFileRow.intake_id == intake_id)
+            .order_by(DealIntakeFileRow.created_at)
+        )
+    ).all()
     return list(rows)
 
 
@@ -160,11 +195,17 @@ async def append_intake_event(
     event_type: str,
     payload: dict[str, Any] | None = None,
 ) -> DealIntakeEventRow:
-    sequence = int(await session.scalar(
-        select(func.coalesce(func.max(DealIntakeEventRow.sequence), 0)).where(
-            DealIntakeEventRow.intake_id == intake.id,
+    sequence = (
+        int(
+            await session.scalar(
+                select(func.coalesce(func.max(DealIntakeEventRow.sequence), 0)).where(
+                    DealIntakeEventRow.intake_id == intake.id,
+                )
+            )
+            or 0
         )
-    ) or 0) + 1
+        + 1
+    )
     row = DealIntakeEventRow(
         tenant_id=intake.tenant_id,
         workspace_id=intake.workspace_id,
@@ -179,29 +220,28 @@ async def append_intake_event(
 
 
 async def refresh_intake_summary(session, intake: DealIntakeRow) -> None:
-    rows = list((await session.scalars(
-        select(DealIntakeFileRow)
-        .where(DealIntakeFileRow.intake_id == intake.id)
-        .order_by(DealIntakeFileRow.created_at)
-    )).all())
+    rows = list(
+        (
+            await session.scalars(
+                select(DealIntakeFileRow)
+                .where(DealIntakeFileRow.intake_id == intake.id)
+                .order_by(DealIntakeFileRow.created_at)
+            )
+        ).all()
+    )
     by_kind: dict[str, int] = {}
     attention: list[dict[str, Any]] = []
     for row in rows:
         kind = row.document_kind or "unclassified"
         by_kind[kind] = by_kind.get(kind, 0) + 1
-        if row.requires_confirmation:
-            attention.append({
-                "intake_file_id": row.id,
-                "vault_file_id": row.vault_file_id,
-                "reason": row.attention_reason or "Confirmation required",
-            })
+        # Document classification and interpretation attention belongs to the
+        # resulting Deal Room. It must not turn assistant-led Deal creation
+        # into a client-operated document-processing form.
     intake.document_summary = {
         "file_count": len(rows),
         "by_document_kind": by_kind,
         "duplicate_count": sum(row.is_duplicate for row in rows),
-        "unclassified_count": sum(
-            row.document_kind in {None, "other"} for row in rows
-        ),
+        "unclassified_count": sum(row.document_kind in {None, "other"} for row in rows),
         "possible_version_groups": [
             {"document_kind": kind, "count": count}
             for kind, count in sorted(by_kind.items())
@@ -237,10 +277,14 @@ async def derive_intake_proposal(
     flattened = _flatten_mapping(metadata)
 
     property_name = _metadata_text(
-        flattened, "property_name", "property.name", "asset_name",
+        flattened,
+        "property_name",
+        "property.name",
+        "asset_name",
     ) or _property_name_from_filenames(filenames)
     deal_type = _metadata_deal_type(flattened) or _infer_deal_type(
-        source_rows, " ".join(filename for _, filename in filenames),
+        source_rows,
+        " ".join(filename for _, filename in filenames),
     )
     asset_class = _metadata_asset_class(flattened)
 
@@ -255,21 +299,28 @@ async def derive_intake_proposal(
         asset_class = asset_class or _asset_class_from_text(joined_text)
 
     currency = _metadata_currency(flattened)
-    target_price = _metadata_decimal(
+    headline_amount = _metadata_decimal(
         flattened,
-        "target_price", "asking_price", "purchase_price",
-        "financing_request", "requested_loan_amount",
+        "target_price",
+        "asking_price",
+        "purchase_price",
+        "financing_request",
+        "requested_loan_amount",
     )
     area = _metadata_decimal(
         flattened,
-        "gross_leasable_area", "gross_lettable_area", "gla", "nla",
-        "rentable_area", "total_area",
+        "gross_leasable_area",
+        "gross_lettable_area",
+        "gla",
+        "nla",
+        "rentable_area",
+        "total_area",
     )
     area_unit = _metadata_area_unit(flattened)
     fact_text = "\n".join(evidence_text)
     if fact_text:
         extracted_price, extracted_currency = _price_from_text(fact_text)
-        target_price = target_price if target_price is not None else extracted_price
+        headline_amount = headline_amount if headline_amount is not None else extracted_price
         currency = currency or extracted_currency
         extracted_area, extracted_unit = _area_from_text(fact_text)
         area = area if area is not None else extracted_area
@@ -290,8 +341,17 @@ async def derive_intake_proposal(
 
     proposal: dict[str, Any] = {}
     _set_if(proposal, "deal_type", deal_type)
+    if deal_type:
+        proposal["stage"] = initial_deal_stage(deal_type)
+        _set_if(
+            proposal,
+            "headline_amount_type",
+            DEAL_DEFAULT_HEADLINE_AMOUNT_TYPES[deal_type],
+        )
     _set_if(proposal, "currency", currency)
-    _set_if(proposal, "target_price", target_price)
+    _set_if(proposal, "headline_amount", headline_amount)
+    if deal_type == "acquisition":
+        _set_if(proposal, "target_price", headline_amount)
     _set_if(
         proposal,
         "as_of_date",
@@ -311,14 +371,47 @@ async def derive_intake_proposal(
 
 def proposal_is_complete(proposal: dict[str, Any]) -> bool:
     property_data = proposal.get("property") or {}
-    property_ready = bool(proposal.get("property_id")) or all((
-        str(property_data.get("name") or "").strip(),
-        str(property_data.get("asset_class") or "").strip() in ASSET_CLASSES,
-    ))
-    return bool(property_ready and all((
-        str(proposal.get("name") or "").strip(),
-        str(proposal.get("deal_type") or "").strip() in DEAL_TYPES,
-    )))
+    subject_ready = bool(
+        proposal.get("property_id")
+        or str(proposal.get("subject_label") or "").strip()
+        or all(
+            (
+                str(property_data.get("name") or "").strip(),
+                str(property_data.get("asset_class") or "").strip() in ASSET_CLASSES,
+            )
+        )
+    )
+    deal_type = str(proposal.get("deal_type") or "").strip()
+    if not (subject_ready and str(proposal.get("name") or "").strip() and deal_type in DEAL_TYPES):
+        return False
+    try:
+        assert_known_deal_stage(
+            deal_type,
+            str(proposal.get("stage") or initial_deal_stage(deal_type)),
+        )
+        headline_amount_type = assert_known_headline_amount_type(
+            deal_type,
+            _clean_text(proposal.get("headline_amount_type")),
+        )
+    except ValueError:
+        return False
+    if proposal.get("headline_amount") is not None:
+        if headline_amount_type is None:
+            return False
+        if str(proposal.get("currency") or "XXX").upper() == "XXX":
+            return False
+    duplicate_candidates = list(proposal.get("duplicate_candidates") or [])
+    if duplicate_candidates and proposal.get("duplicate_resolution") != "create_new":
+        return False
+    professional_work = proposal.get("professional_work")
+    if professional_work:
+        if not isinstance(professional_work, dict):
+            return False
+        if professional_work.get("assignment_type") not in PROFESSIONAL_ASSIGNMENT_SURFACES:
+            return False
+        if not all(str(professional_work.get(key) or "").strip() for key in ("title", "purpose")):
+            return False
+    return True
 
 
 async def attach_vault_file(
@@ -331,30 +424,40 @@ async def attach_vault_file(
     source_path: str | None,
     metadata: dict[str, Any] | None,
 ) -> DealIntakeFileRow:
-    existing = await session.scalar(select(DealIntakeFileRow).where(
-        DealIntakeFileRow.intake_id == intake.id,
-        DealIntakeFileRow.vault_file_id == vault_file.id,
-    ))
+    existing = await session.scalar(
+        select(DealIntakeFileRow).where(
+            DealIntakeFileRow.intake_id == intake.id,
+            DealIntakeFileRow.vault_file_id == vault_file.id,
+        )
+    )
     if existing:
         return existing
+
+    incoming_mode = "local" if source_provider == "local" else "connected"
+    if intake.evidence_mode == "none":
+        intake.evidence_mode = incoming_mode
+    elif intake.evidence_mode != incoming_mode:
+        intake.evidence_mode = "mixed"
 
     document_kind, confidence, requires_confirmation, reason = classify_filename(
         vault_file.filename,
     )
     duplicate = False
     if vault_file.content_hash:
-        duplicate = bool(await session.scalar(
-            select(DealIntakeFileRow.id)
-            .join(VaultFileRow, VaultFileRow.id == DealIntakeFileRow.vault_file_id)
-            .where(
-                DealIntakeFileRow.intake_id == intake.id,
-                VaultFileRow.content_hash == vault_file.content_hash,
+        duplicate = bool(
+            await session.scalar(
+                select(DealIntakeFileRow.id)
+                .join(VaultFileRow, VaultFileRow.id == DealIntakeFileRow.vault_file_id)
+                .where(
+                    DealIntakeFileRow.intake_id == intake.id,
+                    VaultFileRow.content_hash == vault_file.content_hash,
+                )
+                .limit(1)
             )
-            .limit(1)
-        ))
+        )
     if duplicate:
-        requires_confirmation = True
-        reason = "This file appears to duplicate another file in the package"
+        requires_confirmation = False
+        reason = "Exact duplicate ignored during Deal creation"
 
     row = DealIntakeFileRow(
         tenant_id=intake.tenant_id,
@@ -417,7 +520,9 @@ async def prepare_intake(
     intake.proposal = _deep_merge(inferred, current)
     await refresh_intake_summary(session, intake)
     property_id, property_attention = await _match_existing_property(
-        session, intake=intake, proposal=dict(intake.proposal or {}),
+        session,
+        intake=intake,
+        proposal=dict(intake.proposal or {}),
     )
     if property_id:
         intake.proposal = {
@@ -427,12 +532,31 @@ async def prepare_intake(
         }
     elif property_attention:
         intake.attention_items = [
-            *list(intake.attention_items or []), property_attention,
+            *list(intake.attention_items or []),
+            property_attention,
         ]
+    proposal = dict(intake.proposal or {})
+    deal_type = str(proposal.get("deal_type") or "")
+    if deal_type in DEAL_TYPES:
+        proposal.setdefault("stage", initial_deal_stage(deal_type))
+        if proposal.get("headline_amount") is not None:
+            proposal.setdefault(
+                "headline_amount_type",
+                DEAL_DEFAULT_HEADLINE_AMOUNT_TYPES[deal_type],
+            )
+        proposal.setdefault("assigned_user_id", intake.created_by_user_id)
+    duplicates = await _find_duplicate_deals(session, intake=intake, proposal=proposal)
+    if duplicates:
+        proposal["duplicate_candidates"] = duplicates
+    else:
+        proposal.pop("duplicate_candidates", None)
+        proposal.pop("duplicate_resolution", None)
+    intake.proposal = proposal
+    intake.proposal_version = int(intake.proposal_version or 0) + 1
     intake.status = (
-        "ready"
+        "ready_for_confirmation"
         if proposal_is_complete(intake.proposal) and not intake.attention_items
-        else "needs_confirmation"
+        else "needs_user_input"
     )
     await append_intake_event(
         session,
@@ -442,9 +566,7 @@ async def prepare_intake(
             "status": intake.status,
             "document_summary": intake.document_summary,
             "attention_count": len(intake.attention_items),
-            "identified_property": (
-                (intake.proposal or {}).get("property") or {}
-            ).get("name"),
+            "identified_property": ((intake.proposal or {}).get("property") or {}).get("name"),
             "identified_deal_type": (intake.proposal or {}).get("deal_type"),
         },
     )
@@ -454,7 +576,10 @@ async def begin_intake_preparation(session, *, intake: DealIntakeRow) -> None:
     """Persistable start state for clients already listening to Intake SSE."""
     intake.status = "processing"
     await append_intake_event(
-        session, intake=intake, event_type="extraction_started", payload={},
+        session,
+        intake=intake,
+        event_type="extraction_started",
+        payload={},
     )
 
 
@@ -463,107 +588,61 @@ async def confirm_intake(
     *,
     intake: DealIntakeRow,
     user_id: str,
-) -> tuple[DealRow, PropertyRow | None, list[tuple[Any, VaultFileRow]]]:
+) -> tuple[
+    DealRow,
+    PropertyRow | None,
+    list[tuple[Any, VaultFileRow, Any | None]],
+    str | None,
+]:
     if intake.confirmed_deal_id:
         deal = await session.get(DealRow, intake.confirmed_deal_id)
         if deal is None:
             raise HTTPException(409, "Confirmed Deal no longer exists")
-        confirmed_property = (
-            await session.get(PropertyRow, deal.property_id)
-            if deal.property_id else None
-        )
-        return deal, confirmed_property, []
-    if intake.status not in {"ready", "needs_confirmation"}:
+        confirmed_property = await session.get(PropertyRow, deal.property_id) if deal.property_id else None
+        existing_work_id = _clean_text((deal.metadata_ or {}).get("intake_professional_work_id"))
+        return deal, confirmed_property, [], existing_work_id
+    if intake.status not in {"ready_for_confirmation", "needs_user_input"}:
         raise HTTPException(409, "Deal intake is not ready for confirmation")
     if intake.attention_items:
         raise HTTPException(409, "Resolve the Deal intake attention items before confirmation")
     proposal = dict(intake.proposal or {})
     if not proposal_is_complete(proposal):
-        raise HTTPException(422, "Deal and Property details are required")
+        raise HTTPException(422, "Complete the Deal identity and resolve material uncertainty")
 
-    property_data = dict(proposal.get("property") or {})
-    property_row: PropertyRow | None = None
+    duplicate_candidates = list(proposal.get("duplicate_candidates") or [])
+    if duplicate_candidates and proposal.get("duplicate_resolution") != "create_new":
+        raise HTTPException(409, "Choose the existing Deal or explicitly create a separate Deal")
+
     property_id = proposal.get("property_id")
     if not property_id:
         property_id, property_attention = await _match_existing_property(
-            session, intake=intake, proposal=proposal,
+            session,
+            intake=intake,
+            proposal=proposal,
         )
         if property_attention:
             raise HTTPException(
                 409,
                 "More than one existing Property matches this Deal; select one before confirmation",
             )
+    creation_payload = dict(proposal)
     if property_id:
-        property_row = await session.get(PropertyRow, str(property_id))
-        if (
-            property_row is None
-            or property_row.tenant_id != intake.tenant_id
-            or property_row.workspace_id != intake.workspace_id
-        ):
-            raise HTTPException(404, "Property not found")
-    else:
-        property_row = PropertyRow(
+        creation_payload["property_id"] = str(property_id)
+        creation_payload.pop("property", None)
+    try:
+        creation = await create_authoritative_deal(
+            session,
             tenant_id=intake.tenant_id,
             workspace_id=intake.workspace_id,
-            property_code=_clean_code(property_data.get("property_code")),
-            name=str(property_data["name"]).strip(),
-            asset_class=str(property_data["asset_class"]),
-            status=str(property_data.get("status") or "active"),
-            address_line_1=_clean_text(property_data.get("address_line_1")),
-            address_line_2=_clean_text(property_data.get("address_line_2")),
-            city=_clean_text(property_data.get("city")),
-            region=_clean_text(property_data.get("region")),
-            postal_code=_clean_text(property_data.get("postal_code")),
-            country_code=(str(property_data.get("country_code") or "").upper() or None),
-            gross_leasable_area=(
-                Decimal(str(property_data["gross_leasable_area"]))
-                if property_data.get("gross_leasable_area") is not None else None
-            ),
-            area_unit=property_data.get("area_unit"),
-            currency=str(property_data.get("currency") or proposal.get("currency") or "ZAR").upper(),
-            metadata_=dict(property_data.get("metadata") or {}),
-            created_by_user_id=user_id,
-        )
-        session.add(property_row)
-        await session.flush()
-
-    deal_code = _clean_code(proposal.get("deal_code"))
-    if deal_code and await session.scalar(select(DealRow.id).where(
-        DealRow.tenant_id == intake.tenant_id,
-        DealRow.workspace_id == intake.workspace_id,
-        DealRow.deal_code == deal_code,
-    )):
-        raise HTTPException(409, "Deal code already exists in this workspace")
-
-    deal_type = assert_known_deal_type(str(proposal["deal_type"]))
-    deal = DealRow(
-        tenant_id=intake.tenant_id,
-        workspace_id=intake.workspace_id,
-        property_id=property_row.id if property_row else None,
-        deal_code=deal_code,
-        name=str(proposal["name"]).strip(),
-        deal_type=deal_type,
-        stage=str(proposal.get("stage") or "intake"),
-        status="active",
-        currency=str(proposal.get("currency") or "ZAR").upper(),
-        target_price=(Decimal(str(proposal["target_price"])) if proposal.get("target_price") is not None else None),
-        as_of_date=_clean_date(proposal.get("as_of_date")),
-        target_close_date=_clean_date(proposal.get("target_close_date")),
-        assigned_user_id=proposal.get("assigned_user_id"),
-        metadata_=dict(proposal.get("metadata") or {}),
-        created_by_user_id=user_id,
-    )
-    session.add(deal)
-    await session.flush()
-    if property_row is not None:
-        await link_property_to_deal(
-            session,
-            deal=deal,
-            property_row=property_row,
             user_id=user_id,
-            role="primary",
-            is_primary=True,
+            payload=creation_payload,
         )
+    except DealCreationError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
+    deal = creation.deal
+    property_row = creation.property_row
+    professional_work_id = creation.professional_work_id
+    deal_type = deal.deal_type
 
     source_folder = await _create_deal_folders(
         session,
@@ -577,12 +656,22 @@ async def confirm_intake(
         "vault_source_folder_id": source_folder.id,
     }
 
-    intake_files = list((await session.scalars(
-        select(DealIntakeFileRow)
-        .where(DealIntakeFileRow.intake_id == intake.id)
-        .order_by(DealIntakeFileRow.created_at)
-    )).all())
-    linked: list[tuple[Any, VaultFileRow]] = []
+    if professional_work_id:
+        deal.metadata_ = {
+            **dict(deal.metadata_ or {}),
+            "intake_professional_work_id": professional_work_id,
+        }
+
+    intake_files = list(
+        (
+            await session.scalars(
+                select(DealIntakeFileRow)
+                .where(DealIntakeFileRow.intake_id == intake.id)
+                .order_by(DealIntakeFileRow.created_at)
+            )
+        ).all()
+    )
+    linked: list[tuple[Any, VaultFileRow, Any | None]] = []
     for intake_file in intake_files:
         vault_file = await session.get(VaultFileRow, intake_file.vault_file_id)
         if vault_file is None:
@@ -613,14 +702,21 @@ async def confirm_intake(
             },
             allow_quarantined=True,
         )
-        linked.append((document, vault_file))
+        from cyrenza.cre.document_processing import enqueue_ready_deal_document
+
+        processing_run = await enqueue_ready_deal_document(
+            session,
+            document=document,
+            vault_file=vault_file,
+        )
+        linked.append((document, vault_file, processing_run))
 
     kinds = {row.document_kind for row in intake_files if not row.is_duplicate}
     deal.metadata_ = {
         **dict(deal.metadata_ or {}),
         "missing_evidence": _missing_expected_evidence(deal_type, kinds),
     }
-    intake.status = "completed"
+    intake.status = "confirmed"
     intake.confirmed_deal_id = deal.id
     intake.completed_at = datetime.now(UTC)
     await append_intake_event(
@@ -629,34 +725,33 @@ async def confirm_intake(
         event_type="confirmation_completed",
         payload={"deal_id": deal.id, "property_id": property_row.id if property_row else None},
     )
-    await session.commit()
-    await session.refresh(intake)
-    await session.refresh(deal)
-    if property_row is not None:
-        await session.refresh(property_row)
-    return deal, property_row, linked
+    await session.flush()
+    return deal, property_row, linked, professional_work_id
 
 
 async def _create_deal_folders(
     session,
     *,
     intake: DealIntakeRow,
-    property_row: PropertyRow,
+    property_row: PropertyRow | None,
     deal: DealRow,
     owner_id: str,
 ) -> VaultFolderRow:
-    root = await _ensure_folder(session, intake, "Properties", None, owner_id)
-    property_folder = await _ensure_folder(
-        session,
-        intake,
-        property_row.name,
-        root,
-        owner_id,
-        entity_type="property",
-        entity_id=property_row.id,
-        disambiguator=property_row.property_code or property_row.id[:8],
-    )
-    deals_folder = await _ensure_folder(session, intake, "Deals", property_folder, owner_id)
+    if property_row is not None:
+        root = await _ensure_folder(session, intake, "Properties", None, owner_id)
+        property_folder = await _ensure_folder(
+            session,
+            intake,
+            property_row.name,
+            root,
+            owner_id,
+            entity_type="property",
+            entity_id=property_row.id,
+            disambiguator=property_row.property_code or property_row.id[:8],
+        )
+        deals_folder = await _ensure_folder(session, intake, "Deals", property_folder, owner_id)
+    else:
+        deals_folder = await _ensure_folder(session, intake, "Deals", None, owner_id)
     deal_folder = await _ensure_folder(
         session,
         intake,
@@ -699,18 +794,23 @@ async def _ensure_folder(
             func.lower(VaultFolderRow.name) == name.lower(),
         ]
     )
-    existing = await session.scalar(select(VaultFolderRow).where(
-        *scope, *identity,
-    ))
+    existing = await session.scalar(
+        select(VaultFolderRow).where(
+            *scope,
+            *identity,
+        )
+    )
     if existing:
         return existing
     display_name = name
     if entity_type and entity_id:
-        same_name = await session.scalar(select(VaultFolderRow.id).where(
-            *scope,
-            VaultFolderRow.parent_id == (parent.id if parent else None),
-            func.lower(VaultFolderRow.name) == name.lower(),
-        ))
+        same_name = await session.scalar(
+            select(VaultFolderRow.id).where(
+                *scope,
+                VaultFolderRow.parent_id == (parent.id if parent else None),
+                func.lower(VaultFolderRow.name) == name.lower(),
+            )
+        )
         if same_name:
             display_name = f"{name} · {disambiguator or entity_id[:8]}"
     path = f"{parent.path}/{display_name}" if parent else display_name
@@ -755,10 +855,12 @@ async def _match_existing_property(
             func.lower(PropertyRow.property_code) == property_code.lower(),
         )
     elif name and asset_class and (city or country_code):
-        filters.extend([
-            func.lower(PropertyRow.name) == name.lower(),
-            func.lower(PropertyRow.asset_class) == asset_class.lower(),
-        ])
+        filters.extend(
+            [
+                func.lower(PropertyRow.name) == name.lower(),
+                func.lower(PropertyRow.asset_class) == asset_class.lower(),
+            ]
+        )
         if city:
             filters.append(func.lower(PropertyRow.city) == city.lower())
         if country_code:
@@ -767,9 +869,7 @@ async def _match_existing_property(
             )
     else:
         return None, None
-    candidates = list((await session.scalars(
-        select(PropertyRow).where(*filters).limit(3)
-    )).all())
+    candidates = list((await session.scalars(select(PropertyRow).where(*filters).limit(3))).all())
     if len(candidates) == 1:
         return candidates[0].id, None
     if len(candidates) > 1:
@@ -779,6 +879,52 @@ async def _match_existing_property(
             "property_candidate_ids": [row.id for row in candidates],
         }
     return None, None
+
+
+async def _find_duplicate_deals(
+    session: Any,
+    *,
+    intake: DealIntakeRow,
+    proposal: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Find likely transaction duplicates without confusing them with Property reuse."""
+    deal_type = _clean_text(proposal.get("deal_type"))
+    name = _clean_text(proposal.get("name"))
+    property_id = _clean_text(proposal.get("property_id"))
+    if deal_type not in DEAL_TYPES or not (name or property_id):
+        return []
+    identity = []
+    if property_id:
+        identity.append(DealRow.property_id == property_id)
+    if name:
+        identity.append(func.lower(DealRow.name) == name.lower())
+    rows = list(
+        (
+            await session.scalars(
+                select(DealRow)
+                .where(
+                    DealRow.tenant_id == intake.tenant_id,
+                    DealRow.workspace_id == intake.workspace_id,
+                    DealRow.deal_type == deal_type,
+                    DealRow.status.in_(("active", "on_hold")),
+                    or_(*identity),
+                )
+                .order_by(DealRow.updated_at.desc())
+                .limit(5)
+            )
+        ).all()
+    )
+    return [
+        {
+            "deal_id": row.id,
+            "name": row.name,
+            "deal_type": row.deal_type,
+            "stage": row.stage,
+            "property_id": row.property_id,
+            "updated_at": row.updated_at.isoformat(),
+        }
+        for row in rows
+    ]
 
 
 async def _source_path_folder(
@@ -815,10 +961,7 @@ def _deep_merge(original: dict[str, Any], updates: dict[str, Any]) -> dict[str, 
 def _missing_expected_evidence(deal_type: str, kinds: set[str]) -> list[str]:
     requirements = DEAL_REQUIRED_EVIDENCE.get(deal_type, ())
     aliases = {"lease_terms": {"lease_proposal", "heads_of_terms", "lease"}}
-    return [
-        requirement for requirement in requirements
-        if not (aliases.get(requirement, {requirement}) & kinds)
-    ]
+    return [requirement for requirement in requirements if not (aliases.get(requirement, {requirement}) & kinds)]
 
 
 def _flatten_mapping(value: Any, prefix: str = "") -> dict[str, Any]:
@@ -875,16 +1018,23 @@ def _metadata_currency(flattened: dict[str, Any]) -> str | None:
 
 def _metadata_deal_type(flattened: dict[str, Any]) -> str | None:
     raw = _metadata_text(
-        flattened, "deal_type", "transaction_type", "deal.deal_type",
+        flattened,
+        "deal_type",
+        "transaction_type",
+        "deal.deal_type",
     )
     if not raw:
         return None
     normalized = re.sub(r"[^a-z]+", "_", raw.lower()).strip("_")
     aliases = {
-        "purchase": "acquisition", "sale": "disposition",
-        "debt": "debt_placement", "credit": "debt_placement",
-        "leasing": "lease_transaction", "lease": "lease_transaction",
-        "loan_modification": "workout", "forbearance": "workout",
+        "purchase": "acquisition",
+        "sale": "disposition",
+        "debt": "debt_placement",
+        "credit": "debt_placement",
+        "leasing": "lease_transaction",
+        "lease": "lease_transaction",
+        "loan_modification": "workout",
+        "forbearance": "workout",
         "asset_management": "asset_review",
     }
     normalized = aliases.get(normalized, normalized)
@@ -893,16 +1043,23 @@ def _metadata_deal_type(flattened: dict[str, Any]) -> str | None:
 
 def _metadata_asset_class(flattened: dict[str, Any]) -> str | None:
     raw = _metadata_text(
-        flattened, "asset_class", "property_type", "property.asset_class",
+        flattened,
+        "asset_class",
+        "property_type",
+        "property.asset_class",
     )
     if not raw:
         return None
     normalized = re.sub(r"[^a-z]+", "_", raw.lower()).strip("_")
     aliases = {
-        "apartments": "multifamily", "multi_family": "multifamily",
-        "hotel": "hospitality", "warehouse": "industrial",
-        "selfstorage": "self_storage", "datacenter": "data_center",
-        "data_centre": "data_center", "mixeduse": "mixed_use",
+        "apartments": "multifamily",
+        "multi_family": "multifamily",
+        "hotel": "hospitality",
+        "warehouse": "industrial",
+        "selfstorage": "self_storage",
+        "datacenter": "data_center",
+        "data_centre": "data_center",
+        "mixeduse": "mixed_use",
     }
     normalized = aliases.get(normalized, normalized)
     return normalized if normalized in ASSET_CLASSES else None
@@ -953,8 +1110,11 @@ def _infer_deal_type(
 
 def _property_name_from_filenames(filenames: list[tuple[str | None, str]]) -> str | None:
     priority = {
-        "offering_memorandum": 0, "purchase_sale_agreement": 1,
-        "appraisal": 2, "construction_budget": 3, "rent_roll": 4,
+        "offering_memorandum": 0,
+        "purchase_sale_agreement": 1,
+        "appraisal": 2,
+        "construction_budget": 3,
+        "rent_roll": 4,
         "operating_statement": 5,
     }
     noise = re.compile(
@@ -965,7 +1125,8 @@ def _property_name_from_filenames(filenames: list[tuple[str | None, str]]) -> st
         re.IGNORECASE,
     )
     for _kind, filename in sorted(
-        filenames, key=lambda item: priority.get(item[0] or "", 99),
+        filenames,
+        key=lambda item: priority.get(item[0] or "", 99),
     ):
         stem = Path(filename).stem
         candidate = noise.sub(" ", stem)
@@ -1004,9 +1165,15 @@ async def _read_intake_identity_text(
     source_rows: list[tuple[DealIntakeFileRow, VaultFileRow]],
 ) -> list[str]:
     preferred = {
-        "offering_memorandum", "purchase_sale_agreement", "appraisal",
-        "lender_term_sheet", "construction_budget", "lease_proposal",
-        "heads_of_terms", "default_notice", "modification_proposal",
+        "offering_memorandum",
+        "purchase_sale_agreement",
+        "appraisal",
+        "lender_term_sheet",
+        "construction_budget",
+        "lease_proposal",
+        "heads_of_terms",
+        "default_notice",
+        "modification_proposal",
     }
     texts: list[str] = []
     for intake_file, vault_file in source_rows:
@@ -1047,7 +1214,11 @@ def _price_from_text(text: str) -> tuple[Decimal | None, str | None]:
     value = _scaled_decimal(match.group(2), match.group(3))
     raw_currency = (match.group(1) or "").upper()
     currency = {
-        "R": "ZAR", "$": "USD", "US$": "USD", "£": "GBP", "€": "EUR",
+        "R": "ZAR",
+        "$": "USD",
+        "US$": "USD",
+        "£": "GBP",
+        "€": "EUR",
     }.get(raw_currency, raw_currency or None)
     return value, currency
 
@@ -1078,9 +1249,12 @@ def _scaled_decimal(raw: str, scale: str | None) -> Decimal | None:
     if value is None:
         return None
     multiplier = {
-        "bn": Decimal("1000000000"), "billion": Decimal("1000000000"),
-        "m": Decimal("1000000"), "million": Decimal("1000000"),
-        "k": Decimal("1000"), "thousand": Decimal("1000"),
+        "bn": Decimal("1000000000"),
+        "billion": Decimal("1000000000"),
+        "m": Decimal("1000000"),
+        "million": Decimal("1000000"),
+        "k": Decimal("1000"),
+        "thousand": Decimal("1000"),
     }.get((scale or "").lower(), Decimal("1"))
     return value * multiplier
 
@@ -1112,3 +1286,14 @@ def _clean_date(value: Any) -> date | None:
     if isinstance(value, date):
         return value
     return date.fromisoformat(str(value))
+
+
+def _clean_datetime(value: Any) -> datetime | None:
+    if value in (None, ""):
+        return None
+    if isinstance(value, datetime):
+        return value
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(422, f"Invalid datetime value: {value}") from exc

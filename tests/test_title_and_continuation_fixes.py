@@ -11,10 +11,16 @@ Two adjacent fixes shipped together:
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import pytest
+
+from cyrenza.llm.providers import BlockDelta
 from cyrenza.pipeline.stream import (
     _TITLE_SYSTEM_PROMPT,
     TITLE_MAX_LEN,
     _generate_title_fallback,
+    _generate_title_inline,
     _join_continuation,
     clean_conversation_title,
 )
@@ -209,6 +215,42 @@ def test_system_prompt_gives_examples():
     """The new prompt should include positive examples to anchor the model."""
     prompt = _TITLE_SYSTEM_PROMPT
     assert "Examples:" in prompt or "example" in prompt.lower()
+
+
+@pytest.mark.asyncio
+async def test_inline_title_treats_user_instruction_as_bounded_source_text(
+    monkeypatch,
+):
+    observed: dict = {}
+
+    class TitleProvider:
+        def stream(self, **kwargs):
+            observed.update(kwargs)
+
+            async def events():
+                yield BlockDelta(
+                    delta_type="text_delta",
+                    text="Commercial Real Estate Debt Yield Analysis",
+                )
+
+            return events()
+
+    model = SimpleNamespace(provider="test", model_id="title-model")
+    monkeypatch.setattr("cyrenza.llm.providers.get_provider", lambda _name: TitleProvider())
+    monkeypatch.setattr("cyrenza.llm.registry.get_model", lambda _name: model)
+    monkeypatch.setattr("cyrenza.llm.registry.get_fallback_models", lambda _name: [])
+    monkeypatch.setattr("cyrenza.llm.registry.live_equivalent_model", lambda value: value)
+
+    title = await _generate_title_inline(
+        "In two concise sentences, explain debt yield and why a lender uses it.",
+        "unused",
+    )
+
+    assert title == "Commercial Real Estate Debt Yield Analysis"
+    content = observed["messages"][0]["content"]
+    assert content.startswith("Name the conversation represented by the text below")
+    assert "<conversation_text>" in content
+    assert "explain debt yield" in content
 
 
 # ---------------------------------------------------------------

@@ -12,12 +12,17 @@ Run with the backend and its dependencies available:
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import pathlib
 import time
 from typing import Any
 
 import httpx
+from dotenv import dotenv_values
+from sqlalchemy import select
+from sqlalchemy.engine import make_url
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 BASE = os.environ.get("CYRENZA_BASE_URL", "http://localhost:8000").rstrip("/")
 DOCS_DIR = pathlib.Path(__file__).resolve().parent / "slice2_docs"
@@ -66,6 +71,40 @@ def _require(
     if not response.content:
         return {}
     return response.json()
+
+
+async def _local_invitation_token(invitation_id: str) -> str:
+    """Read the local test invitation capability without logging it.
+
+    Hosted invitation delivery belongs to Auth0. The acceptance walk runs only
+    against the canonical local database, so it retrieves the token that a
+    local email transport would otherwise deliver.
+    """
+    repository = dotenv_values(pathlib.Path(__file__).resolve().parents[1] / ".env")
+    database_url = os.environ.get("WORKER_DATABASE_URL") or str(
+        repository.get("WORKER_DATABASE_URL") or ""
+    )
+    parsed = make_url(database_url)
+    if (
+        not parsed.drivername.startswith("postgresql")
+        or parsed.host not in {None, "", "localhost", "127.0.0.1", "::1"}
+        or parsed.database != "cyrenza_cre_enterprise"
+    ):
+        raise WalkError("Invitation acceptance may inspect only the local development database")
+    from cyrenza.models import InvitationRow
+
+    engine = create_async_engine(database_url, pool_pre_ping=True)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with factory() as session:
+            token = await session.scalar(select(InvitationRow.token).where(
+                InvitationRow.id == invitation_id,
+            ))
+            if not token:
+                raise WalkError("Local invitation capability was not persisted")
+            return token
+    finally:
+        await engine.dispose()
 
 
 def _resolve_all(client: httpx.Client, deal_id: str, headers: dict[str, str]) -> None:
@@ -204,12 +243,154 @@ def main() -> int:
             workspaces if isinstance(workspaces, list)
             else workspaces.get("workspaces") or workspaces.get("items") or []
         )
-        workspace_id = workspace_rows[0].get("workspace_id") or workspace_rows[0]["id"]
-        user_id = _require(
+        if len(workspace_rows) != 1 or not workspace_rows[0].get("is_personal"):
+            raise WalkError("A new firm owner must begin with one personal workspace")
+        _require(
             client.get("/v1/users/me", headers=headers),
             200,
             "load analyst identity",
-        )["user_id"]
+        )
+
+        shared_workspace = _require(
+            client.post(
+                "/v1/workspaces",
+                headers=headers,
+                json={
+                    "name": "Atlantic Quarter Acquisitions",
+                    "description": "Shared acceptance workspace for acquisition work.",
+                },
+            ),
+            201,
+            "create shared acquisitions workspace",
+        )
+        workspace_id = shared_workspace["workspace_id"]
+        approver_email = f"atlantic-approver+{stamp}@cyrenza.test"
+        invitation = _require(
+            client.post(
+                "/v1/org/invitations",
+                headers=headers,
+                json={
+                    "email": approver_email,
+                    "role": "member",
+                    "workspace_assignments": [{
+                        "workspace_id": workspace_id,
+                        "role": "editor",
+                    }],
+                },
+            ),
+            201,
+            "invite independent approving professional",
+        )
+        invitation_token = asyncio.run(
+            _local_invitation_token(invitation["invitation_id"])
+        )
+        approver_auth = _require(
+            client.post(
+                "/v1/auth/accept-invite",
+                json={
+                    "token": invitation_token,
+                    "password": PASSWORD,
+                    "first_name": "Independent",
+                    "last_name": "Approver",
+                },
+            ),
+            201,
+            "activate independent approving professional",
+        )
+        approver_id = approver_auth["user_id"]
+        approver_headers = {
+            "Authorization": f"Bearer {approver_auth['access_token']}"
+        }
+
+        policy_set = _require(
+            client.post(
+                f"/v1/workspaces/{workspace_id}/firm-policy-sets",
+                headers=headers,
+                json={
+                    "name": "Acquisition Decision Authority",
+                    "description": (
+                        "Requires an independent professional to approve an "
+                        "acquisition decision package."
+                    ),
+                },
+            ),
+            201,
+            "create governed acquisition authority Standard",
+        )
+        policy_version = _require(
+            client.post(
+                f"/v1/workspaces/{workspace_id}/firm-policy-sets/"
+                f"{policy_set['policy_set_id']}/versions",
+                headers=headers,
+                json={
+                    "scope": {"deal_types": ["acquisition"]},
+                    "change_summary": "Initial independent acquisition authority.",
+                },
+            ),
+            201,
+            "create acquisition authority version",
+        )
+        _require(
+            client.post(
+                f"/v1/workspaces/{workspace_id}/firm-policy-sets/"
+                f"{policy_set['policy_set_id']}/versions/"
+                f"{policy_version['policy_version_id']}/rules",
+                headers=headers,
+                json={
+                    "rule_code": f"ACQ-AUTH-{stamp}",
+                    "category": "decision_authority",
+                    "rule_type": "decision_authority",
+                    "severity": "blocking",
+                    "title": "Independent acquisition approval",
+                    "description": (
+                        "An authorized professional independent of the preparer "
+                        "must approve the final acquisition package."
+                    ),
+                    "definition": {
+                        "mode": "independent_approver",
+                        "decision_gate_types": ["final"],
+                        "allow_preparer_to_record": True,
+                        "finalizer_must_be_approved_checkpoint": False,
+                        "all_assigned_must_decide": True,
+                        "decline_is_veto": True,
+                        "conditional_votes_require_final_conditions": True,
+                        "abstentions_count_for_quorum": False,
+                        "allow_additional_checkpoints": False,
+                        "permitted_recorder_workspace_roles": ["owner", "admin"],
+                        "permitted_recorder_user_ids": [],
+                        "minimum_assigned_approvers": 1,
+                        "minimum_independent_approvers": 1,
+                        "quorum": 1,
+                        "minimum_affirmative_votes": 1,
+                        "required_checkpoints": [{
+                            "code": "investment_committee",
+                            "name": "Investment Committee",
+                            "required_role": "Committee Member",
+                            "minimum_assignments": 1,
+                            "minimum_affirmative": 1,
+                            "independent_of_preparer": True,
+                        }],
+                    },
+                    "failure_message": (
+                        "Independent acquisition approval is incomplete."
+                    ),
+                    "position": 1,
+                },
+            ),
+            201,
+            "define independent acquisition authority",
+        )
+        _require(
+            client.post(
+                f"/v1/workspaces/{workspace_id}/firm-policy-sets/"
+                f"{policy_set['policy_set_id']}/versions/"
+                f"{policy_version['policy_version_id']}/activate",
+                headers=headers,
+                json={},
+            ),
+            200,
+            "activate acquisition authority Standard",
+        )
 
         _step("2. create property and acquisition Deal")
         property_row = _require(
@@ -361,6 +542,18 @@ def main() -> int:
         run = underwriting["run"]
         if run["status"] != "completed" or not underwriting.get("artifact"):
             raise WalkError("Underwriting must complete with a live XLSX artifact")
+        _require(
+            client.post(
+                f"/v1/deals/{deal_id}/analysis/runs/{run['run_id']}/review",
+                headers=headers,
+                json={
+                    "review_status": "approved",
+                    "note": "Approved after source-table and diligence review.",
+                },
+            ),
+            200,
+            "approve completed acquisition analysis",
+        )
 
         _step("7. approve the investment decision")
         decision_package = _require(
@@ -390,7 +583,7 @@ def main() -> int:
                         {
                             "name": "Investment Committee",
                             "required_role": "Committee Member",
-                            "assigned_user_id": user_id,
+                            "assigned_user_id": approver_id,
                         }
                     ],
                 },
@@ -404,7 +597,7 @@ def main() -> int:
             client.patch(
                 f"/v1/deals/{deal_id}/decision-packages/{package_id}"
                 f"/checkpoints/{checkpoint_id}",
-                headers=headers,
+                headers=approver_headers,
                 json={
                     "decision": "approved",
                     "note": "Approved on the reconciled base and downside cases.",
@@ -429,27 +622,72 @@ def main() -> int:
             "finalize investment decision",
         )
 
-        _step("8. verify Firm Intelligence learning")
-        intelligence = _require(
+        _step("8. verify canonical Firm Intelligence")
+        standards = _require(
             client.get(
-                "/v1/firm-intelligence/records",
+                "/v1/firm-intelligence/standards",
                 headers=headers,
-                params={"deal_id": deal_id},
+                params={
+                    "workspace_id": workspace_id,
+                    "deal_type": "acquisition",
+                    "policy_set_id": policy_set["policy_set_id"],
+                },
             ),
             200,
-            "load promoted Firm Intelligence",
-        ).get("records", [])
-        record_types = {row["record_type"] for row in intelligence}
-        expected_types = {"decision", "assumption", "benchmark", "risk", "criteria"}
-        if not expected_types.issubset(record_types):
+            "load governed Firm Standards",
+        ).get("standards", [])
+        if not any(
+            row["policy_version_id"] == policy_version["policy_version_id"]
+            and row["status"] == "active"
+            for row in standards
+        ):
             raise WalkError(
-                f"Firm Intelligence is missing {sorted(expected_types - record_types)}"
+                "Firm Intelligence is missing the active acquisition authority Standard"
+            )
+
+        precedents = _require(
+            client.get(
+                "/v1/firm-intelligence/precedent",
+                headers=headers,
+                params={
+                    "workspace_id": workspace_id,
+                    "q": "Atlantic Quarter",
+                },
+            ),
+            200,
+            "load composed Deal Precedent",
+        ).get("precedents", [])
+        precedent = next(
+            (row for row in precedents if row["deal_id"] == deal_id),
+            None,
+        )
+        if precedent is None or precedent["decision"] != "approved":
+            raise WalkError(
+                "Firm Intelligence is missing the approved Deal Precedent"
+            )
+
+        performance = _require(
+            client.get(
+                "/v1/firm-intelligence/performance",
+                headers=headers,
+                params={
+                    "workspace_id": workspace_id,
+                    "property_id": property_row["property_id"],
+                },
+            ),
+            200,
+            "confirm Performance Learning boundary",
+        ).get("performance", [])
+        if performance:
+            raise WalkError(
+                "Performance Learning exists before approved subsequent performance"
             )
         print(
             "\nACQUISITION WALK PASSED\n"
             f"  deal_id: {deal_id}\n"
             f"  normalized rows: {counts}\n"
-            f"  Firm Intelligence: {sorted(record_types)}",
+            "  Firm Intelligence: active Standard + approved Deal Precedent\n"
+            "  Performance Learning: correctly absent until an approved outcome",
             flush=True,
         )
         return 0

@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
-"""Local CI stopgap — faithfully mirrors the PR-tier jobs in .github/workflows/ci.yml.
+"""Run the pull-request-tier Cyrenza gates on an engineering workstation.
 
-GitHub Actions has NEVER succeeded on this repo (every run fails at startup
-with `startup_failure`). It is an account/repo-level block — proven NOT a
-file bug: actionlint is clean and a valid manual dispatch fails identically.
-The fix lives in GitHub billing/verification settings, not in code. Until
-Actions is unblocked, this runner enforces the same gates on a developer
-machine.
+This runner mirrors the relevant jobs in ``.github/workflows/ci.yml`` so an
+engineer can reproduce a gate before pushing or while CI is unavailable.
 
 Faithfulness contract
 ----------------------
@@ -49,7 +45,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 # The repo root is the parent of scripts/. All gates run from here so the
-# commands match ci.yml's working directory (the checkout root) exactly.
+# commands match ci.yml's working directory (the checkout root).
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # Dev-database ports that must NEVER be the target of the destructive infra

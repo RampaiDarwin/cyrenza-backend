@@ -1,8 +1,11 @@
-"""Single professional-output review contract for CRE artifacts.
+"""Single automated professional-output evaluation contract for CRE artifacts.
 
-This service reviews presentation, coherence and visible support. It does not
+This evaluator checks presentation, coherence and visible support. It does not
 replace the deterministic services that own extraction, evidence resolution,
 financial calculations, Deal readiness or approvals.
+
+It is a system control, not work performed by Cyrenza's internal CRE experts
+and not a substitute for the customer's professional review and authority.
 """
 
 from __future__ import annotations
@@ -123,16 +126,18 @@ def build_professional_review_prompt(artifact_type: str) -> str:
     rubric_name = rubric_name_for(artifact_type)
     rubric = _RUBRICS[rubric_name]
     return f"""\
-You are Cyrenza's internal professional-output review service for commercial
-real estate. You are not another assistant or professional persona. Review the
-finished artifact only for professional-output quality, visible support and
-internal coherence.
+You are Cyrenza's automated professional-output evaluator for commercial real
+estate. You are not a human reviewer, an internal CRE expert, another assistant
+or a professional persona. Evaluate the finished artifact only for
+professional-output quality, visible support and internal coherence.
 
 CONTROL BOUNDARY:
 - Do not claim to validate source existence, extraction accuracy, spreadsheet
   formulas, underwriting calculations, Deal readiness or approval authority.
 - Those controls are enforced by deterministic domain services. You may flag an
   apparent inconsistency visible in the supplied artifact and source summary.
+- Do not imply that a Cyrenza employee reviewed, approved or stands behind this
+  individual assignment. Customer professionals retain review and authority.
 - Do not invent missing source material, market standards, legal requirements,
   numerical thresholds or firm policy.
 

@@ -3,14 +3,17 @@
 **Status:** Superseded implementation baseline — do not use as the current
 product build instruction. See
 [`Cyrenza Product Truth Audit`](../research/cyrenza_product_truth_audit_2026-08-21.md).
+It also does not define the company category or external claims; those are
+controlled by
+[`Cyrenza Company Decisions`](../strategy/cyrenza_company_decisions_2026-08-24.md).
 **Audience:** Product, design, frontend, backend, data, and CRE specialists
 **Scope:** How Cyrenza understands and executes commercial real estate work
 
 ## 1. Definition
 
-Cyrenza is the AI-powered operating platform through which commercial real
-estate firms intake, analyse, diligence, underwrite, decide, close, and learn
-from property transactions.
+This superseded baseline described the product as an AI-powered operating
+platform through which commercial real estate firms intake, analyse, diligence,
+underwrite, decide, close, and learn from property transactions.
 
 It is not a generic project manager, document chatbot, data room, CRM with
 property fields, AI workspace, or browser replacement for Excel.

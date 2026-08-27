@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import pytest
+from fastapi import HTTPException
 
+from cyrenza.auth.middleware import AuthContext
+from cyrenza.models import ChatRequest, ProfessionalWorkContext
+from cyrenza.routers.chat import _validate_professional_context
 from tests.conftest import auth_headers
 
 
@@ -73,12 +77,19 @@ async def test_multi_property_deal_and_first_class_professional_work(test_client
             "purpose": "Establish current-effective lease terms across the three acquisition assets.",
             "expected_outputs": ["saved_tabular_review", "lease_exception_schedule"],
             "owner_user_id": "test-user-123",
+            "reviewer_user_id": "test-user-123",
+            "attention_reason": "Two amendment chains require confirmation.",
+            "next_action": "Confirm the controlling renewal provisions.",
         },
     )
     assert work.status_code == 201, work.text
     work_id = work.json()["professional_work"]["professional_work_id"]
     assert work.json()["professional_work"]["natural_surface"] == "tabular"
     assert len(work.json()["professional_work"]["subjects"]) == 3
+    assert work.json()["professional_work"]["needs_attention"] is True
+    assert work.json()["professional_work"]["action_required_by_user_id"] == (
+        "test-user-123"
+    )
 
     tabular = await test_client.post(
         f"/v1/deals/{deal_id}/tabular-reviews",
@@ -93,6 +104,46 @@ async def test_multi_property_deal_and_first_class_professional_work(test_client
     )
     assert tabular.status_code == 201, tabular.text
     assert tabular.json()["professional_work_id"] == work_id
+    review_id = tabular.json()["id"]
+
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as context_session:
+        request = ChatRequest(
+            workspace_id="test-ws-001",
+            message="Review the remaining lease exceptions.",
+            deal_id=deal_id,
+            professional_context=ProfessionalWorkContext(
+                professional_work_id=work_id,
+                surface="tabular",
+                component_id=review_id,
+            ),
+        )
+        await _validate_professional_context(
+            request,
+            AuthContext(
+                user_id="test-user-123",
+                tenant_id="test-tenant-456",
+                role="admin",
+            ),
+            context_session,
+        )
+        invalid = request.model_copy(update={
+            "professional_context": ProfessionalWorkContext(
+                professional_work_id=work_id,
+                surface="analysis",
+            ),
+        })
+        with pytest.raises(HTTPException) as exc_info:
+            await _validate_professional_context(
+                invalid,
+                AuthContext(
+                    user_id="test-user-123",
+                    tenant_id="test-tenant-456",
+                    role="admin",
+                ),
+                context_session,
+            )
+        assert exc_info.value.status_code == 409
 
     detail = await test_client.get(
         f"/v1/deals/{deal_id}/professional-work/{work_id}", headers=headers,
@@ -115,6 +166,10 @@ async def test_multi_property_deal_and_first_class_professional_work(test_client
     )
     assert updated.status_code == 200, updated.text
     assert updated.json()["professional_work"]["version"] == 3
+    assert updated.json()["professional_work"]["capabilities"]["can_review"] is True
+    assert updated.json()["professional_work"]["next_action"] == (
+        "Confirm the controlling renewal provisions."
+    )
     revisions = await test_client.get(
         f"/v1/deals/{deal_id}/professional-work/{work_id}/revisions",
         headers=headers,

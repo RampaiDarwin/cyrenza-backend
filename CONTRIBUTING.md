@@ -61,24 +61,30 @@ variances must be visible.
 Before merge, run:
 
 ```bash
-python -m compileall -q cyrenza tests scripts
-pytest
-ruff check .
-python scripts/check_no_dormant_flags.py
+make doctor
+uv run python -m compileall -q cyrenza tests scripts
+make test
+uv run ruff check cyrenza scripts tests
+uv run python scripts/check_no_dormant_flags.py
 ```
 
 When PostgreSQL is available, also run:
 
 ```bash
-alembic upgrade head
-pytest -m real_db
+uv run python -m scripts.migrate
+CYRENZA_TEST_DB_URL=postgresql+asyncpg://...@localhost:55432/cyrenza_test \
+  uv run pytest -m real_db
 ```
+
+Real-database tests are destructive and require an explicit disposable test
+URL. They never guess or reuse the development database.
 
 Run connector and Redis integration tests when those surfaces change.
 
 Every behavior change includes focused tests and, when it crosses product
 boundaries, an end-to-end regression test. API changes must update
-`docs/api/four_section_contract.md`.
+`docs/api/four_section_contract.md` where the product contract changes and run
+`make contracts-update` to synchronize the reviewed OpenAPI contract.
 
 ## Database Baseline
 

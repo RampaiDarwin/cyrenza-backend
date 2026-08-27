@@ -39,7 +39,6 @@ EXPECTED_ROUTES: set[tuple[str, str]] = {
     ("GET", "/admin/firm-knowledge/settings"),
     ("PATCH", "/admin/firm-knowledge/settings"),
     ("GET", "/admin/firm-knowledge/corpus"),
-    ("GET", "/admin/firm-knowledge/memories"),
     ("POST", "/admin/firm-knowledge/artifact-templates"),
     ("GET", "/admin/firm-knowledge/artifact-templates"),
     ("PATCH", "/admin/firm-knowledge/artifact-templates/{template_id}/approve"),

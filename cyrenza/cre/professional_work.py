@@ -21,6 +21,7 @@ from cyrenza.cre.taxonomy import (
 )
 from cyrenza.models import (
     DealDiligenceIssueRow,
+    DealDocumentInterpretationRunRow,
     DealDocumentRow,
     DealProductionDeliverableRow,
     DealProfessionalWorkComponentRow,
@@ -31,6 +32,7 @@ from cyrenza.models import (
     DealRow,
     DealTabularReviewRow,
     DealUnderwritingRunRow,
+    DealValuationRunRow,
     LeaseRecordRow,
     PropertyRow,
 )
@@ -41,8 +43,13 @@ SUBJECT_TARGET_FIELDS = {
     "document": "deal_document_id",
 }
 COMPONENT_TARGETS = {
+    "document_interpretation_run": (
+        DealDocumentInterpretationRunRow,
+        "document_interpretation_run_id",
+    ),
     "tabular_review": (DealTabularReviewRow, "tabular_review_id"),
     "analysis_run": (DealUnderwritingRunRow, "analysis_run_id"),
+    "valuation_run": (DealValuationRunRow, "valuation_run_id"),
     "diligence_issue": (DealDiligenceIssueRow, "diligence_issue_id"),
     "deliverable": (DealProductionDeliverableRow, "deliverable_id"),
 }
@@ -199,6 +206,9 @@ async def create_professional_work(
     source_cutoff_at: datetime | None = None,
     due_at: datetime | None = None,
     owner_user_id: str | None = None,
+    reviewer_user_id: str | None = None,
+    attention_reason: str | None = None,
+    next_action: str | None = None,
 ) -> DealProfessionalWorkRow:
     natural_surface(assignment_type)
     if subject_type not in PROFESSIONAL_WORK_SUBJECT_TYPES:
@@ -227,6 +237,9 @@ async def create_professional_work(
         source_cutoff_at=source_cutoff_at,
         due_at=due_at,
         owner_user_id=owner_user_id,
+        reviewer_user_id=reviewer_user_id,
+        attention_reason=attention_reason,
+        next_action=next_action,
         version=1,
         created_by_user_id=user_id,
     )
@@ -513,6 +526,9 @@ async def _record_revision(
         "source_cutoff_at": work.source_cutoff_at.isoformat() if work.source_cutoff_at else None,
         "due_at": work.due_at.isoformat() if work.due_at else None,
         "owner_user_id": work.owner_user_id,
+        "reviewer_user_id": work.reviewer_user_id,
+        "attention_reason": work.attention_reason,
+        "next_action": work.next_action,
         "subjects": [serialize_subject(row) for row in subjects],
     }
     session.add(DealProfessionalWorkRevisionRow(
@@ -540,8 +556,10 @@ def serialize_subject(row: DealProfessionalWorkSubjectRow) -> dict[str, Any]:
 
 def serialize_component(row: DealProfessionalWorkComponentRow) -> dict[str, Any]:
     component_id = (
-        row.tabular_review_id
+        row.document_interpretation_run_id
+        or row.tabular_review_id
         or row.analysis_run_id
+        or row.valuation_run_id
         or row.diligence_issue_id
         or row.deliverable_id
     )

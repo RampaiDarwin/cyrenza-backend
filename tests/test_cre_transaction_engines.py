@@ -58,11 +58,22 @@ def test_development_calculates_cost_yield_spread_and_capital_stack() -> None:
         "construction_ltc": 0.65,
         "total_area": 10_000,
     })
-    assert metrics["total_development_cost"] == 77_500_000
-    assert metrics["yield_on_cost"] == pytest.approx(0.10)
-    assert metrics["development_spread"] == pytest.approx(0.02)
-    assert metrics["construction_loan"] == pytest.approx(50_375_000)
-    assert metrics["equity_required"] == pytest.approx(27_125_000)
+    assert metrics["base_development_cost"] == 77_500_000
+    assert metrics["capitalised_interest"] > 0
+    assert metrics["total_development_cost"] == pytest.approx(
+        metrics["base_development_cost"] + metrics["capitalised_interest"],
+    )
+    assert metrics["yield_on_cost"] == pytest.approx(
+        7_750_000 / metrics["total_development_cost"],
+    )
+    assert metrics["development_spread"] == pytest.approx(
+        metrics["yield_on_cost"] - 0.08,
+    )
+    assert metrics["construction_loan"] + metrics["equity_required"] \
+        == pytest.approx(metrics["total_development_cost"])
+    assert metrics["loan_to_cost"] == pytest.approx(
+        metrics["construction_loan"] / metrics["total_development_cost"],
+    )
 
 
 def test_disposition_builds_net_sale_proceeds_waterfall() -> None:
@@ -101,7 +112,10 @@ def test_transaction_metrics_remain_json_numeric() -> None:
         "soft_costs": Decimal("2"),
         "stabilized_noi": Decimal("1"),
     })
-    assert metrics["total_development_cost"] == pytest.approx(12.5)
+    assert metrics["base_development_cost"] == pytest.approx(12.5)
+    assert metrics["total_development_cost"] == pytest.approx(
+        12.5 + metrics["capitalised_interest"],
+    )
 
 
 def test_lease_transaction_calculates_landlord_economics() -> None:

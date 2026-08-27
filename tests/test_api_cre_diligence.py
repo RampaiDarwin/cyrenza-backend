@@ -23,6 +23,7 @@ async def _create_deal(test_client) -> str:
             "workspace_id": "test-ws-001",
             "name": "Diligence Test Acquisition",
             "deal_type": "acquisition",
+            "subject_label": "Diligence test opportunity",
         },
     )
     assert response.status_code == 201, response.text

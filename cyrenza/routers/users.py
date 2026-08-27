@@ -1,10 +1,10 @@
 """User profile endpoints — me, update, change password, delete account."""
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
@@ -32,6 +32,35 @@ class UserProfileResponse(BaseModel):
     email_verified: bool
     created_at: datetime
     updated_at: datetime
+
+
+ProfessionalInstruction = Annotated[
+    str, Field(min_length=1, max_length=500),
+]
+
+
+class ProfessionalPreferences(BaseModel):
+    """Explicit personal working preferences, never Deal or Firm truth."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    enabled: bool = True
+    preferred_area_unit: Literal["firm_default", "sqm", "sqft"] = "firm_default"
+    preferred_currency: str | None = Field(
+        default=None, min_length=3, max_length=3, pattern="^[A-Z]{3}$",
+    )
+    response_detail: Literal["concise", "standard", "detailed"] = "standard"
+    citation_presentation: Literal["inline", "footnotes"] = "inline"
+    output_conventions: list[ProfessionalInstruction] = Field(
+        default_factory=list, max_length=20,
+    )
+
+
+class ProfessionalPreferencesResponse(ProfessionalPreferences):
+    authority_boundary: str = (
+        "Personal working preferences only. They never become Deal facts, "
+        "Firm Standards or Firm learning."
+    )
 
 
 def _user_profile_response(user) -> dict[str, Any]:
@@ -94,11 +123,77 @@ async def update_current_user(
                     **value,
                     "identity_managed_fields": sorted(managed),
                 }
+            if key == "preferences" and isinstance(value, dict):
+                current_preferences = dict(user.preferences or {})
+                if "professional" in value:
+                    value["professional"] = ProfessionalPreferences.model_validate(
+                        value["professional"],
+                    ).model_dump(mode="json")
+                value = {**current_preferences, **value}
             setattr(user, key, value)
 
     await session.commit()
     await session.refresh(user)
     return _user_profile_response(user)
+
+
+@router.get(
+    "/users/me/professional-preferences",
+    response_model=ProfessionalPreferencesResponse,
+)
+async def get_professional_preferences(
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    from cyrenza.models import UserRow
+
+    user = await session.get(UserRow, auth.user_id)
+    if not user:
+        raise HTTPException(404, "User not found")
+    return ProfessionalPreferences.model_validate(
+        (user.preferences or {}).get("professional") or {},
+    ).model_dump(mode="json")
+
+
+@router.put(
+    "/users/me/professional-preferences",
+    response_model=ProfessionalPreferencesResponse,
+)
+async def update_professional_preferences(
+    body: ProfessionalPreferences,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    from cyrenza.models import UserRow
+
+    user = await session.get(UserRow, auth.user_id)
+    if not user:
+        raise HTTPException(404, "User not found")
+    preferences = dict(user.preferences or {})
+    preferences["professional"] = body.model_dump(mode="json")
+    user.preferences = preferences
+    await session.commit()
+    return body.model_dump(mode="json")
+
+
+@router.delete(
+    "/users/me/professional-preferences",
+    response_model=ProfessionalPreferencesResponse,
+)
+async def reset_professional_preferences(
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    from cyrenza.models import UserRow
+
+    user = await session.get(UserRow, auth.user_id)
+    if not user:
+        raise HTTPException(404, "User not found")
+    preferences = dict(user.preferences or {})
+    preferences.pop("professional", None)
+    user.preferences = preferences
+    await session.commit()
+    return ProfessionalPreferences().model_dump(mode="json")
 
 
 @router.post("/users/me/change-password")
@@ -159,6 +254,10 @@ async def delete_own_account(
     import bcrypt
 
     from cyrenza.models import UserRow, WorkspaceMemberRow, WorkspaceRow
+    from cyrenza.workspaces.lifecycle import (
+        archive_personal_workspace,
+        reassign_owned_shared_workspaces,
+    )
     body = await request.json()
     password = body.get("password", "")
 
@@ -174,6 +273,24 @@ async def delete_own_account(
         raise HTTPException(401, "Password is incorrect")
 
     user.status = "deactivated"
+    firm_owner = await session.scalar(select(UserRow).where(
+        UserRow.tenant_id == auth.tenant_id,
+        UserRow.role == "owner",
+        UserRow.status == "active",
+    ).limit(1))
+    if firm_owner is None:
+        raise HTTPException(409, "Firm owner is required before deactivating the account")
+    await reassign_owned_shared_workspaces(
+        session,
+        tenant_id=auth.tenant_id,
+        previous_owner_id=user.id,
+        new_owner_id=firm_owner.id,
+    )
+    await archive_personal_workspace(
+        session,
+        tenant_id=auth.tenant_id,
+        user_id=user.id,
+    )
     tenant_ws = select(WorkspaceRow.id).where(WorkspaceRow.tenant_id == auth.tenant_id)
     await session.execute(
         delete(WorkspaceMemberRow).where(

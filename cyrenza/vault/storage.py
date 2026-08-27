@@ -27,9 +27,10 @@ logger = structlog.get_logger(__name__)
 EXTENSION_TO_TYPE = {
     ".pdf": "pdf",
     ".docx": "docx",
-    ".doc": "docx",
+    ".doc": "doc",
+    ".pptx": "pptx",
     ".xlsx": "xlsx",
-    ".xls": "xlsx",
+    ".xls": "xls",
     ".csv": "csv",
     ".txt": "txt",
     ".md": "markdown",
@@ -37,6 +38,7 @@ EXTENSION_TO_TYPE = {
     ".html": "html",
     ".htm": "html",
     ".json": "json",
+    ".eml": "eml",
     ".png": "image",
     ".jpg": "image",
     ".jpeg": "image",
@@ -270,7 +272,6 @@ async def store_staged_file(
     previous_version = existing_result.scalar_one_or_none()
 
     if previous_version:
-        previous_version.is_latest = False
         parent_file_id = previous_version.id
         version = previous_version.version + 1
         logger.info(
@@ -299,7 +300,9 @@ async def store_staged_file(
         folder_id=folder_id,
         version=version,
         parent_file_id=parent_file_id,
-        is_latest=True,
+        # The prior clean version stays authoritative until this object passes
+        # security scanning. The ingestion worker performs the atomic handoff.
+        is_latest=previous_version is None,
         status="pending",
     )
     db.add(vault_file)
@@ -367,6 +370,11 @@ def _detect_content_type(content: bytes, doc_type: str) -> str:
             "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         }
         return mapping.get(doc_type, "application/zip")
+    if content[:4] == b"\xd0\xcf\x11\xe0":
+        return {
+            "doc": "application/msword",
+            "xls": "application/vnd.ms-excel",
+        }.get(doc_type, "application/x-ole-storage")
     if content[:3] == b"\xff\xd8\xff":
         return "image/jpeg"
     if content[:4] == b"\x89PNG":
@@ -380,6 +388,7 @@ def _detect_content_type(content: bytes, doc_type: str) -> str:
         "markdown": "text/markdown",
         "html": "text/html",
         "json": "application/json",
+        "eml": "message/rfc822",
         "image": "application/octet-stream",
     }
     return text_mimes.get(doc_type, "application/octet-stream")

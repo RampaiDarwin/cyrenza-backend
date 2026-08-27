@@ -247,6 +247,8 @@ class FileConnectorBase(BaseConnector):
                         f"_connectors/{self.connector_type}/"
                         + (f.folder_path or "files").strip("/")
                     ),
+                    source_reference=f.file_id,
+                    source_path=f.folder_path,
                     firm_knowledge_class=cls,
                 )
                 result.files_synced += 1

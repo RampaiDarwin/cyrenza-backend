@@ -1,10 +1,8 @@
 #!/bin/sh
 # Cyrenza pre-push hook — runs the sub-30s local-CI fast subset before a push.
 #
-# WHY: GitHub Actions has never run on this repo (account-level block; the fix
-# lives in GitHub billing/verification settings, not in code). This hook is the
-# last automated gate before code leaves the machine. It mirrors the fast PR-tier
-# jobs: lint, security, dormant flags, and the Assistant runtime contract.
+# This hook reproduces the fast PR-tier jobs before code leaves the machine:
+# lint, security, dormant flags, and the Assistant runtime contract.
 #
 # Install once:  make ci-install-hooks   (sets core.hooksPath=scripts/githooks)
 # Bypass once:   git push --no-verify     (use sparingly; the gate exists for a reason)

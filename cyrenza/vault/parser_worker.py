@@ -213,27 +213,26 @@ def main() -> int:
             import pymupdf as fitz
 
             document = fitz.open(stream=raw_bytes, filetype="pdf")
-            for page_number in range(1, document.page_count + 1):
-                page = document[page_number - 1]
+            selected_pages = reader._parse_page_range(
+                requested_pages, document.page_count,
+            )
+            for page_index in selected_pages:
+                page_number = page_index + 1
+                page = document[page_index]
                 native_text = page.get_text().strip()
-                if len(native_text) >= reader._SPARSE_TEXT_THRESHOLD:
-                    state = "native_text"
-                    confidence = 0.95
-                elif reader._last_ocr_used:
-                    state = "ocr_complete"
-                    confidence = 0.80
-                else:
-                    state = "ocr_required"
-                    confidence = 0.0
-                if state == "native_text":
+                result = dict(reader._last_page_results.get(page_number) or {})
+                state = str(result.get("state") or "ocr_required")
+                confidence = float(result.get("confidence") or 0)
+                method = str(result.get("method") or "ocr_unresolved")
+                if method == "digital":
                     regions = [
                         {
                             "bbox": [round(float(value), 2) for value in block[:4]],
-                            "text": str(block[4]).strip()[:1000],
+                            "text": str(block[4]).strip(),
                             "confidence": None,
                             "kind": "native_block",
                         }
-                        for block in page.get_text("blocks")[:200]
+                        for block in page.get_text("blocks")
                         if str(block[4]).strip()
                     ]
                 else:
@@ -245,27 +244,38 @@ def main() -> int:
                     "width": float(page.rect.width),
                     "height": float(page.rect.height),
                     "rotation": int(page.rotation),
+                    "rotation_applied": float(result.get("rotation_applied") or 0),
+                    "method": method,
+                    "text": str(result.get("text") or native_text),
                     "text_length": reader._last_page_text_lengths.get(
                         page_number, len(native_text),
                     ),
                     "layout_regions": regions,
-                    "extraction_version": "reader-v2",
+                    "warnings": list(result.get("warnings") or ()),
+                    "truncated": bool(result.get("truncated")),
+                    "extraction_version": "reader-v3",
                 })
         elif document_type == "image":
             import pymupdf as fitz
 
             image_document = fitz.open(stream=raw_bytes)
             image_page = image_document[0]
+            result = dict(reader._last_page_results.get(1) or {})
             page_records.append({
                 "page_number": 1,
-                "state": "ocr_complete" if reader._last_ocr_used else "ocr_required",
-                "confidence": 0.80 if reader._last_ocr_used else 0.0,
+                "state": str(result.get("state") or "ocr_required"),
+                "confidence": float(result.get("confidence") or 0),
                 "width": float(image_page.rect.width),
                 "height": float(image_page.rect.height),
                 "rotation": int(image_page.rotation),
+                "rotation_applied": float(result.get("rotation_applied") or 0),
+                "method": str(result.get("method") or "ocr_unresolved"),
+                "text": str(result.get("text") or text),
                 "text_length": reader._last_page_text_lengths.get(1, len(text)),
                 "layout_regions": reader._last_ocr_page_regions.get(1, []),
-                "extraction_version": "reader-v2",
+                "warnings": list(result.get("warnings") or ()),
+                "truncated": bool(result.get("truncated")),
+                "extraction_version": "reader-v3",
             })
         payload = {
             "text": text,
@@ -275,23 +285,64 @@ def main() -> int:
         }
         if mode == "quality":
             tables = reader._extract_tables_from_bytes(raw_bytes, document_type)
-            confidence_map = {
-                "digital": 0.95,
-                "ocr_tesseract": 0.80,
-                "ocr_vision": 0.90,
-                "raw_decode": 0.50,
-            }
+            if page_records:
+                from cyrenza.vault.ocr_tables import tables_from_ocr_pages
+
+                tables.extend(tables_from_ocr_pages(page_records))
+            from cyrenza.vault.ocr_quality import document_quality
+            page_quality = document_quality(page_records)
+            if not page_records:
+                page_quality["confidence"] = (
+                    0.95 if reader._last_extraction_method == "digital" else 0.50
+                )
+                page_quality["complete"] = bool(text.strip())
             payload["tables"] = tables
+            payload["coverage"] = dict(reader._last_table_coverage or {})
             payload["quality"] = {
                 "method": reader._last_extraction_method,
-                "confidence": confidence_map.get(
-                    reader._last_extraction_method, 0.50,
-                ),
+                **page_quality,
                 "ocr_used": reader._last_ocr_used,
                 "page_count": len(page_records) or None,
                 "char_count": len(text),
                 "has_tables": bool(tables),
             }
+            if document_type in {"xlsx", "xls"}:
+                from cyrenza.vault.workbook_inspection import (
+                    inspect_workbook_bytes,
+                )
+
+                workbook_bytes = raw_bytes
+                workbook_type = document_type
+                if document_type == "xls":
+                    converted = reader._legacy_converted_bytes("xls", "xlsx")
+                    if converted is not None:
+                        workbook_bytes = converted
+                        workbook_type = "xlsx"
+                payload["workbook"] = inspect_workbook_bytes(
+                    workbook_bytes,
+                    document_type=workbook_type,
+                )
+            if document_type in {"doc", "docx", "pptx", "eml"}:
+                from cyrenza.vault.native_structure import (
+                    inspect_native_structure,
+                )
+
+                structure_bytes = raw_bytes
+                structure_type = document_type
+                if document_type == "doc":
+                    converted = reader._legacy_converted_bytes("doc", "docx")
+                    if converted is not None:
+                        structure_bytes = converted
+                        structure_type = "docx"
+                payload["native_structure"] = inspect_native_structure(
+                    structure_bytes, structure_type,
+                )
+            if reader._last_legacy_conversion:
+                payload["legacy_conversion"] = {
+                    key: value
+                    for key, value in reader._last_legacy_conversion.items()
+                    if key != "bytes"
+                }
     except BaseException as exc:
         payload = {"error": f"{type(exc).__name__}: {exc}"}
     output_path.write_text(json.dumps(payload, default=str), encoding="utf-8")

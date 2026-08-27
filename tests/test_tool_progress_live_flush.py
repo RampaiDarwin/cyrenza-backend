@@ -111,7 +111,7 @@ async def test_progress_events_flush_live_before_tool_result() -> None:
     settings = SimpleNamespace(sse_heartbeat_interval=0.5)
     round_tool_calls = [{
         "id": "tu-progress-1",
-        "name": "deal_review",
+        "name": "evidence_review",
         "input": {"q": "anything"},
     }]
 
@@ -196,7 +196,7 @@ async def test_no_progress_events_still_yields_clean_result() -> None:
     settings = SimpleNamespace(sse_heartbeat_interval=10.0)
     round_tool_calls = [{
         "id": "tu-quiet-1",
-        "name": "deal_review",
+        "name": "evidence_review",
         "input": {},
     }]
 

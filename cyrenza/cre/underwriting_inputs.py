@@ -4,6 +4,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from cyrenza.cre.taxonomy import DEAL_ANALYSIS_TITLES
+from cyrenza.cre.transaction_depth import depth_contract
 
 _COMMON_DEBT_FIELDS = [
     {
@@ -97,12 +98,26 @@ _SCHEMAS = {
                 "help_text": "Debt repaid from the new loan at closing.",
             },
             *_COMMON_DEBT_FIELDS[2:],
+            {
+                "name": "debt_placement_objective", "label": "Term-selection objective",
+                "kind": "choice", "required": False,
+                "default": "maximize_net_proceeds",
+                "help_text": "Orders reviewed lender terms by net proceeds, all-in cost or execution speed.",
+            },
         ],
     },
     "debt_placement": {
         "title": "Debt placement underwriting",
         "description": "Credit sizing across LTV, DSCR and debt-yield constraints.",
-        "fields": deepcopy(_COMMON_DEBT_FIELDS),
+        "fields": [
+            *deepcopy(_COMMON_DEBT_FIELDS),
+            {
+                "name": "debt_placement_objective", "label": "Term-selection objective",
+                "kind": "choice", "required": False,
+                "default": "maximize_net_proceeds",
+                "help_text": "Orders reviewed lender terms by net proceeds, all-in cost or execution speed.",
+            },
+        ],
     },
     "development": {
         "title": DEAL_ANALYSIS_TITLES["development"],
@@ -114,9 +129,15 @@ _SCHEMAS = {
             {"name": "financing_costs", "label": "Financing costs", "kind": "money", "required": False, "default": 0},
             {"name": "contingency_rate", "label": "Contingency", "kind": "percent", "required": False, "default": 0.05},
             {"name": "developer_fee", "label": "Developer fee", "kind": "money", "required": False, "default": 0},
+            {"name": "development_paid_to_date", "label": "Development cost paid to date", "kind": "money", "required": False, "default": 0},
             {"name": "stabilized_noi", "label": "Stabilised NOI", "kind": "money", "required": True},
             {"name": "stabilized_cap_rate", "label": "Stabilised capitalisation rate", "kind": "percent", "required": False, "default": 0.07},
             {"name": "construction_ltc", "label": "Construction LTC", "kind": "percent", "required": False, "default": 0.65},
+            {"name": "construction_months", "label": "Construction period", "kind": "months", "required": False, "default": 24},
+            {"name": "construction_annual_rate", "label": "Construction debt rate", "kind": "percent", "required": False, "default": 0.10},
+            {"name": "lease_up_months", "label": "Lease-up period", "kind": "months", "required": False, "default": 12},
+            {"name": "initial_occupancy_rate", "label": "Initial occupancy", "kind": "percent", "required": False, "default": 0},
+            {"name": "stabilized_occupancy_rate", "label": "Stabilised occupancy", "kind": "percent", "required": False, "default": 0.95},
             {"name": "total_area", "label": "Development area", "kind": "area", "required": False},
         ],
     },
@@ -136,6 +157,11 @@ _SCHEMAS = {
             {"name": "other_landlord_costs", "label": "Other landlord costs", "kind": "money", "required": False, "default": 0},
             {"name": "discount_rate", "label": "Landlord discount rate", "kind": "percent", "required": False, "default": 0.10},
             {"name": "existing_base_rent_monthly", "label": "Existing monthly base rent", "kind": "money", "required": False},
+            {"name": "lease_perspective", "label": "Comparison perspective", "kind": "choice", "required": False, "default": "landlord"},
+            {"name": "tenant_discount_rate", "label": "Tenant discount rate", "kind": "percent", "required": False, "default": 0.10},
+            {"name": "tenant_operating_cost_monthly", "label": "Tenant monthly operating cost", "kind": "money", "required": False, "default": 0},
+            {"name": "tenant_upfront_costs", "label": "Tenant upfront costs", "kind": "money", "required": False, "default": 0},
+            {"name": "tenant_improvement_cost", "label": "Tenant improvement cost", "kind": "money", "required": False, "default": 0},
         ],
     },
     "disposition": {
@@ -148,6 +174,12 @@ _SCHEMAS = {
             {"name": "taxes_on_sale", "label": "Taxes on sale", "kind": "money", "required": False, "default": 0},
             {"name": "current_debt_balance", "label": "Debt repayment", "kind": "money", "required": True},
             {"name": "adjusted_cost_basis", "label": "Adjusted cost basis", "kind": "money", "required": False},
+            {"name": "disposition_objective", "label": "Bid-ordering objective", "kind": "choice", "required": False, "default": "highest_time_adjusted_net"},
+            {"name": "sale_process_discount_rate", "label": "Process discount rate", "kind": "percent", "required": False, "default": 0.10},
+            {"name": "monthly_carry_cost", "label": "Monthly carrying cost", "kind": "money", "required": False, "default": 0},
+            {"name": "initial_equity_invested", "label": "Initial equity invested", "kind": "money", "required": False},
+            {"name": "prior_distributions", "label": "Prior distributions", "kind": "money", "required": False, "default": 0},
+            {"name": "holding_period_years", "label": "Holding period", "kind": "years", "required": False},
         ],
     },
     "asset_review": {
@@ -158,6 +190,16 @@ _SCHEMAS = {
             {"name": "property_value", "label": "Current property value", "kind": "money", "required": False},
             {"name": "current_debt_balance", "label": "Current debt balance", "kind": "money", "required": False, "default": 0},
             {"name": "max_ltv", "label": "Refinance LTV", "kind": "percent", "required": False, "default": 0.65},
+            {"name": "annual_rate", "label": "Current debt rate", "kind": "percent", "required": False, "default": 0.10},
+            {"name": "amort_years", "label": "Current amortisation", "kind": "years", "required": False, "default": 25},
+            {"name": "min_dscr", "label": "Minimum refinance DSCR", "kind": "ratio", "required": False, "default": 1.25},
+            {"name": "min_debt_yield", "label": "Minimum refinance debt yield", "kind": "percent", "required": False, "default": 0.10},
+            {"name": "hold_years", "label": "Hold period", "kind": "years", "required": False, "default": 5},
+            {"name": "asset_noi_growth_rate", "label": "NOI growth", "kind": "percent", "required": False, "default": 0.03},
+            {"name": "asset_capex_annual", "label": "Annual capital expenditure", "kind": "money", "required": False, "default": 0},
+            {"name": "asset_exit_cap_rate", "label": "Exit capitalisation rate", "kind": "percent", "required": False},
+            {"name": "asset_sale_cost_rate", "label": "Sale cost rate", "kind": "percent", "required": False, "default": 0.02},
+            {"name": "asset_discount_rate", "label": "Discount rate", "kind": "percent", "required": False, "default": 0.10},
         ],
     },
     "workout": {
@@ -188,7 +230,11 @@ def underwriting_input_schema(deal_type: str) -> dict:
         schema = deepcopy(_SCHEMAS[deal_type])
     except KeyError as exc:
         raise ValueError(f"Unsupported underwriting Deal type: {deal_type}") from exc
-    return {"engine": deal_type, **schema}
+    return {
+        "engine": deal_type,
+        **schema,
+        "professional_depth": depth_contract(deal_type),
+    }
 
 
 __all__ = ["underwriting_input_schema"]

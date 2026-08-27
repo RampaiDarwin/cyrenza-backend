@@ -10,6 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.cre.firm_policy import validate_rule_definition
 from cyrenza.models import (
+    DealDecisionPackageRow,
+    DealInvestmentDecisionRow,
+    DealProfessionalWorkRow,
+    DealRow,
     DealUnderwritingPrecedentRow,
     FirmIntelligenceRecordRow,
     FirmPolicyRuleRow,
@@ -17,6 +21,9 @@ from cyrenza.models import (
     FirmPolicyVersionRow,
     FirmStandardCandidateRow,
     ProductionLearningEventRow,
+    PropertyPerformancePeriodRow,
+    PropertyRow,
+    PropertySurveillanceReviewRow,
 )
 
 CANDIDATE_SOURCE_TYPES = {
@@ -124,11 +131,10 @@ async def promote_standard_candidate(
         )
     if (
         policy_set.tenant_id != candidate.tenant_id
-        or policy_set.workspace_id != candidate.workspace_id
         or policy_set.status != "active"
     ):
         raise StandardCandidateConflictError(
-            "The target Firm Standard must be active in the candidate workspace",
+            "The target Firm Standard must be active in the candidate's firm",
         )
     latest_active = await session.scalar(
         select(FirmPolicyVersionRow)
@@ -169,7 +175,7 @@ async def promote_standard_candidate(
     ).where(FirmPolicyVersionRow.policy_set_id == policy_set.id)) or 0) + 1
     version = FirmPolicyVersionRow(
         tenant_id=candidate.tenant_id,
-        workspace_id=candidate.workspace_id,
+        workspace_id=policy_set.workspace_id,
         policy_set_id=policy_set.id,
         version=next_version,
         status="draft",
@@ -182,7 +188,7 @@ async def promote_standard_candidate(
     for source_rule in source_rules:
         session.add(FirmPolicyRuleRow(
             tenant_id=candidate.tenant_id,
-            workspace_id=candidate.workspace_id,
+            workspace_id=policy_set.workspace_id,
             policy_version_id=version.id,
             rule_code=source_rule.rule_code,
             category=source_rule.category,
@@ -199,7 +205,7 @@ async def promote_standard_candidate(
     rule_payload = dict(candidate.proposed_rule or {})
     rule = FirmPolicyRuleRow(
         tenant_id=candidate.tenant_id,
-        workspace_id=candidate.workspace_id,
+        workspace_id=policy_set.workspace_id,
         policy_version_id=version.id,
         rule_code=str(rule_payload["rule_code"]),
         category=str(rule_payload["category"]),
@@ -256,6 +262,44 @@ async def _capture_source_snapshot(
             "decided_at": row.decided_at.isoformat(),
         }, row.deal_id
     if source_type == "deal_precedent":
+        decision = await session.get(DealInvestmentDecisionRow, source_object_id)
+        if (
+            decision is not None
+            and decision.tenant_id == tenant_id
+            and decision.workspace_id == workspace_id
+        ):
+            deal = await session.get(DealRow, decision.deal_id)
+            package = await session.get(
+                DealDecisionPackageRow, decision.decision_package_id,
+            )
+            if deal is None or package is None:
+                raise LookupError("Deal precedent source state is incomplete")
+            property_row = (
+                await session.get(PropertyRow, deal.property_id)
+                if deal.property_id else None
+            )
+            return {
+                "precedent_id": decision.id,
+                "deal_id": deal.id,
+                "deal_name": deal.name,
+                "deal_type": deal.deal_type,
+                "property_id": property_row.id if property_row else None,
+                "property_name": property_row.name if property_row else None,
+                "asset_class": property_row.asset_class if property_row else None,
+                "decision": decision.decision,
+                "decision_gate_type": decision.decision_gate_type,
+                "rationale": decision.rationale,
+                "conditions": decision.conditions or [],
+                "decision_package_id": package.id,
+                "recommendation": package.recommendation,
+                "supporting_deal_document_ids": (
+                    package.supporting_deal_document_ids or []
+                ),
+                "supporting_deliverable_ids": (
+                    package.supporting_deliverable_ids or []
+                ),
+                "decided_at": decision.decided_at.isoformat(),
+            }, deal.id
         precedent_row = await session.get(FirmIntelligenceRecordRow, source_object_id)
         if (
             precedent_row is None
@@ -278,6 +322,46 @@ async def _capture_source_snapshot(
             ),
         }, precedent_row.deal_id
     if source_type == "outcome":
+        period = await session.get(PropertyPerformancePeriodRow, source_object_id)
+        if (
+            period is not None
+            and period.tenant_id == tenant_id
+            and period.workspace_id == workspace_id
+            and period.status == "approved"
+        ):
+            work = await session.get(
+                DealProfessionalWorkRow, period.professional_work_id,
+            )
+            deal = await session.get(DealRow, work.deal_id) if work else None
+            property_row = await session.get(PropertyRow, period.property_id)
+            if work is None or deal is None or property_row is None:
+                raise LookupError("Performance Learning source state is incomplete")
+            review = await session.scalar(
+                select(PropertySurveillanceReviewRow).where(
+                    PropertySurveillanceReviewRow.performance_period_id
+                    == period.id,
+                ).order_by(PropertySurveillanceReviewRow.created_at.desc()).limit(1),
+            )
+            return {
+                "performance_id": period.id,
+                "deal_id": deal.id,
+                "deal_name": deal.name,
+                "deal_type": deal.deal_type,
+                "property_id": property_row.id,
+                "property_name": property_row.name,
+                "asset_class": property_row.asset_class,
+                "professional_work_id": work.id,
+                "measurement_period": {
+                    "start": period.period_start.isoformat(),
+                    "end": period.period_end.isoformat(),
+                    "type": period.period_type,
+                },
+                "actual_metrics": period.actual_metrics or {},
+                "source_links": period.source_links or {},
+                "surveillance_review_id": review.id if review else None,
+                "comparison": review.comparison or {} if review else {},
+                "exceptions": review.exceptions or [] if review else [],
+            }, deal.id
         outcome_row = await session.get(FirmIntelligenceRecordRow, source_object_id)
         if (
             outcome_row is None

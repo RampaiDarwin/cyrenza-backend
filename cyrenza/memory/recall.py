@@ -26,13 +26,10 @@ async def recall_for_system_prompt(
     """Return explicit corrections relevant to the current user and Deal."""
     del query
     now = datetime.now(UTC)
-    scope_clause = or_(
-        MemoryRow.scope == "tenant",
-        and_(MemoryRow.scope == "workspace", MemoryRow.workspace_id == workspace_id),
-        and_(
-            MemoryRow.scope == "conversation",
-            MemoryRow.conversation_id == conversation_id,
-        ),
+    del workspace_id
+    scope_clause = and_(
+        MemoryRow.scope == "conversation",
+        MemoryRow.conversation_id == conversation_id,
     )
     entity_clause: ColumnElement[bool] = MemoryRow.entity_type.is_(None)
     if entity_type and entity_id:

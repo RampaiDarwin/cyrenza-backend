@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
@@ -25,6 +25,10 @@ from cyrenza.cre.production import (
     resolve_finding,
     start_review_session,
     transition_review_session,
+)
+from cyrenza.cre.production_readiness import (
+    empirical_production_readiness,
+    record_customer_delegation_signal,
 )
 from cyrenza.cre.professional_work import (
     create_professional_work,
@@ -67,6 +71,12 @@ class DeliverableCreate(_StrictModel):
     professional_work_id: str | None = Field(None, max_length=36)
     deliverable_type: str = Field(..., min_length=2, max_length=64)
     title: str = Field(..., min_length=3, max_length=255)
+    evidence_class: Literal[
+        "controlled_proof", "pilot_evidence", "client_evidence",
+    ] = "controlled_proof"
+    evaluation_mode: Literal[
+        "controlled_fixture", "blind", "retrospective", "live",
+    ] = "controlled_fixture"
     scope: dict[str, Any] = Field(default_factory=dict)
     exclusions: list[str] = Field(default_factory=list, max_length=50)
     responsibility_boundary: dict[str, Any] = Field(default_factory=dict)
@@ -83,6 +93,7 @@ class DeliverableVersionCreate(_StrictModel):
     production_metadata: dict[str, Any] = Field(default_factory=dict)
     change_summary: str | None = Field(None, max_length=4000)
     produced_by: Literal["cyrenza", "human", "hybrid"] = "cyrenza"
+    manual_production_intervention_count: int | None = Field(None, ge=0)
 
     @model_validator(mode="after")
     def output_required(self):
@@ -120,7 +131,9 @@ class FindingCreate(_StrictModel):
     affected_path: str | None = Field(None, max_length=500)
     source_links: dict[str, Any] = Field(default_factory=dict)
     economic_impact: dict[str, Any] = Field(default_factory=dict)
-    detected_by: Literal["cyrenza_check", "cyrenza_model", "cyrenza_reviewer", "customer_reviewer"]
+    detected_by: Literal[
+        "cyrenza_check", "cyrenza_model", "cyrenza_evaluator", "customer_reviewer",
+    ]
     was_escalated: bool = False
     escaped_delivery: bool = False
     root_cause: str | None = Field(None, max_length=120)
@@ -134,8 +147,8 @@ class FindingResolution(_StrictModel):
 
 
 class ReviewSessionCreate(_StrictModel):
+    # Authenticated customer-workspace professional; never an internal CRE expert.
     reviewer_role: str = Field(..., min_length=2, max_length=80)
-    reviewer_party: Literal["cyrenza", "customer"]
     review_layer: Literal["analyst", "senior", "specialist", "customer_acceptance", "committee"]
 
 
@@ -170,8 +183,15 @@ class AcceptanceCreate(_StrictModel):
     accepted_by_role: str = Field(..., min_length=2, max_length=80)
 
 
+class DelegationSignalCreate(_StrictModel):
+    signal: Literal[
+        "expand_scope", "repeat_scope", "reduce_scope", "stop_delegating",
+    ]
+    note: str = Field(..., min_length=3, max_length=10000)
+
+
 class CostRateCreate(_StrictModel):
-    reviewer_party: Literal["cyrenza", "customer"]
+    # Customer role-cost rate used to measure customer review effort.
     role_name: str = Field(..., min_length=2, max_length=80)
     hourly_cost: Decimal = Field(..., ge=0, max_digits=18, decimal_places=4)
     currency: str = Field(..., min_length=3, max_length=3, pattern="^[A-Za-z]{3}$")
@@ -199,6 +219,8 @@ class DeliverableResponse(BaseModel):
     property_id: str | None
     deliverable_type: str
     title: str
+    evidence_class: str
+    evaluation_mode: str
     status: str
     scope: dict[str, Any]
     exclusions: list[str]
@@ -210,6 +232,10 @@ class DeliverableResponse(BaseModel):
     created_by_user_id: str
     created_at: datetime
     updated_at: datetime
+    latest_version: int | None = None
+    format: str | None = None
+    review_state: str | None = None
+    accepted_by_user_id: str | None = None
 
 
 class VersionResponse(BaseModel):
@@ -224,6 +250,7 @@ class VersionResponse(BaseModel):
     production_metadata: dict[str, Any]
     change_summary: str | None
     produced_by: str
+    manual_production_intervention_count: int | None
     created_by_user_id: str
     created_at: datetime
 
@@ -273,7 +300,6 @@ class ReviewSessionResponse(BaseModel):
     deliverable_version_id: str
     reviewer_user_id: str
     reviewer_role: str
-    reviewer_party: str
     review_layer: str
     status: str
     started_at: datetime
@@ -328,6 +354,10 @@ class VersionDetailResponse(BaseModel):
 
 class DeliverableListResponse(BaseModel):
     count: int
+    total: int
+    offset: int
+    limit: int
+    has_more: bool
     deliverables: list[DeliverableResponse]
 
 
@@ -339,7 +369,6 @@ class VersionListResponse(BaseModel):
 class CostRateResponse(BaseModel):
     rate_id: str
     workspace_id: str
-    reviewer_party: str
     role_name: str
     hourly_cost: Decimal
     currency: str
@@ -349,14 +378,12 @@ class CostRateResponse(BaseModel):
 
 
 class ProductionCostMetric(BaseModel):
-    party: str
     currency: str
     amount: Decimal
 
 
 class ProductionMetricsResponse(BaseModel):
     deliverable_version_id: str
-    internal_review_minutes: float
     customer_review_minutes: float
     total_review_minutes: float
     costs: list[ProductionCostMetric]
@@ -372,6 +399,16 @@ class ProductionContractResponse(BaseModel):
     evaluation_types: dict[str, str]
     acceptance_decisions: dict[str, str]
     visibility: dict[str, str]
+
+
+class DelegationSignalResponse(BaseModel):
+    learning_event_id: str
+    deliverable_version_id: str
+    signal: str
+    note: str
+    evidence_class: str
+    evaluation_mode: str
+    created_at: datetime
 
 
 @router.get("/production/contract", response_model=ProductionContractResponse)
@@ -479,6 +516,14 @@ async def create_production_deliverable(
 async def list_production_deliverables(
     deal_id: str,
     status: str | None = Query(None, max_length=24),
+    deliverable_type: str | None = Query(None, max_length=64),
+    document_format: str | None = Query(None, max_length=24),
+    version: int | None = Query(None, ge=1),
+    reviewer_user_id: str | None = Query(None, max_length=36),
+    professional_work_id: str | None = Query(None, max_length=36),
+    created_from: date | None = Query(None),
+    created_to: date | None = Query(None),
+    offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=200),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
@@ -490,16 +535,64 @@ async def list_production_deliverables(
     )
     if status:
         query = query.where(DealProductionDeliverableRow.status == status)
+    if deliverable_type:
+        query = query.where(DealProductionDeliverableRow.deliverable_type == deliverable_type)
+    if created_from:
+        query = query.where(func.date(DealProductionDeliverableRow.created_at) >= created_from)
+    if created_to:
+        query = query.where(func.date(DealProductionDeliverableRow.created_at) <= created_to)
+    if professional_work_id:
+        query = query.where(select(DealProfessionalWorkComponentRow.id).where(
+            DealProfessionalWorkComponentRow.professional_work_id == professional_work_id,
+            DealProfessionalWorkComponentRow.deliverable_id == DealProductionDeliverableRow.id,
+            DealProfessionalWorkComponentRow.role == "output",
+        ).correlate(DealProductionDeliverableRow).exists())
+    version_exists = select(ProductionDeliverableVersionRow.id).where(
+        ProductionDeliverableVersionRow.deliverable_id == DealProductionDeliverableRow.id,
+    )
+    if version:
+        query = query.where(version_exists.where(
+            ProductionDeliverableVersionRow.version == version,
+        ).correlate(DealProductionDeliverableRow).exists())
+    if document_format:
+        query = query.where(select(ProductionDeliverableVersionRow.id).join(
+            ArtifactRow, ArtifactRow.id == ProductionDeliverableVersionRow.artifact_id,
+        ).where(
+            ProductionDeliverableVersionRow.deliverable_id == DealProductionDeliverableRow.id,
+            ArtifactRow.format == document_format,
+        ).correlate(DealProductionDeliverableRow).exists())
+    if reviewer_user_id:
+        query = query.where(select(HumanReviewSessionRow.id).join(
+            ProductionDeliverableVersionRow,
+            ProductionDeliverableVersionRow.id == HumanReviewSessionRow.deliverable_version_id,
+        ).where(
+            ProductionDeliverableVersionRow.deliverable_id == DealProductionDeliverableRow.id,
+            HumanReviewSessionRow.reviewer_user_id == reviewer_user_id,
+        ).correlate(DealProductionDeliverableRow).exists())
+    total = int(await session.scalar(
+        select(func.count()).select_from(query.order_by(None).subquery()),
+    ) or 0)
     rows = list(
-        (await session.scalars(query.order_by(DealProductionDeliverableRow.updated_at.desc()).limit(limit))).all()
+        (await session.scalars(
+            query.order_by(DealProductionDeliverableRow.updated_at.desc())
+            .offset(offset).limit(limit)
+        )).all()
     )
     work_ids = await _deliverable_work_ids(session, [row.id for row in rows])
+    positions = await _deliverable_list_positions(session, [row.id for row in rows])
     return {
         "count": len(rows),
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+        "has_more": offset + len(rows) < total,
         "deliverables": [
-            _serialize_deliverable(
-                row, professional_work_id=work_ids.get(row.id),
-            )
+            {
+                **_serialize_deliverable(
+                    row, professional_work_id=work_ids.get(row.id),
+                ),
+                **positions.get(row.id, {}),
+            }
             for row in rows
         ],
     }
@@ -809,6 +902,46 @@ async def decide_production_acceptance(
     return _serialize_acceptance(result.acceptance)
 
 
+@router.post(
+    "/deals/{deal_id}/production-deliverables/{deliverable_id}/versions/"
+    "{version_id}/delegation-signal",
+    status_code=201,
+    response_model=DelegationSignalResponse,
+)
+async def record_production_delegation_signal(
+    deal_id: str,
+    deliverable_id: str,
+    version_id: str,
+    body: DelegationSignalCreate = Body(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    _, deliverable, version = await _load_scope(
+        deal_id, deliverable_id, version_id, auth, session, min_role="admin",
+    )
+    try:
+        row = await record_customer_delegation_signal(
+            session,
+            deliverable=deliverable,
+            version=version,
+            user_id=auth.user_id,
+            **body.model_dump(),
+        )
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    await session.commit()
+    payload = row.payload or {}
+    return {
+        "learning_event_id": row.id,
+        "deliverable_version_id": version.id,
+        "signal": payload.get("signal"),
+        "note": payload.get("note"),
+        "evidence_class": payload.get("evidence_class"),
+        "evaluation_mode": payload.get("evaluation_mode"),
+        "created_at": row.created_at,
+    }
+
+
 @router.get(
     "/deals/{deal_id}/production-deliverables/{deliverable_id}/versions/{version_id}/metrics",
     response_model=ProductionMetricsResponse,
@@ -822,6 +955,24 @@ async def get_production_metrics(
 ) -> ProductionMetricsResponse:
     _, _, version = await _load_scope(deal_id, deliverable_id, version_id, auth, session, min_role="admin")
     return ProductionMetricsResponse.model_validate(await production_metrics(session, version=version))
+
+
+@router.get("/workspaces/{workspace_id}/production-readiness")
+async def get_empirical_production_readiness(
+    workspace_id: str,
+    deal_type: str | None = Query(None, min_length=2, max_length=64),
+    deliverable_type: str | None = Query(None, min_length=2, max_length=64),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    await require_workspace_member(workspace_id, auth, session, min_role="admin")
+    return await empirical_production_readiness(
+        session,
+        tenant_id=auth.tenant_id,
+        workspace_id=workspace_id,
+        deal_type=deal_type,
+        deliverable_type=deliverable_type,
+    )
 
 
 @router.post(
@@ -840,7 +991,6 @@ async def create_production_cost_rate(
         select(ProductionRoleCostRateRow).where(
             ProductionRoleCostRateRow.tenant_id == auth.tenant_id,
             ProductionRoleCostRateRow.workspace_id == workspace_id,
-            ProductionRoleCostRateRow.reviewer_party == body.reviewer_party,
             ProductionRoleCostRateRow.role_name == body.role_name,
             ProductionRoleCostRateRow.effective_from == body.effective_from,
         )
@@ -879,7 +1029,6 @@ async def list_production_cost_rates(
                     ProductionRoleCostRateRow.workspace_id == workspace_id,
                 )
                 .order_by(
-                    ProductionRoleCostRateRow.reviewer_party,
                     ProductionRoleCostRateRow.role_name,
                     ProductionRoleCostRateRow.effective_from.desc(),
                 )
@@ -1037,6 +1186,8 @@ def _serialize_deliverable(row, *, professional_work_id=None):
         "property_id": row.property_id,
         "deliverable_type": row.deliverable_type,
         "title": row.title,
+        "evidence_class": row.evidence_class,
+        "evaluation_mode": row.evaluation_mode,
         "status": row.status,
         "scope": row.scope or {},
         "exclusions": row.exclusions or [],
@@ -1066,6 +1217,59 @@ async def _deliverable_work_ids(session, deliverable_ids: list[str]) -> dict[str
     }
 
 
+async def _deliverable_list_positions(
+    session, deliverable_ids: list[str],
+) -> dict[str, dict[str, Any]]:
+    if not deliverable_ids:
+        return {}
+    versions = list((await session.scalars(
+        select(ProductionDeliverableVersionRow).where(
+            ProductionDeliverableVersionRow.deliverable_id.in_(deliverable_ids),
+        ).order_by(
+            ProductionDeliverableVersionRow.deliverable_id,
+            ProductionDeliverableVersionRow.version.desc(),
+        ),
+    )).all())
+    latest: dict[str, ProductionDeliverableVersionRow] = {}
+    for row in versions:
+        latest.setdefault(row.deliverable_id, row)
+    version_ids = [row.id for row in latest.values()]
+    artifacts = list((await session.scalars(select(ArtifactRow).where(
+        ArtifactRow.id.in_([row.artifact_id for row in latest.values() if row.artifact_id]),
+    ))).all()) if version_ids else []
+    artifacts_by_id = {row.id: row for row in artifacts}
+    reviews = list((await session.scalars(select(HumanReviewSessionRow).where(
+        HumanReviewSessionRow.deliverable_version_id.in_(version_ids),
+    ).order_by(HumanReviewSessionRow.started_at.desc()))).all()) if version_ids else []
+    review_by_version: dict[str, HumanReviewSessionRow] = {}
+    for row in reviews:
+        review_by_version.setdefault(row.deliverable_version_id, row)
+    acceptances = list((await session.scalars(select(DeliverableAcceptanceRow).where(
+        DeliverableAcceptanceRow.deliverable_version_id.in_(version_ids),
+    ).order_by(DeliverableAcceptanceRow.decided_at.desc()))).all()) if version_ids else []
+    acceptance_by_version: dict[str, DeliverableAcceptanceRow] = {}
+    for row in acceptances:
+        acceptance_by_version.setdefault(row.deliverable_version_id, row)
+    result: dict[str, dict[str, Any]] = {}
+    for deliverable_id, version_row in latest.items():
+        artifact = artifacts_by_id.get(version_row.artifact_id)
+        review = review_by_version.get(version_row.id)
+        acceptance = acceptance_by_version.get(version_row.id)
+        result[deliverable_id] = {
+            "latest_version": version_row.version,
+            "format": artifact.format if artifact else None,
+            "review_state": (
+                acceptance.decision if acceptance else (
+                    review.status if review else version_row.status
+                )
+            ),
+            "accepted_by_user_id": (
+                acceptance.accepted_by_user_id if acceptance else None
+            ),
+        }
+    return result
+
+
 def _serialize_version(row):
     return {
         "deliverable_version_id": row.id,
@@ -1079,6 +1283,9 @@ def _serialize_version(row):
         "production_metadata": row.production_metadata or {},
         "change_summary": row.change_summary,
         "produced_by": row.produced_by,
+        "manual_production_intervention_count": (
+            row.manual_production_intervention_count
+        ),
         "created_by_user_id": row.created_by_user_id,
         "created_at": row.created_at,
     }
@@ -1134,7 +1341,6 @@ def _serialize_review(row):
         "deliverable_version_id": row.deliverable_version_id,
         "reviewer_user_id": row.reviewer_user_id,
         "reviewer_role": row.reviewer_role,
-        "reviewer_party": row.reviewer_party,
         "review_layer": row.review_layer,
         "status": row.status,
         "started_at": row.started_at,
@@ -1186,7 +1392,6 @@ def _serialize_cost_rate(row):
     return {
         "rate_id": row.id,
         "workspace_id": row.workspace_id,
-        "reviewer_party": row.reviewer_party,
         "role_name": row.role_name,
         "hourly_cost": row.hourly_cost,
         "currency": row.currency,

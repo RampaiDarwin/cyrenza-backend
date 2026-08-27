@@ -61,6 +61,97 @@ class TestGetConversation:
         )
         assert resp.status_code == 404
 
+    @pytest.mark.asyncio
+    async def test_shared_workspace_does_not_expose_another_users_conversation(
+        self, test_client,
+    ) -> None:
+        from cyrenza.models import (
+            ConversationRow,
+            MessageRow,
+            UserRow,
+            WorkspaceMemberRow,
+            WorkspaceRow,
+        )
+
+        factory = test_client._transport.app.state.session_factory_test
+        async with factory() as session:
+            session.add(UserRow(
+                id="other-professional",
+                tenant_id="test-tenant-456",
+                email="other-professional@cyrenza.test",
+                username="other-professional",
+                role="member",
+                status="active",
+                email_verified=True,
+            ))
+            session.add(WorkspaceRow(
+                id="shared-ws-private-conversations",
+                tenant_id="test-tenant-456",
+                name="Shared Deals",
+                slug="shared-deals-private-conversations",
+                owner_id="test-user-123",
+                is_personal=False,
+            ))
+            await session.flush()
+            session.add_all([
+                WorkspaceMemberRow(
+                    tenant_id="test-tenant-456",
+                    workspace_id="shared-ws-private-conversations",
+                    user_id="test-user-123",
+                    role="owner",
+                ),
+                WorkspaceMemberRow(
+                    tenant_id="test-tenant-456",
+                    workspace_id="shared-ws-private-conversations",
+                    user_id="other-professional",
+                    role="editor",
+                ),
+            ])
+            session.add(ConversationRow(
+                id="other-professionals-private-conversation",
+                tenant_id="test-tenant-456",
+                workspace_id="shared-ws-private-conversations",
+                user_id="other-professional",
+                title="Private underwriting thought",
+            ))
+            session.add(MessageRow(
+                id="other-professionals-private-message",
+                tenant_id="test-tenant-456",
+                conversation_id="other-professionals-private-conversation",
+                role="assistant",
+                content="Private conversation content",
+                sequence=0,
+                tool_calls=[{
+                    "id": "private-tool-call",
+                    "name": "deal_workspace",
+                    "input": {},
+                    "result_content": {"private": True},
+                }],
+                citations=[{"type": "web", "url": "https://example.com"}],
+            ))
+            await session.commit()
+
+        conversation_id = "other-professionals-private-conversation"
+        message_id = "other-professionals-private-message"
+        requests = [
+            ("GET", f"/v1/conversations/{conversation_id}"),
+            ("GET", f"/v1/conversations/{conversation_id}/tool-calls"),
+            ("GET", f"/v1/conversations/{conversation_id}/citations"),
+            (
+                "GET",
+                f"/v1/conversations/{conversation_id}/messages/{message_id}"
+                "/tools/private-tool-call/result",
+            ),
+            ("PUT", f"/v1/conversations/{conversation_id}/title"),
+            ("DELETE", f"/v1/conversations/{conversation_id}"),
+        ]
+        for method, path in requests:
+            kwargs = {"headers": auth_headers()}
+            if method == "PUT":
+                kwargs["json"] = {"title": "Attempted rename"}
+            response = await test_client.request(method, path, **kwargs)
+            assert response.status_code == 404, (method, path, response.text)
+
 
 class TestConversationDetailDealField:
     """Conversation detail carries its CRE deal directly."""
@@ -125,6 +216,54 @@ class TestConversationDetailDealField:
         assert resp.status_code == 200
         body = resp.json()
         assert body["deal_id"] == "deal-aurora"
+
+    @pytest.mark.asyncio
+    async def test_working_material_state_survives_conversation_reload(
+        self, test_client,
+    ) -> None:
+        from cyrenza.models import ArtifactRow, ConversationRow
+
+        factory = test_client._transport.app.state.session_factory_test
+        async with factory() as session:
+            session.add(ConversationRow(
+                id="conv-working-material",
+                tenant_id="test-tenant-456",
+                workspace_id="test-ws-001",
+                user_id="test-user-123",
+                agent_id="test-analyst",
+                title="Northbank note",
+            ))
+            session.add(ArtifactRow(
+                id="artifact-working-material-reload",
+                tenant_id="test-tenant-456",
+                workspace_id="test-ws-001",
+                conversation_id="conv-working-material",
+                message_id="assistant-message-1",
+                title="Northbank screening note",
+                format="docx",
+                storage_path="artifacts/northbank-screening-note.docx",
+                download_url=(
+                    "/v1/artifacts/artifact-working-material-reload/download"
+                ),
+                metadata_={
+                    "material_state": "conversation_working_material",
+                    "authoritative_deal_work": False,
+                },
+                size_bytes=1024,
+                version=1,
+                is_latest=True,
+            ))
+            await session.commit()
+
+        resp = await test_client.get(
+            "/v1/conversations/conv-working-material",
+            headers=auth_headers(),
+        )
+        assert resp.status_code == 200
+        artifacts = resp.json()["artifacts"]
+        assert len(artifacts) == 1
+        assert artifacts[0]["message_id"] == "assistant-message-1"
+        assert artifacts[0]["material_state"] == "conversation_working_material"
 
 
 class TestDeleteConversation:

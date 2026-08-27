@@ -86,8 +86,7 @@ def main() -> int:
     print("\n=== 1. turn 1: the prior memo ===", flush=True)
     t0 = time.time()
     r = c.post("/v1/chat/completions", headers=auth, json={
-        "message": TURN1, "workspace_id": ws, "agent_id": "cre-credit-memo",
-        "stream": False, "skip_planning": True,
+        "message": TURN1, "workspace_id": ws, "stream": False,
     })
     if not _check("turn 1 chat", r.status_code == 200, f"({time.time()-t0:.0f}s)"):
         return 1
@@ -114,8 +113,7 @@ def main() -> int:
     print("\n=== 3. turn 2: prior-work-aware update note ===", flush=True)
     t0 = time.time()
     r = c.post("/v1/chat/completions", headers=auth, json={
-        "message": TURN2, "workspace_id": ws, "agent_id": "cre-credit-memo",
-        "stream": False, "skip_planning": True,
+        "message": TURN2, "workspace_id": ws, "stream": False,
     })
     if not _check("turn 2 chat", r.status_code == 200, f"({time.time()-t0:.0f}s)"):
         return 1

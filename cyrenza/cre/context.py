@@ -13,6 +13,10 @@ from cyrenza.models import (
     DealInvestmentDecisionRow,
     DealPolicyEvaluationRow,
     DealProductionDeliverableRow,
+    DealProductionExceptionRow,
+    DealProfessionalWorkComponentRow,
+    DealProfessionalWorkRow,
+    DealPropertyLinkRow,
     DealRow,
     DealTabularReviewRow,
     DealUnderwritingRunRow,
@@ -25,11 +29,91 @@ from cyrenza.models import (
     PropertyRow,
     PropertySurveillanceReviewRow,
     RentRollEntryRow,
+    TenantRow,
+    WorkspaceRow,
 )
 
 
 class DealContextNotFoundError(LookupError):
     pass
+
+
+async def build_active_context_manifest(
+    session,
+    *,
+    tenant_id: str,
+    workspace_id: str,
+    deal_id: str | None,
+    professional_context=None,
+) -> dict:
+    """Return the small, visible context stack for one Assistant turn."""
+    firm = await session.get(TenantRow, tenant_id)
+    workspace = await session.get(WorkspaceRow, workspace_id)
+    manifest: dict = {
+        "firm": {
+            "firm_id": tenant_id,
+            "name": firm.name if firm is not None else None,
+        },
+        "workspace": {
+            "workspace_id": workspace_id,
+            "name": (
+                workspace.name
+                if workspace is not None and workspace.tenant_id == tenant_id
+                else None
+            ),
+        },
+        "deal": None,
+        "professional_work": None,
+        "surface": None,
+        "selection": None,
+    }
+    if not deal_id:
+        return manifest
+    deal = await session.get(DealRow, deal_id)
+    if (
+        deal is None
+        or deal.tenant_id != tenant_id
+        or deal.workspace_id != workspace_id
+    ):
+        return manifest
+    manifest["deal"] = {
+        "deal_id": deal.id,
+        "name": deal.name,
+        "deal_type": deal.deal_type,
+    }
+    if professional_context is None:
+        return manifest
+    context = (
+        professional_context.model_dump(mode="json")
+        if hasattr(professional_context, "model_dump")
+        else dict(professional_context)
+    )
+    work = await session.get(
+        DealProfessionalWorkRow, context.get("professional_work_id"),
+    )
+    if (
+        work is None
+        or work.tenant_id != tenant_id
+        or work.deal_id != deal.id
+    ):
+        return manifest
+    manifest["professional_work"] = {
+        "professional_work_id": work.id,
+        "title": work.title,
+        "assignment_type": work.assignment_type,
+        "status": work.status,
+    }
+    manifest["surface"] = {
+        "name": context.get("surface"),
+        "component_id": context.get("component_id"),
+    }
+    selection = context.get("selection")
+    if selection:
+        manifest["selection"] = {
+            "kind": selection.get("kind"),
+            "count": len(selection.get("ids") or []),
+        }
+    return manifest
 
 
 async def build_deal_context(
@@ -40,6 +124,7 @@ async def build_deal_context(
     deal_id: str,
     user_id: str | None = None,
     tenant_role: str = "user",
+    professional_context=None,
 ) -> str:
     """Return a bounded, authoritative deal snapshot for the system prompt."""
     deal = await session.get(DealRow, deal_id)
@@ -54,6 +139,64 @@ async def build_deal_context(
         await session.get(PropertyRow, deal.property_id)
         if deal.property_id else None
     )
+    property_links = list((await session.scalars(
+        select(DealPropertyLinkRow)
+        .where(
+            DealPropertyLinkRow.tenant_id == tenant_id,
+            DealPropertyLinkRow.deal_id == deal_id,
+        )
+        .order_by(DealPropertyLinkRow.position)
+    )).all())
+    linked_properties = {
+        row.id: row
+        for row in list((await session.scalars(
+            select(PropertyRow).where(
+                PropertyRow.id.in_([link.property_id for link in property_links]),
+                PropertyRow.tenant_id == tenant_id,
+            )
+        )).all())
+    } if property_links else {}
+    professional_work = list((await session.scalars(
+        select(DealProfessionalWorkRow)
+        .where(
+            DealProfessionalWorkRow.tenant_id == tenant_id,
+            DealProfessionalWorkRow.deal_id == deal_id,
+            DealProfessionalWorkRow.status != "cancelled",
+        )
+        .order_by(DealProfessionalWorkRow.updated_at.desc())
+        .limit(50)
+    )).all())
+    work_components = list((await session.scalars(
+        select(DealProfessionalWorkComponentRow).where(
+            DealProfessionalWorkComponentRow.professional_work_id.in_(
+                [row.id for row in professional_work],
+            )
+        )
+    )).all()) if professional_work else []
+    components_by_work: dict[str, list[dict]] = {
+        row.id: [] for row in professional_work
+    }
+    for component in work_components:
+        component_id = (
+            component.tabular_review_id
+            or component.analysis_run_id
+            or component.diligence_issue_id
+            or component.deliverable_id
+        )
+        if component_id:
+            components_by_work[component.professional_work_id].append({
+                "component_type": component.component_type,
+                "component_id": component_id,
+                "role": component.role,
+            })
+
+    selected_context = None
+    if professional_context is not None:
+        selected_context = (
+            professional_context.model_dump(mode="json")
+            if hasattr(professional_context, "model_dump")
+            else dict(professional_context)
+        )
     documents = list((await session.scalars(
         select(DealDocumentRow)
         .where(
@@ -81,6 +224,16 @@ async def build_deal_context(
             DealDiligenceIssueRow.status.in_({"open", "in_review"}),
         )
         .order_by(DealDiligenceIssueRow.updated_at.desc())
+        .limit(30)
+    )).all())
+    production_exceptions = list((await session.scalars(
+        select(DealProductionExceptionRow)
+        .where(
+            DealProductionExceptionRow.tenant_id == tenant_id,
+            DealProductionExceptionRow.deal_id == deal_id,
+            DealProductionExceptionRow.status == "open",
+        )
+        .order_by(DealProductionExceptionRow.updated_at.desc())
         .limit(30)
     )).all())
     latest_underwriting = await session.scalar(
@@ -249,6 +402,31 @@ async def build_deal_context(
             }
             if property_row else None
         ),
+        "property_group": {
+            "subject_scope": (
+                "no_property" if not property_links and property_row is None
+                else "single_property"
+                if len(property_links) <= 1
+                else "multi_property"
+            ),
+            "properties": [
+                {
+                    "property_id": linked_properties[link.property_id].id,
+                    "name": linked_properties[link.property_id].name,
+                    "asset_class": linked_properties[link.property_id].asset_class,
+                    "role": link.role,
+                    "is_primary": link.is_primary,
+                }
+                for link in property_links
+                if link.property_id in linked_properties
+            ] or ([{
+                "property_id": property_row.id,
+                "name": property_row.name,
+                "asset_class": property_row.asset_class,
+                "role": "primary",
+                "is_primary": True,
+            }] if property_row else []),
+        },
         "jurisdiction": resolve_jurisdiction_pack(
             property_row.country_code if property_row else None,
         ).to_dict(),
@@ -256,12 +434,26 @@ async def build_deal_context(
             "count": len(documents),
             "by_kind": document_counts,
             "pending_extraction": sum(
-                row.extraction_status not in {"completed", "complete"}
+                row.extraction_status not in {
+                    "completed", "complete", "extracted", "system_validated",
+                }
                 for row in documents
             ),
             "awaiting_review": sum(
                 row.review_status == "unreviewed" for row in documents
             ),
+            "items": [
+                {
+                    "document_id": row.id,
+                    "document_kind": row.document_kind,
+                    "extraction_status": row.extraction_status,
+                    "review_status": row.review_status,
+                    "interpretation": dict(row.metadata_ or {}).get(
+                        "document_interpretation"
+                    ),
+                }
+                for row in documents
+            ],
         },
         "tables": table_counts,
         "tabular_reviews": [
@@ -275,6 +467,23 @@ async def build_deal_context(
             }
             for row in tabular_reviews
         ],
+        "professional_work": [
+            {
+                "professional_work_id": row.id,
+                "assignment_type": row.assignment_type,
+                "subject_type": row.subject_type,
+                "title": row.title,
+                "purpose": row.purpose,
+                "status": row.status,
+                "owner_user_id": row.owner_user_id,
+                "reviewer_user_id": row.reviewer_user_id,
+                "attention_reason": row.attention_reason,
+                "next_action": row.next_action,
+                "components": components_by_work[row.id],
+            }
+            for row in professional_work
+        ],
+        "current_professional_context": selected_context,
         "open_reconciliation_variances": [
             {
                 "id": row.id,
@@ -300,6 +509,19 @@ async def build_deal_context(
                 "due_date": _json_value(row.due_date),
             }
             for row in diligence_issues
+        ],
+        "open_production_exceptions": [
+            {
+                "id": row.id,
+                "deal_document_id": row.deal_document_id,
+                "table_name": row.table_name,
+                "category": row.category,
+                "route": row.route,
+                "severity": row.severity,
+                "title": row.title,
+                "detail": row.detail,
+            }
+            for row in production_exceptions
         ],
         "underwriting": (
             {

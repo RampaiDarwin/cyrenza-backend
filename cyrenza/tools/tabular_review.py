@@ -1,6 +1,7 @@
 """Assistant mutations for the active Deal's durable Tabular Reviews."""
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, date, datetime
 from typing import Any
@@ -30,6 +31,9 @@ from cyrenza.cre.tables import (
     sync_document_review_status,
 )
 from cyrenza.cre.tabular import (
+    attach_review_context_source,
+    build_tabular_output_context,
+    compose_review_rows,
     execute_run,
     fail_run,
     mark_dependents_stale,
@@ -42,6 +46,7 @@ from cyrenza.cre.tabular import (
 from cyrenza.models import (
     DealDiligenceIssueRow,
     DealDocumentRow,
+    DealProfessionalWorkRow,
     DealReviewTableRow,
     DealRow,
     DealTabularCellRevisionRow,
@@ -52,8 +57,11 @@ from cyrenza.models import (
     DealTabularRowSourceRow,
     DealTabularRunRow,
     DealTabularSubjectRow,
+    DealUnderwritingPrecedentRow,
     DealVarianceRow,
+    FirmIntelligenceRecordRow,
     FirmTabularTemplateRow,
+    PropertyPerformancePeriodRow,
     PropertyRow,
     VaultFileRow,
 )
@@ -73,7 +81,7 @@ class DealReviewTool(BaseTool):
         if action in {
             "review_schema", "get_table", "list_variances", "list_diligence",
             "list", "summarize", "get_grid", "propose_promotion",
-            "list_templates", "export_ready",
+            "list_templates", "export_ready", "output_context",
         }:
             return ToolAuthorizationRequirement("viewer", "read")
         if action == "update_diligence" and args.get("status") == "accepted_risk":
@@ -112,10 +120,11 @@ class DealReviewTool(BaseTool):
                         "list_variances", "resolve_variance",
                         "list_diligence", "create_diligence", "update_diligence",
                         "list", "create", "add_column", "add_row", "add_source", "run",
+                        "compose",
                         "summarize", "get_grid", "update_cell", "review_cells",
                         "add_comment", "resolve_comment", "propose_promotion",
-                        "promote", "list_templates", "save_template",
-                        "export_ready", "sync_diligence",
+            "promote", "list_templates", "save_template",
+            "export_ready", "output_context", "attach_context", "sync_diligence",
                     ],
                 },
                 "review_id": {"type": "string"},
@@ -142,6 +151,13 @@ class DealReviewTool(BaseTool):
                 "purpose": {"type": "string"},
                 "row_subject_type": {"type": "string"},
                 "instructions": {"type": "string"},
+                "source_strategy": {
+                    "type": "string",
+                    "enum": ["selected", "all_deal_documents", "row_grouped"],
+                },
+                "source_document_ids": {
+                    "type": "array", "items": {"type": "string"},
+                },
                 "column": {"type": "object"},
                 "row": {"type": "object"},
                 "row_id": {"type": "string"},
@@ -158,6 +174,10 @@ class DealReviewTool(BaseTool):
                 "display_value": {"type": "string"},
                 "reason": {"type": "string"},
                 "review_status": {"type": "string"},
+                "validation_status": {
+                    "type": "string",
+                    "enum": ["pending", "passed", "requires_review"],
+                },
                 "is_locked": {"type": "boolean"},
                 "flag": {"type": ["string", "null"]},
                 "assigned_user_id": {"type": ["string", "null"]},
@@ -175,6 +195,16 @@ class DealReviewTool(BaseTool):
                 "unit": {"type": ["string", "null"]},
                 "currency": {"type": ["string", "null"]},
                 "template_name": {"type": "string"},
+                "context_source_type": {
+                    "type": "string",
+                    "enum": [
+                        "vault", "firm_intelligence", "deal", "property",
+                        "precedent", "performance_learning", "web", "costar",
+                    ],
+                },
+                "context_source_id": {"type": "string"},
+                "context_query": {"type": ["string", "null"]},
+                "context_row_id": {"type": ["string", "null"]},
             },
             "required": ["action"],
         }
@@ -272,40 +302,64 @@ class DealReviewTool(BaseTool):
                 return ToolResult.error(
                     "title and row_subject_type are required.", code=ErrorCode.VALIDATION,
                 )
+            work = None
+            if ctx.professional_work_id:
+                work = await ctx.db.get(
+                    DealProfessionalWorkRow, ctx.professional_work_id,
+                )
+                if (
+                    work is None
+                    or work.tenant_id != ctx.tenant_id
+                    or work.deal_id != deal.id
+                    or work.status in {"completed", "cancelled"}
+                ):
+                    return ToolResult.error(
+                        "The active professional work cannot receive this review.",
+                        code=ErrorCode.VALIDATION,
+                    )
+            source_strategy = str(
+                args.get("source_strategy")
+                or ("selected" if row_type == "custom" else "row_grouped")
+            )
+            if source_strategy not in {"selected", "all_deal_documents", "row_grouped"}:
+                return ToolResult.error(
+                    "Unsupported Tabular source strategy.", code=ErrorCode.VALIDATION,
+                )
             created_review = DealTabularReviewRow(
                 tenant_id=ctx.tenant_id, workspace_id=ctx.workspace_id,
                 deal_id=deal.id, title=title, purpose=args.get("purpose"),
                 review_type="flexible", row_subject_type=row_type,
-                instructions=args.get("instructions"), source_strategy="selected",
+                instructions=args.get("instructions"), source_strategy=source_strategy,
                 owner_user_id=ctx.user_id,
                 created_by_user_id=ctx.user_id,
             )
             ctx.db.add(created_review)
             await ctx.db.flush()
-            assignment_type = {
-                "lease": "lease_review",
-                "tenant": "lease_review",
-                "financial_line": "operating_statement_review",
-                "period": "operating_statement_review",
-                "lender": "lender_comparison",
-                "bid": "bid_comparison",
-                "draw": "draw_review",
-            }.get(row_type, "structured_evidence_review")
-            work = await create_professional_work(
-                ctx.db,
-                deal=deal,
-                user_id=ctx.user_id,
-                assignment_type=assignment_type,
-                subject_type="deal",
-                title=title,
-                purpose=str(
-                    args.get("purpose")
-                    or f"Review {title} against the governed Deal evidence."
-                ),
-                instructions=args.get("instructions"),
-                expected_outputs=["saved_tabular_review"],
-                owner_user_id=ctx.user_id,
-            )
+            if work is None:
+                assignment_type = {
+                    "lease": "lease_review",
+                    "tenant": "lease_review",
+                    "financial_line": "operating_statement_review",
+                    "period": "operating_statement_review",
+                    "lender": "lender_comparison",
+                    "bid": "bid_comparison",
+                    "draw": "draw_review",
+                }.get(row_type, "structured_evidence_review")
+                work = await create_professional_work(
+                    ctx.db,
+                    deal=deal,
+                    user_id=ctx.user_id,
+                    assignment_type=assignment_type,
+                    subject_type="deal",
+                    title=title,
+                    purpose=str(
+                        args.get("purpose")
+                        or f"Review {title} against the governed Deal evidence."
+                    ),
+                    instructions=args.get("instructions"),
+                    expected_outputs=["saved_tabular_review"],
+                    owner_user_id=ctx.user_id,
+                )
             await attach_component(
                 ctx.db,
                 work=work,
@@ -329,17 +383,49 @@ class DealReviewTool(BaseTool):
                 summary=f"Created Tabular Review: {created_review.title}",
                 metadata={"created_via": "assistant"},
             )
+            composition = None
+            if source_strategy != "selected":
+                composition = await compose_review_rows(
+                    ctx.db,
+                    created_review,
+                    user_id=ctx.user_id,
+                    source_document_ids=list(args.get("source_document_ids") or []) or None,
+                )
             await ctx.db.commit()
             return ToolResult.success({
                 "deal_id": deal.id, "review_id": created_review.id,
                 "professional_work_id": work.id,
                 "title": created_review.title, "status": created_review.status,
+                "composition": composition.__dict__ if composition else None,
             }, preview_text=f"Created Tabular Review: {created_review.title}")
 
-        review_id = str(args.get("review_id") or "")
+        review_id = str(
+            args.get("review_id")
+            or (
+                ctx.active_component_id
+                if ctx.active_surface == "tabular" else ""
+            )
+            or ""
+        )
         review = await self._review(ctx, deal, review_id)
         if review is None:
             return ToolResult.error("Tabular Review not found.", code=ErrorCode.NOT_FOUND)
+
+        if action == "compose":
+            try:
+                composition = await compose_review_rows(
+                    ctx.db,
+                    review,
+                    user_id=ctx.user_id,
+                    source_document_ids=list(args.get("source_document_ids") or []) or None,
+                )
+            except ValueError as exc:
+                return ToolResult.error(str(exc), code=ErrorCode.VALIDATION)
+            await ctx.db.commit()
+            return ToolResult.success({
+                "review_id": review.id,
+                **composition.__dict__,
+            }, preview_text=f"Composed {composition.created_rows} Tabular subjects")
 
         if action == "get_grid":
             columns = list((await ctx.db.scalars(select(DealTabularColumnRow).where(
@@ -357,6 +443,28 @@ class DealReviewTool(BaseTool):
                 "rows": [_row_payload(row) for row in rows],
                 "cells": [_cell_payload(row) for row in cells],
             })
+
+        if action == "output_context":
+            output_context = await build_tabular_output_context(ctx.db, review)
+            return ToolResult.success(
+                output_context,
+                preview_text=(
+                    f"Production-ready schedule: {review.title}"
+                    if output_context["production_ready"]
+                    else f"Schedule has {len(output_context['exceptions'])} matter(s) to resolve"
+                ),
+            )
+
+        if action == "attach_context":
+            try:
+                attached = await _attach_verified_context(args, ctx, deal, review)
+            except (ValueError, PermissionError) as exc:
+                return ToolResult.error(str(exc), code=ErrorCode.VALIDATION)
+            await ctx.db.commit()
+            return ToolResult.success({
+                "review_id": review.id,
+                "attached_sources": attached,
+            }, preview_text=f"Attached {len(attached)} verified context source(s)")
 
         if action == "update_cell":
             cell = await ctx.db.scalar(select(DealTabularCellRow).where(
@@ -425,6 +533,21 @@ class DealReviewTool(BaseTool):
                 cell.error = None
                 cell.is_stale = False
                 cell.promoted_field_id = None
+                cell.basis = f"Professional correction: {reason}"
+                cell.provenance_sources = [
+                    *[
+                        source for source in list(cell.provenance_sources or [])
+                        if source.get("source_type") != "professional_correction"
+                    ],
+                    {
+                        "source_type": "professional_correction",
+                        "source_id": f"{cell.id}:{cell.revision_number}",
+                        "label": "Professional correction",
+                        "quoted_text": reason,
+                        "corrected_by_user_id": ctx.user_id,
+                        "corrected_at": utcnow().isoformat(),
+                    },
+                ]
                 cell.review_status = "reviewed"
                 cell.reviewed_by_user_id = ctx.user_id
                 cell.reviewed_at = utcnow()
@@ -759,20 +882,20 @@ class DealReviewTool(BaseTool):
                 ctx.db.add(DealTabularCellRow(
                     tenant_id=ctx.tenant_id, workspace_id=ctx.workspace_id,
                     deal_id=deal.id, review_id=review.id,
-                    row_id=row.id, column_id=column.id,
+                    row_id=subject_row.id, column_id=column.id,
                 ))
             review.version += 1
             record_activity(
                 ctx.db, review, activity_type="row_added",
-                actor_user_id=ctx.user_id, target_type="row", target_id=row.id,
-                summary=f"Added Tabular row: {row.label}",
+                actor_user_id=ctx.user_id, target_type="row", target_id=subject_row.id,
+                summary=f"Added Tabular row: {subject_row.label}",
                 metadata={"created_via": "assistant", "source_count": len(documents)},
             )
             await ctx.db.commit()
             return ToolResult.success({
-                "review_id": review.id, "row_id": row.id,
+                "review_id": review.id, "row_id": subject_row.id,
                 "source_count": len(documents),
-            }, preview_text=f"Added Tabular row: {row.label}")
+            }, preview_text=f"Added Tabular row: {subject_row.label}")
 
         if action == "add_source":
             row_id = str(args.get("row_id") or "")
@@ -892,8 +1015,30 @@ class DealReviewTool(BaseTool):
                 phase="tabular_execution", percent=0,
                 message=f"Running {review.title}",
             )
+            async def stream_run_event(
+                event_type: str, payload: dict[str, Any],
+            ) -> None:
+                total = max(1, int(payload.get("total_cells") or run.total_cells or 1))
+                processed = int(payload.get("completed_cells") or 0) + int(
+                    payload.get("failed_cells") or 0
+                )
+                percent = 100.0 if event_type == "run_completed" else (processed / total) * 100
+                messages = {
+                    "run_started": f"Preparing {total} cells",
+                    "cell_completed": f"Established {processed} of {total} cells",
+                    "cell_failed": f"Processed {processed} of {total} cells; an exception needs attention",
+                    "run_cancelled": "Tabular execution cancelled",
+                    "run_completed": f"{processed} of {total} cells processed",
+                }
+                await ctx.emit_progress(
+                    phase=f"tabular_{event_type}",
+                    percent=percent,
+                    message=messages.get(event_type, f"Processing {review.title}"),
+                )
             try:
-                run = await execute_run(ctx.db, run.id)
+                run = await execute_run(
+                    ctx.db, run.id, event_callback=stream_run_event,
+                )
             # rationale: Assistant tool execution is a provider boundary; convert any
             # unexpected adapter failure into a durable failed run and typed ToolResult.
             except Exception as exc:
@@ -964,6 +1109,9 @@ class DealReviewTool(BaseTool):
         order = str(args.get("order") or "asc")
         query = str(args.get("query") or "").strip() or None
         review_status = str(args.get("status") or "").strip() or None
+        validation_status = (
+            str(args.get("validation_status") or "").strip() or None
+        )
         document_id = str(args.get("deal_document_id") or "").strip() or None
         core_name = _CORE_TABLES.get(table_name)
         try:
@@ -976,6 +1124,7 @@ class DealReviewTool(BaseTool):
                     table_name=core_name,
                     deal_document_id=document_id,
                     review_status=review_status,
+                    validation_status=validation_status,
                     q=query,
                     sort=sort,
                     order=order,
@@ -991,6 +1140,7 @@ class DealReviewTool(BaseTool):
                     table_name=table_name,
                     deal_document_id=document_id,
                     review_status=review_status,
+                    validation_status=validation_status,
                     q=query,
                     sort=sort,
                     order=order,
@@ -1043,7 +1193,12 @@ class DealReviewTool(BaseTool):
                         table_name=core_name,
                         row_id=str(row_id),
                     )
-                    mark_row_reviewed(row, user_id=ctx.user_id, review_status=status)
+                    mark_row_reviewed(
+                        row,
+                        user_id=ctx.user_id,
+                        review_status=status,
+                        table_name=core_name,
+                    )
                 else:
                     row = await load_native_row(
                         ctx.db,
@@ -1081,6 +1236,7 @@ class DealReviewTool(BaseTool):
             CreTableTargetNotFoundError,
             NativeReviewTableConflictError,
             NativeReviewTableNotFoundError,
+            ValueError,
         ) as exc:
             await ctx.db.rollback()
             return ToolResult.error(str(exc), code=ErrorCode.VALIDATION)
@@ -1319,6 +1475,302 @@ async def _is_workspace_user(ctx: ToolContext, user_id: str) -> bool:
         return False
 
 
+async def _attach_verified_context(
+    args: dict[str, Any],
+    ctx: ToolContext,
+    deal: DealRow,
+    review: DealTabularReviewRow,
+) -> list[dict[str, Any]]:
+    """Resolve an Assistant reference into server-owned Tabular context.
+
+    The model supplies identifiers, never excerpts. Every payload below is
+    reloaded from an authorized system of record or from a source returned by
+    another governed tool during this turn.
+    """
+    source_type = str(args.get("context_source_type") or "").strip()
+    source_id = str(args.get("context_source_id") or "").strip()
+    row_id = str(args.get("context_row_id") or "").strip() or None
+    query = str(args.get("context_query") or "").strip()
+    if not source_type or not source_id:
+        raise ValueError("context_source_type and context_source_id are required")
+
+    resolved: list[dict[str, Any]] = []
+    if source_type == "vault":
+        from cyrenza.tools.vault_fetch_chunks import VaultFetchChunksTool
+        from cyrenza.vault.acl import apply_vault_acl_with_walls
+        from cyrenza.vault.queries import is_row_user_visible
+        from cyrenza.vault.reader import read_file_content
+
+        stmt, allowed = await apply_vault_acl_with_walls(
+            select(VaultFileRow).where(VaultFileRow.id == source_id),
+            ctx,
+            ctx.db,
+            entity_type="deal",
+            entity_id=deal.id,
+        )
+        vault_file = (await ctx.db.execute(stmt)).scalar_one_or_none()
+        if vault_file is None or not allowed(vault_file) or not is_row_user_visible(vault_file):
+            raise PermissionError("Vault source is unavailable to this user")
+        if query and vault_file.is_indexed:
+            result = await VaultFetchChunksTool().safe_execute({
+                "file_id": vault_file.id,
+                "query": query,
+                "top_k": 20,
+            }, ctx)
+            if result.is_error:
+                raise ValueError(result.error_message or "Vault context retrieval failed")
+            for chunk in list(result.data.get("chunks") or []):
+                chunk_id = str(chunk.get("chunk_id") or "")
+                excerpt = str(chunk.get("content") or chunk.get("text") or "").strip()
+                if not chunk_id or not excerpt:
+                    continue
+                resolved.append({
+                    "source_type": "vault",
+                    "source_id": f"{vault_file.id}:{chunk_id}",
+                    "label": vault_file.filename,
+                    "excerpt": excerpt,
+                    "citation_marker": (
+                        f"[PROV:{chunk_id}:{vault_file.id}:{int(chunk.get('page') or 0)}]"
+                    ),
+                    "detail": {
+                        "file_id": vault_file.id,
+                        "chunk_id": chunk_id,
+                        "page": int(chunk.get("page") or 0),
+                        "section_path": chunk.get("section_path"),
+                        "content_hash": vault_file.content_hash,
+                        "query": query,
+                        "coverage": "query_scoped",
+                    },
+                })
+            if not resolved:
+                raise ValueError("No relevant indexed Vault passages were found")
+        else:
+            content = await read_file_content(
+                vault_file.storage_path,
+                vault_file.document_type,
+                storage_backend=vault_file.storage_backend,
+            )
+            if len(content) > 50_000:
+                raise ValueError(
+                    "This Vault file is too large for whole-file Tabular context; "
+                    "provide context_query so Cyrenza can retrieve exact passages"
+                )
+            resolved.append({
+                "source_type": "vault",
+                "source_id": vault_file.id,
+                "label": vault_file.filename,
+                "excerpt": content,
+                "citation_marker": f"[PROV:{vault_file.id}:{vault_file.id}:0]",
+                "detail": {
+                    "file_id": vault_file.id,
+                    "content_hash": vault_file.content_hash,
+                    "coverage": "whole_file",
+                },
+            })
+
+    elif source_type == "firm_intelligence":
+        record = await ctx.db.scalar(select(FirmIntelligenceRecordRow).where(
+            FirmIntelligenceRecordRow.id == source_id,
+            FirmIntelligenceRecordRow.tenant_id == ctx.tenant_id,
+            FirmIntelligenceRecordRow.workspace_id == ctx.workspace_id,
+        ))
+        if record is None:
+            raise ValueError("Firm Intelligence record not found in this workspace")
+        resolved.append({
+            "source_type": source_type,
+            "source_id": record.id,
+            "label": record.title,
+            "excerpt": json.dumps({
+                "title": record.title,
+                "summary": record.summary,
+                "content": record.content or {},
+                "record_type": record.record_type,
+                "effective_at": record.effective_at,
+            }, default=str, ensure_ascii=False),
+            "citation_marker": None,
+            "detail": {"record_type": record.record_type},
+        })
+
+    elif source_type == "deal":
+        source_deal = await ctx.db.scalar(select(DealRow).where(
+            DealRow.id == source_id,
+            DealRow.tenant_id == ctx.tenant_id,
+            DealRow.workspace_id == ctx.workspace_id,
+        ))
+        if source_deal is None:
+            raise ValueError("Deal context source not found in this workspace")
+        resolved.append({
+            "source_type": source_type,
+            "source_id": source_deal.id,
+            "label": source_deal.name,
+            "excerpt": json.dumps({
+                "name": source_deal.name,
+                "deal_type": source_deal.deal_type,
+                "stage": source_deal.stage,
+                "currency": source_deal.currency,
+                "property_id": source_deal.property_id,
+                "status": source_deal.status,
+            }, default=str, ensure_ascii=False),
+            "citation_marker": None,
+            "detail": {"workspace_id": source_deal.workspace_id},
+        })
+
+    elif source_type == "property":
+        property_row = await ctx.db.scalar(select(PropertyRow).where(
+            PropertyRow.id == source_id,
+            PropertyRow.tenant_id == ctx.tenant_id,
+            PropertyRow.workspace_id == ctx.workspace_id,
+        ))
+        if property_row is None:
+            raise ValueError("Property context source not found in this workspace")
+        resolved.append({
+            "source_type": source_type,
+            "source_id": property_row.id,
+            "label": property_row.name,
+            "excerpt": json.dumps({
+                "name": property_row.name,
+                "asset_class": property_row.asset_class,
+                "address_line_1": property_row.address_line_1,
+                "address_line_2": property_row.address_line_2,
+                "city": property_row.city,
+                "region": property_row.region,
+                "country_code": property_row.country_code,
+                "currency": property_row.currency,
+            }, default=str, ensure_ascii=False),
+            "citation_marker": None,
+            "detail": {"workspace_id": property_row.workspace_id},
+        })
+
+    elif source_type == "precedent":
+        precedent = await ctx.db.scalar(select(DealUnderwritingPrecedentRow).where(
+            DealUnderwritingPrecedentRow.id == source_id,
+            DealUnderwritingPrecedentRow.tenant_id == ctx.tenant_id,
+            DealUnderwritingPrecedentRow.workspace_id == ctx.workspace_id,
+        ))
+        if precedent is None:
+            raise ValueError("Deal Precedent not found in this workspace")
+        resolved.append({
+            "source_type": source_type,
+            "source_id": precedent.id,
+            "label": precedent.deal_name,
+            "excerpt": json.dumps({
+                "deal_name": precedent.deal_name,
+                "deal_type": precedent.deal_type,
+                "property_name": precedent.property_name,
+                "asset_class": precedent.asset_class,
+                "recommendation": precedent.recommendation,
+                "decision": precedent.decision,
+                "rationale": precedent.rationale,
+                "conditions": precedent.conditions,
+                "key_risks": precedent.key_risks,
+                "base_metrics": precedent.base_metrics,
+                "downside_metrics": precedent.downside_metrics,
+                "decided_at": precedent.decided_at,
+            }, default=str, ensure_ascii=False),
+            "citation_marker": None,
+            "detail": {"deal_id": precedent.deal_id},
+        })
+
+    elif source_type == "performance_learning":
+        period = await ctx.db.scalar(select(PropertyPerformancePeriodRow).where(
+            PropertyPerformancePeriodRow.id == source_id,
+            PropertyPerformancePeriodRow.tenant_id == ctx.tenant_id,
+            PropertyPerformancePeriodRow.workspace_id == ctx.workspace_id,
+            PropertyPerformancePeriodRow.status == "approved",
+        ))
+        if period is None:
+            raise ValueError("Approved Performance Learning period not found")
+        resolved.append({
+            "source_type": source_type,
+            "source_id": period.id,
+            "label": f"Performance {period.period_start} to {period.period_end}",
+            "excerpt": json.dumps({
+                "property_id": period.property_id,
+                "period_start": period.period_start,
+                "period_end": period.period_end,
+                "period_type": period.period_type,
+                "actual_metrics": period.actual_metrics,
+                "budget_metrics": period.budget_metrics,
+                "business_plan_metrics": period.business_plan_metrics,
+                "rent_roll_summary": period.rent_roll_summary,
+                "debt_snapshot": period.debt_snapshot,
+                "valuation_snapshot": period.valuation_snapshot,
+            }, default=str, ensure_ascii=False),
+            "citation_marker": None,
+            "detail": {"property_id": period.property_id},
+        })
+
+    elif source_type in {"web", "costar"}:
+        matches = []
+        for item in ctx.tool_results_this_turn.get("market_data", []):
+            if source_type == "web" and str(item.get("url_hash") or "") == source_id:
+                matches.append(item)
+            if source_type == "costar" and str(item.get("resource_id") or "") == source_id:
+                matches.append(item)
+        if not matches:
+            raise ValueError(
+                f"{source_type.title()} context must come from a verified market-data result in this turn"
+            )
+        item = matches[0]
+        if source_type == "web":
+            from cyrenza.tools.web_fetch import WebFetchTool
+
+            fetched = await WebFetchTool().safe_execute({
+                "url": item.get("url"),
+                "max_chars": 50_000,
+            }, ctx)
+            if fetched.is_error:
+                raise ValueError(fetched.error_message or "Web source could not be read")
+            excerpt = str(fetched.data.get("text") or "").strip()
+            if not excerpt:
+                raise ValueError("Web source returned no readable content")
+            resolved.append({
+                "source_type": "web",
+                "source_id": source_id,
+                "label": str(item.get("title") or item.get("url") or source_id),
+                "excerpt": excerpt,
+                "citation_marker": (
+                    str(fetched.data.get("citation_marker") or "") or None
+                ),
+                "detail": {
+                    "url": item.get("url"),
+                    "domain": item.get("domain"),
+                    "published_at": item.get("published_at"),
+                    "retrieved_via": "market_data",
+                },
+            })
+        else:
+            excerpt = str(item.get("snippet") or "").strip()
+            if not excerpt:
+                raise ValueError("CoStar result contained no usable source excerpt")
+            resolved.append({
+                "source_type": "costar",
+                "source_id": source_id,
+                "label": str(item.get("display_name") or source_id),
+                "excerpt": excerpt,
+                "citation_marker": str(item.get("citation") or "") or None,
+                "detail": {
+                    "qualifier": item.get("qualifier"),
+                    "url": item.get("url"),
+                    "retrieved_via": "market_data",
+                },
+            })
+    else:
+        raise ValueError("Unsupported Tabular context source type")
+
+    attached = []
+    for item in resolved:
+        attached.append(await attach_review_context_source(
+            ctx.db,
+            review,
+            user_id=ctx.user_id,
+            row_id=row_id,
+            **item,
+        ))
+    await compose_review_rows(ctx.db, review, user_id=ctx.user_id)
+    return attached
+
+
 def _column_payload(row: DealTabularColumnRow) -> dict[str, Any]:
     return {
         "column_id": row.id, "key": row.key, "label": row.label,
@@ -1349,6 +1801,7 @@ def _cell_payload(row: DealTabularCellRow) -> dict[str, Any]:
         "verified_by_user_id": row.verified_by_user_id,
         "revision_number": row.revision_number,
         "promoted_field_id": row.promoted_field_id,
+        "provenance_sources": list(row.provenance_sources or []),
     }
 
 
@@ -1436,7 +1889,8 @@ def _page(args: dict[str, Any]) -> tuple[int, int]:
 def _core_row_payload(row: Any) -> dict[str, Any]:
     structural = {
         "id", "tenant_id", "deal_id", "deal_document_id", "record_key",
-        "source_locator", "raw_values", "confidence", "review_status",
+        "source_locator", "raw_values", "confidence", "validation_status",
+        "validation_findings", "review_status",
         "reviewed_by_user_id", "reviewed_at", "created_at", "updated_at",
     }
     values = {
@@ -1454,6 +1908,8 @@ def _core_row_payload(row: Any) -> dict[str, Any]:
         "source_locator": row.source_locator or {},
         "raw_values": row.raw_values or {},
         "confidence": row.confidence,
+        "validation_status": row.validation_status,
+        "validation_findings": row.validation_findings or [],
         "review_status": row.review_status,
         "reviewed_by_user_id": row.reviewed_by_user_id,
         "reviewed_at": row.reviewed_at,
@@ -1470,6 +1926,8 @@ def _native_row_payload(row: DealReviewTableRow) -> dict[str, Any]:
         "source_locator": row.source_locator or {},
         "raw_values": row.raw_values or {},
         "confidence": row.confidence,
+        "validation_status": row.validation_status,
+        "validation_findings": row.validation_findings or [],
         "review_status": row.review_status,
         "reviewed_by_user_id": row.reviewed_by_user_id,
         "reviewed_at": row.reviewed_at,

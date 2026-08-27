@@ -19,7 +19,13 @@ from cyrenza.cre.property_performance import (
     create_surveillance_review,
     evaluate_property_covenants,
 )
+from cyrenza.cre.surveillance_evidence import (
+    SurveillanceEvidenceError,
+    build_surveillance_metrics,
+)
 from cyrenza.models import (
+    DealProfessionalWorkRow,
+    DealPropertyLinkRow,
     DealRow,
     DealUnderwritingRunRow,
     PropertyAssetEventRow,
@@ -39,25 +45,18 @@ class _StrictModel(BaseModel):
 
 
 class PerformancePeriodCreate(_StrictModel):
+    professional_work_id: str = Field(..., min_length=1, max_length=36)
     period_start: date
     period_end: date
     period_type: Literal["monthly", "quarterly", "annual", "trailing_twelve_months"]
-    actual_metrics: dict[str, Any]
-    budget_metrics: dict[str, Any] = Field(default_factory=dict)
-    business_plan_metrics: dict[str, Any] = Field(default_factory=dict)
-    operating_statement: dict[str, Any] = Field(default_factory=dict)
-    rent_roll_summary: dict[str, Any] = Field(default_factory=dict)
-    debt_snapshot: dict[str, Any] = Field(default_factory=dict)
-    valuation_snapshot: dict[str, Any] = Field(default_factory=dict)
-    capex_snapshot: dict[str, Any] = Field(default_factory=dict)
-    source_links: dict[str, Any]
+    metric_bindings: dict[str, str]
 
     @model_validator(mode="after")
     def valid_period(self):
         if self.period_end < self.period_start:
             raise ValueError("period_end cannot precede period_start")
-        if not self.source_links:
-            raise ValueError("source_links are required")
+        if not self.metric_bindings:
+            raise ValueError("metric_bindings are required")
         return self
 
 
@@ -133,6 +132,7 @@ class LifecycleDealCreate(_StrictModel):
 class PerformancePeriodResponse(BaseModel):
     performance_period_id: str
     property_id: str
+    professional_work_id: str
     period_start: date
     period_end: date
     period_type: str
@@ -210,6 +210,7 @@ class MilestoneResponse(BaseModel):
 class SurveillanceResponse(BaseModel):
     surveillance_review_id: str
     property_id: str
+    professional_work_id: str
     performance_period_id: str
     baseline_deal_id: str
     baseline_underwriting_run_id: str
@@ -249,6 +250,28 @@ async def create_performance_period(
 ):
     prop = await _load_property(property_id, auth, session, min_role="editor")
     await require_workspace_member(prop.workspace_id, auth, session, min_role="editor")
+    work = await session.scalar(select(DealProfessionalWorkRow).where(
+        DealProfessionalWorkRow.id == body.professional_work_id,
+        DealProfessionalWorkRow.tenant_id == auth.tenant_id,
+        DealProfessionalWorkRow.workspace_id == prop.workspace_id,
+    ))
+    if work is None:
+        raise HTTPException(404, "Professional work not found")
+    if work.status in {"completed", "cancelled"}:
+        raise HTTPException(409, "Closed professional work cannot receive a performance period")
+    deal = await session.scalar(select(DealRow).where(
+        DealRow.id == work.deal_id,
+        DealRow.tenant_id == auth.tenant_id,
+        DealRow.workspace_id == prop.workspace_id,
+    ))
+    if deal is None:
+        raise HTTPException(404, "Professional work Deal not found")
+    property_link = await session.scalar(select(DealPropertyLinkRow.id).where(
+        DealPropertyLinkRow.deal_id == deal.id,
+        DealPropertyLinkRow.property_id == prop.id,
+    ))
+    if deal.property_id != prop.id and property_link is None:
+        raise HTTPException(409, "Professional work does not concern this Property")
     duplicate = await session.scalar(
         select(PropertyPerformancePeriodRow).where(
             PropertyPerformancePeriodRow.property_id == prop.id,
@@ -259,13 +282,35 @@ async def create_performance_period(
     )
     if duplicate:
         raise HTTPException(409, "This Property reporting period already exists")
+    try:
+        metrics, source_links = await build_surveillance_metrics(
+            session,
+            tenant_id=auth.tenant_id,
+            deal_id=deal.id,
+            property_id=prop.id,
+            metric_bindings=body.metric_bindings,
+        )
+    except SurveillanceEvidenceError as exc:
+        raise HTTPException(422, str(exc)) from exc
     row = PropertyPerformancePeriodRow(
         tenant_id=prop.tenant_id,
         workspace_id=prop.workspace_id,
         property_id=prop.id,
+        professional_work_id=work.id,
         status="draft",
         created_by_user_id=auth.user_id,
-        **body.model_dump(),
+        period_start=body.period_start,
+        period_end=body.period_end,
+        period_type=body.period_type,
+        actual_metrics=metrics["actual_metrics"],
+        budget_metrics=metrics["budget_metrics"],
+        business_plan_metrics=metrics["business_plan_metrics"],
+        operating_statement=metrics["operating_statement"],
+        rent_roll_summary=metrics["rent_roll_summary"],
+        debt_snapshot=metrics["debt_snapshot"],
+        valuation_snapshot=metrics["valuation_snapshot"],
+        capex_snapshot=metrics["capex_snapshot"],
+        source_links=source_links,
     )
     session.add(row)
     await session.flush()
@@ -643,6 +688,7 @@ def _serialize_period(row):
     return {
         "performance_period_id": row.id,
         "property_id": row.property_id,
+        "professional_work_id": row.professional_work_id,
         "period_start": row.period_start,
         "period_end": row.period_end,
         "period_type": row.period_type,
@@ -730,6 +776,7 @@ def _serialize_surveillance(row):
     return {
         "surveillance_review_id": row.id,
         "property_id": row.property_id,
+        "professional_work_id": row.professional_work_id,
         "performance_period_id": row.performance_period_id,
         "baseline_deal_id": row.baseline_deal_id,
         "baseline_underwriting_run_id": row.baseline_underwriting_run_id,

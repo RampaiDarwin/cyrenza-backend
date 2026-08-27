@@ -293,6 +293,8 @@ class EmailConnectorBase(BaseConnector):
                     document_type="txt",
                     ctx=ctx,
                     folder=f"_connectors/{self.connector_type}",
+                    source_reference=msg.message_id,
+                    source_path=msg.thread_id,
                     firm_knowledge_class=cls,
                 )
                 result.files_synced += 1

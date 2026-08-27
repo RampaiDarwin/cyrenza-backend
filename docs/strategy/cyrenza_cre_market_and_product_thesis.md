@@ -1,5 +1,10 @@
 # Cyrenza: The CRE Market, the Stack, and What We Become
 
+> **Historical market research:** This document does not control the current
+> company definition, initial target client, first design-partner assignment,
+> or external claims. Those decisions were locked on 24 August 2026 in
+> [`cyrenza_company_decisions_2026-08-24.md`](./cyrenza_company_decisions_2026-08-24.md).
+
 **A strategy & market paper — v2, 2026-06-27**
 
 > **Sourcing & confidence note.** This paper combines three research passes plus domain

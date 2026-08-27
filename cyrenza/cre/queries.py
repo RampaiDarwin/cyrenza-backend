@@ -1,15 +1,24 @@
 """Typed query helpers for CRE property, deal and evidence records."""
 from __future__ import annotations
 
-from sqlalchemy import case, func, or_, select, update
+from sqlalchemy import and_, case, func, or_, select, update
 
 from cyrenza.cre.professional_work import natural_surface
 from cyrenza.cre.review_schemas import review_schema
+from cyrenza.cre.review_validation import (
+    HUMAN_ACCEPTED_REVIEW_STATUSES,
+    SYSTEM_VALIDATION_PASSED,
+)
 from cyrenza.models import (
+    DealApprovalCheckpointRow,
+    DealCriticalDateRow,
     DealDecisionPackageRow,
     DealDiligenceIssueRow,
     DealDocumentRow,
     DealInvestmentDecisionRow,
+    DealOriginRow,
+    DealParticipantRow,
+    DealProductionExceptionRow,
     DealProfessionalWorkComponentRow,
     DealProfessionalWorkRow,
     DealReviewTableRow,
@@ -57,8 +66,22 @@ async def fetch_deal_list(
     deal_type: str | None,
     asset_class: str | None,
     owner_user_id: str | None,
+    owner_unassigned: bool,
     q: str | None,
     attention_only: bool,
+    attention_user_id: str | None,
+    location: str | None,
+    country_code: str | None,
+    region: str | None,
+    city: str | None,
+    currency: str | None,
+    critical_date_type: str | None,
+    origin_channel: str | None,
+    counterparty: str | None,
+    headline_amount_min,
+    headline_amount_max,
+    created_from,
+    created_to,
     critical_from,
     critical_to,
     sort: str,
@@ -86,10 +109,73 @@ async def fetch_deal_list(
         stmt = stmt.where(PropertyRow.asset_class == asset_class)
     if owner_user_id:
         stmt = stmt.where(DealRow.assigned_user_id == owner_user_id)
+    if owner_unassigned:
+        stmt = stmt.where(DealRow.assigned_user_id.is_(None))
+    if location:
+        location_search = f"%{location.strip()}%"
+        stmt = stmt.where(or_(
+            PropertyRow.name.ilike(location_search),
+            PropertyRow.address_line_1.ilike(location_search),
+            PropertyRow.city.ilike(location_search),
+            PropertyRow.region.ilike(location_search),
+            PropertyRow.country_code.ilike(location_search),
+        ))
+    if country_code:
+        stmt = stmt.where(PropertyRow.country_code == country_code.upper())
+    if region:
+        stmt = stmt.where(PropertyRow.region.ilike(region))
+    if city:
+        stmt = stmt.where(PropertyRow.city.ilike(city))
+    if currency:
+        stmt = stmt.where(DealRow.currency == currency.upper())
+    if headline_amount_min is not None:
+        stmt = stmt.where(DealRow.headline_amount >= headline_amount_min)
+    if headline_amount_max is not None:
+        stmt = stmt.where(DealRow.headline_amount <= headline_amount_max)
+    if created_from:
+        stmt = stmt.where(func.date(DealRow.created_at) >= created_from)
+    if created_to:
+        stmt = stmt.where(func.date(DealRow.created_at) <= created_to)
+    if origin_channel:
+        stmt = stmt.where(select(DealOriginRow.id).where(
+            DealOriginRow.tenant_id == tenant_id,
+            DealOriginRow.deal_id == DealRow.id,
+            DealOriginRow.channel == origin_channel,
+        ).correlate(DealRow).exists())
+    if counterparty:
+        stmt = stmt.where(select(DealParticipantRow.id).where(
+            DealParticipantRow.tenant_id == tenant_id,
+            DealParticipantRow.deal_id == DealRow.id,
+            DealParticipantRow.name.ilike(f"%{counterparty}%"),
+        ).correlate(DealRow).exists())
+    critical_date_query = select(DealCriticalDateRow.id).where(
+        DealCriticalDateRow.tenant_id == tenant_id,
+        DealCriticalDateRow.deal_id == DealRow.id,
+    )
+    if critical_date_type:
+        critical_date_query = critical_date_query.where(
+            DealCriticalDateRow.date_type == critical_date_type,
+        )
     if critical_from:
-        stmt = stmt.where(DealRow.target_close_date >= critical_from)
+        critical_date_query = critical_date_query.where(
+            DealCriticalDateRow.date_value >= critical_from,
+        )
     if critical_to:
-        stmt = stmt.where(DealRow.target_close_date <= critical_to)
+        critical_date_query = critical_date_query.where(
+            DealCriticalDateRow.date_value <= critical_to,
+        )
+    if critical_date_type:
+        stmt = stmt.where(critical_date_query.correlate(DealRow).exists())
+    elif critical_from or critical_to:
+        legacy_critical_conditions = [DealRow.target_close_date.is_not(None)]
+        if critical_from:
+            legacy_critical_conditions.append(DealRow.target_close_date >= critical_from)
+        if critical_to:
+            legacy_critical_conditions.append(DealRow.target_close_date <= critical_to)
+        stmt = stmt.where(or_(
+            critical_date_query.correlate(DealRow).exists(),
+            and_(*legacy_critical_conditions),
+        ))
     if q:
         search = f"%{q}%"
         stmt = stmt.where(or_(
@@ -98,6 +184,11 @@ async def fetch_deal_list(
             PropertyRow.name.ilike(search),
             PropertyRow.city.ilike(search),
             PropertyRow.region.ilike(search),
+            select(DealParticipantRow.id).where(
+                DealParticipantRow.tenant_id == tenant_id,
+                DealParticipantRow.deal_id == DealRow.id,
+                DealParticipantRow.name.ilike(search),
+            ).correlate(DealRow).exists(),
         ))
     if attention_only:
         material_variances = (
@@ -132,7 +223,7 @@ async def fetch_deal_list(
                         "extracted", "not_applicable",
                     }),
                     DealDocumentRow.review_status.notin_({
-                        "approved", "corrected",
+                        "approved", "corrected", "system_validated",
                     }),
                 ),
             )
@@ -142,18 +233,48 @@ async def fetch_deal_list(
         stmt = stmt.where(
             material_variances + blocking_issues + pending_documents > 0,
         )
+    if attention_user_id:
+        my_issue = select(DealDiligenceIssueRow.id).where(
+            DealDiligenceIssueRow.tenant_id == tenant_id,
+            DealDiligenceIssueRow.deal_id == DealRow.id,
+            DealDiligenceIssueRow.owner_user_id == attention_user_id,
+            DealDiligenceIssueRow.status.in_({"open", "in_review"}),
+        ).correlate(DealRow).exists()
+        my_work = select(DealProfessionalWorkRow.id).where(
+            DealProfessionalWorkRow.tenant_id == tenant_id,
+            DealProfessionalWorkRow.deal_id == DealRow.id,
+            DealProfessionalWorkRow.status.notin_({"completed", "accepted", "cancelled"}),
+            or_(
+                DealProfessionalWorkRow.owner_user_id == attention_user_id,
+                DealProfessionalWorkRow.reviewer_user_id == attention_user_id,
+            ),
+            DealProfessionalWorkRow.attention_reason.is_not(None),
+        ).correlate(DealRow).exists()
+        my_checkpoint = select(DealApprovalCheckpointRow.id).where(
+            DealApprovalCheckpointRow.tenant_id == tenant_id,
+            DealApprovalCheckpointRow.deal_id == DealRow.id,
+            DealApprovalCheckpointRow.assigned_user_id == attention_user_id,
+            DealApprovalCheckpointRow.status == "pending",
+        ).correlate(DealRow).exists()
+        stmt = stmt.where(or_(my_issue, my_work, my_checkpoint))
 
     total = int(await session.scalar(
         select(func.count()).select_from(stmt.order_by(None).subquery()),
     ) or 0)
+    next_typed_critical_date = select(func.min(DealCriticalDateRow.date_value)).where(
+        DealCriticalDateRow.tenant_id == tenant_id,
+        DealCriticalDateRow.deal_id == DealRow.id,
+    ).correlate(DealRow).scalar_subquery()
     sort_column = {
         "name": DealRow.name,
-        "critical_date": DealRow.target_close_date,
+        "critical_date": next_typed_critical_date,
+        "headline_amount": DealRow.headline_amount,
         "target_price": DealRow.target_price,
         "latest_activity": DealRow.updated_at,
+        "created_at": DealRow.created_at,
     }[sort]
     direction = sort_column.asc() if order == "asc" else sort_column.desc()
-    if sort in {"critical_date", "target_price"}:
+    if sort in {"critical_date", "headline_amount", "target_price"}:
         direction = direction.nulls_last()
     rows = list((await session.execute(
         stmt.order_by(direction, DealRow.id).offset(offset).limit(limit),
@@ -177,6 +298,8 @@ async def deal_list_signals(
             "open_blocking_issue_count": 0,
             "documents_needing_attention_count": 0,
             "next_diligence_due_date": None,
+            "next_critical_date": None,
+            "next_critical_date_type": None,
             "latest_child_activity_at": None,
         }
         for deal_id in deal_ids
@@ -244,7 +367,7 @@ async def deal_list_signals(
                         "extracted", "not_applicable",
                     }),
                     DealDocumentRow.review_status.notin_({
-                        "approved", "corrected",
+                        "approved", "corrected", "system_validated",
                     }),
                 ),
                 1,
@@ -258,6 +381,29 @@ async def deal_list_signals(
     for deal_id, count, latest_at in document_rows:
         signal = signals[deal_id]
         signal["documents_needing_attention_count"] = int(count)
+        signal["latest_child_activity_at"] = _latest_datetime(
+            signal["latest_child_activity_at"], latest_at,
+        )
+    critical_rows = (await session.execute(
+        select(
+            DealCriticalDateRow.deal_id,
+            DealCriticalDateRow.date_value,
+            DealCriticalDateRow.date_type,
+            DealCriticalDateRow.updated_at,
+        ).where(
+            DealCriticalDateRow.tenant_id == tenant_id,
+            DealCriticalDateRow.deal_id.in_(deal_ids),
+        ).order_by(
+            DealCriticalDateRow.deal_id,
+            DealCriticalDateRow.date_value,
+            DealCriticalDateRow.position,
+        ),
+    )).all()
+    for deal_id, date_value, date_type, latest_at in critical_rows:
+        signal = signals[deal_id]
+        if signal["next_critical_date"] is None:
+            signal["next_critical_date"] = date_value
+            signal["next_critical_date_type"] = date_type
         signal["latest_child_activity_at"] = _latest_datetime(
             signal["latest_child_activity_at"], latest_at,
         )
@@ -314,6 +460,37 @@ async def deal_code_exists(
     return row_id is not None
 
 
+def _table_review_position(
+    rows: list[tuple[str, str, int]],
+) -> dict[str, int]:
+    """Separate automated admissibility from explicit professional review."""
+    total = sum(int(count or 0) for _review, _validation, count in rows)
+    human_reviewed = sum(
+        int(count or 0) for review, validation, count in rows
+        if review in HUMAN_ACCEPTED_REVIEW_STATUSES
+        and validation == SYSTEM_VALIDATION_PASSED
+    )
+    system_validated = sum(
+        int(count or 0) for review, validation, count in rows
+        if review not in HUMAN_ACCEPTED_REVIEW_STATUSES
+        and review != "rejected"
+        and validation == SYSTEM_VALIDATION_PASSED
+    )
+    rejected = sum(
+        int(count or 0) for review, _validation, count in rows
+        if review == "rejected"
+    )
+    reviewed = human_reviewed + system_validated
+    return {
+        "total": total,
+        "reviewed": reviewed,
+        "human_reviewed": human_reviewed,
+        "system_validated": system_validated,
+        "pending": total - reviewed,
+        "rejected": rejected,
+    }
+
+
 async def deal_transaction_summary(
     session, *, tenant_id: str, deal_id: str,
 ) -> dict:
@@ -339,26 +516,21 @@ async def deal_transaction_summary(
         ("operating_statement", OperatingStatementLineRow),
         ("leases", LeaseRecordRow),
     ):
-        status_counts = dict((await session.execute(
-            select(model.review_status, func.count(model.id))
+        status_rows = (await session.execute(
+            select(
+                model.review_status,
+                model.validation_status,
+                func.count(model.id),
+            )
             .where(model.tenant_id == tenant_id, model.deal_id == deal_id)
-            .group_by(model.review_status)
-        )).all())
-        total = sum(status_counts.values())
-        reviewed = (
-            status_counts.get("approved", 0)
-            + status_counts.get("corrected", 0)
-        )
-        table_review[name] = {
-            "total": total,
-            "reviewed": reviewed,
-            "pending": total - reviewed,
-            "rejected": status_counts.get("rejected", 0),
-        }
+            .group_by(model.review_status, model.validation_status)
+        )).all()
+        table_review[name] = _table_review_position(status_rows)
     native_status_rows = (await session.execute(
         select(
             DealReviewTableRow.table_name,
             DealReviewTableRow.review_status,
+            DealReviewTableRow.validation_status,
             func.count(DealReviewTableRow.id),
         )
         .where(
@@ -368,23 +540,16 @@ async def deal_transaction_summary(
         .group_by(
             DealReviewTableRow.table_name,
             DealReviewTableRow.review_status,
+            DealReviewTableRow.validation_status,
         )
     )).all()
-    native_status_counts: dict[str, dict[str, int]] = {}
-    for table_name, review_status, count in native_status_rows:
-        native_status_counts.setdefault(table_name, {})[review_status] = count
-    for table_name, status_counts in native_status_counts.items():
-        total = sum(status_counts.values())
-        reviewed = (
-            status_counts.get("approved", 0)
-            + status_counts.get("corrected", 0)
+    native_positions: dict[str, list[tuple[str, str, int]]] = {}
+    for table_name, review_status, validation_status, count in native_status_rows:
+        native_positions.setdefault(table_name, []).append(
+            (review_status, validation_status, count),
         )
-        table_review[table_name] = {
-            "total": total,
-            "reviewed": reviewed,
-            "pending": total - reviewed,
-            "rejected": status_counts.get("rejected", 0),
-        }
+    for table_name, positions in native_positions.items():
+        table_review[table_name] = _table_review_position(positions)
 
     open_variance_count = int(await session.scalar(
         select(func.count()).select_from(DealVarianceRow).where(
@@ -406,6 +571,13 @@ async def deal_transaction_summary(
             DealDiligenceIssueRow.tenant_id == tenant_id,
             DealDiligenceIssueRow.deal_id == deal_id,
             DealDiligenceIssueRow.status.in_({"open", "in_review"}),
+        )
+    ) or 0)
+    open_production_exception_count = int(await session.scalar(
+        select(func.count()).select_from(DealProductionExceptionRow).where(
+            DealProductionExceptionRow.tenant_id == tenant_id,
+            DealProductionExceptionRow.deal_id == deal_id,
+            DealProductionExceptionRow.status == "open",
         )
     ) or 0)
     open_blocking_issue_count = int(await session.scalar(
@@ -488,13 +660,14 @@ async def deal_transaction_summary(
             for row in document_rows
         ),
         "documents_pending_review": sum(
-            row.review_status not in {"approved", "corrected"}
+            row.review_status not in {"approved", "corrected", "system_validated"}
             for row in document_rows
         ),
         "table_review": table_review,
         "open_variance_count": open_variance_count,
         "open_material_variance_count": open_material_variance_count,
         "open_diligence_issue_count": open_diligence_issue_count,
+        "open_production_exception_count": open_production_exception_count,
         "open_blocking_issue_count": open_blocking_issue_count,
         "deal_data_ready": (
             required_documents_extracted
@@ -811,6 +984,17 @@ async def deal_professional_work_read_model(
             "natural_surface": natural_surface(row.assignment_type),
             "status": row.status,
             "owner_user_id": row.owner_user_id,
+            "reviewer_user_id": row.reviewer_user_id,
+            "action_required_by_user_id": (
+                (row.reviewer_user_id or row.owner_user_id)
+                if row.status == "in_review"
+                else row.owner_user_id
+                if row.status in {"scoped", "in_progress"}
+                else None
+            ),
+            "needs_attention": bool(row.attention_reason),
+            "attention_reason": row.attention_reason,
+            "next_action": row.next_action,
             "due_at": row.due_at,
             "version": row.version,
             "component_links": links[row.id],
@@ -1011,3 +1195,13 @@ async def fetch_deal_documents(
         stmt = stmt.where(DealDocumentRow.document_kind == document_kind)
     rows = await session.execute(stmt.order_by(DealDocumentRow.created_at.desc()))
     return list(rows.all())
+
+
+async def fetch_deal_room_document_rows(session, statement):
+    """Execute the typed Deal-document/Vault-file composition query."""
+    return list((await session.execute(statement)).all())
+
+
+async def fetch_grouped_candidate_fact_counts(session, statement):
+    """Return candidate-fact counts grouped by document and admission state."""
+    return list((await session.execute(statement)).all())

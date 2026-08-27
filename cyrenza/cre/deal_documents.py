@@ -1,18 +1,29 @@
 """Deal-document validation and Vault-linking services."""
 from __future__ import annotations
 
-from sqlalchemy import delete, select
+from datetime import UTC, datetime
+
+from sqlalchemy import delete, select, update
 
 from cyrenza.cre.native_review_tables import has_native_table_for_document
 from cyrenza.cre.queries import clear_primary_document, find_deal_document
+from cyrenza.cre.review_validation import (
+    HUMAN_ACCEPTED_REVIEW_STATUSES,
+    SYSTEM_VALIDATION_PASSED,
+)
 from cyrenza.cre.source_tables import SUPPORTED_CRE_TABLE_TYPES
 from cyrenza.cre.taxonomy import DOCUMENT_KINDS
 from cyrenza.models import (
     DealDiligenceIssueRow,
+    DealDocumentRelationshipRow,
     DealDocumentRow,
+    DealProductionExceptionRow,
     DealReviewTableRow,
     DealRow,
     DealVarianceRow,
+    DocumentCandidateFactRow,
+    ExtractedFieldRow,
+    ExtractedFieldSourceRow,
     LeaseRecordRow,
     OperatingStatementLineRow,
     RentRollEntryRow,
@@ -109,17 +120,16 @@ async def link_vault_file_to_deal(
         metadata_=metadata or {},
         linked_by_user_id=linked_by_user_id,
     )
+    from cyrenza.cre.document_structure import INTERPRETABLE_DOCUMENT_TYPES
     if (
         document_kind not in CORE_REVIEW_DOCUMENT_KINDS
         and not has_native_table_for_document(document_kind)
+        and vault_file.document_type not in INTERPRETABLE_DOCUMENT_TYPES
     ):
         row.extraction_status = "not_applicable"
     if vault_file.status == "quarantined":
         row.extraction_status = "quarantined"
-    if (
-        document_kind in CORE_REVIEW_DOCUMENT_KINDS
-        or has_native_table_for_document(document_kind)
-    ) and vault_file.document_type not in SUPPORTED_CRE_TABLE_TYPES:
+    if vault_file.document_type not in INTERPRETABLE_DOCUMENT_TYPES:
         row.extraction_status = "requires_advanced"
     vault_file.entity_type = "deal"
     vault_file.entity_id = deal.id
@@ -154,6 +164,43 @@ async def clear_deal_document_extraction(
             DealVarianceRow.source_document_id == document_id,
         )
     )
+    await session.execute(
+        update(DealProductionExceptionRow).where(
+            DealProductionExceptionRow.deal_document_id == document_id,
+            DealProductionExceptionRow.status == "open",
+        ).values(
+            status="resolved",
+            resolution="Automatically resolved because the document was reclassified.",
+            resolved_at=datetime.now(UTC),
+        )
+    )
+    admitted_field_ids = select(ExtractedFieldSourceRow.extracted_field_id).where(
+        ExtractedFieldSourceRow.deal_document_id == document_id,
+    )
+    await session.execute(
+        update(ExtractedFieldRow).where(
+            ExtractedFieldRow.id.in_(admitted_field_ids),
+            ExtractedFieldRow.is_current.is_(True),
+        ).values(is_current=False)
+    )
+    await session.execute(
+        update(DocumentCandidateFactRow).where(
+            DocumentCandidateFactRow.deal_document_id == document_id,
+            DocumentCandidateFactRow.admission_status != "rejected",
+        ).values(admission_status="stale")
+    )
+    await session.execute(
+        update(DealDocumentRelationshipRow).where(
+            (
+                (DealDocumentRelationshipRow.from_document_id == document_id)
+                | (DealDocumentRelationshipRow.to_document_id == document_id)
+            ),
+            DealDocumentRelationshipRow.status != "rejected",
+        ).values(
+            status="rejected",
+            rationale="Invalidated because the document was reclassified.",
+        )
+    )
 
 
 async def sync_deal_document_review_status(
@@ -163,24 +210,36 @@ async def sync_deal_document_review_status(
     document = await session.get(DealDocumentRow, deal_document_id)
     if document is None or document.tenant_id != tenant_id:
         raise DealDocumentTargetNotFoundError("CRE source document not found")
-    statuses: list[str] = []
+    positions: list[tuple[str, str]] = []
     for model in (
         RentRollEntryRow,
         OperatingStatementLineRow,
         LeaseRecordRow,
         DealReviewTableRow,
     ):
-        statuses.extend((await session.scalars(
-            select(model.review_status).where(
+        positions.extend((await session.execute(
+            select(model.review_status, model.validation_status).where(
                 model.tenant_id == tenant_id,
                 model.deal_document_id == deal_document_id,
             )
         )).all())
-    if "rejected" in statuses:
+    review_statuses = [review for review, _validation in positions]
+    inadmissible = [
+        (review, validation) for review, validation in positions
+        if review == "rejected" or validation != SYSTEM_VALIDATION_PASSED
+    ]
+    system_admitted = [
+        (review, validation) for review, validation in positions
+        if review not in HUMAN_ACCEPTED_REVIEW_STATUSES
+        and validation == SYSTEM_VALIDATION_PASSED
+    ]
+    if "rejected" in review_statuses:
         status = "rejected"
-    elif not statuses or "unreviewed" in statuses:
+    elif not positions or inadmissible:
         status = "unreviewed"
-    elif "corrected" in statuses:
+    elif system_admitted:
+        status = "system_validated"
+    elif "corrected" in review_statuses:
         status = "corrected"
     else:
         status = "approved"
@@ -189,46 +248,52 @@ async def sync_deal_document_review_status(
 
 
 def schedule_deal_document_ingestion(
-    document: DealDocumentRow, vault_file: VaultFileRow,
+    document: DealDocumentRow,
+    vault_file: VaultFileRow,
+    *,
+    run_id: str | None = None,
 ) -> None:
-    """Schedule CRE table extraction after the document link is committed."""
-    if vault_file.document_type not in SUPPORTED_CRE_TABLE_TYPES:
+    """Schedule a committed durable document-processing run.
+
+    Production callers create the run in their own transaction and pass its
+    id.  The fallback enqueue exists for compatibility with internal callers;
+    it persists the row before any extraction begins.
+    """
+    from cyrenza.cre.document_structure import INTERPRETABLE_DOCUMENT_TYPES
+    if (
+        vault_file.document_type not in SUPPORTED_CRE_TABLE_TYPES
+        and vault_file.document_type not in INTERPRETABLE_DOCUMENT_TYPES
+    ):
+        return
+    from cyrenza.cre.document_processing import (
+        schedule_deal_document_processing,
+    )
+    if run_id is not None:
+        schedule_deal_document_processing(run_id)
         return
     from cyrenza.observability.task_manager import spawn
-    if document.document_kind == "rent_roll":
-        from cyrenza.cre.rent_roll_ingestion import ingest_rent_roll_document
-        spawn(
-            "cre_rent_roll_ingest",
-            _ingest_core_then_native(document.id, ingest_rent_roll_document),
-        )
-    elif document.document_kind == "operating_statement":
-        from cyrenza.cre.operating_statement_ingestion import (
-            ingest_operating_statement_document,
-        )
-        spawn(
-            "cre_operating_statement_ingest",
-            _ingest_core_then_native(
-                document.id, ingest_operating_statement_document,
-            ),
-        )
-    elif document.document_kind in {"lease", "lease_amendment"}:
-        from cyrenza.cre.lease_ingestion import ingest_lease_document
-        spawn(
-            "cre_lease_ingest",
-            _ingest_core_then_native(document.id, ingest_lease_document),
-        )
-    elif has_native_table_for_document(document.document_kind):
-        from cyrenza.cre.native_table_ingestion import ingest_native_review_document
-        spawn(
-            "cre_native_review_table_ingest",
-            ingest_native_review_document(document.id),
-        )
+
+    spawn(
+        f"cre_document_enqueue:{document.id}",
+        _enqueue_legacy_document_processing(document.id),
+    )
 
 
-async def _ingest_core_then_native(document_id: str, core_ingest) -> None:
-    """Keep shared-source core and specialist extraction deterministic."""
-    result = await core_ingest(document_id)
-    if getattr(result, "status", None) != "extracted":
-        return
-    from cyrenza.cre.native_table_ingestion import ingest_native_review_document
-    await ingest_native_review_document(document_id)
+async def _enqueue_legacy_document_processing(document_id: str) -> None:
+    from cyrenza.cre.document_processing import (
+        enqueue_deal_document_processing,
+        process_deal_document_run,
+    )
+    from cyrenza.db import get_worker_session_factory
+
+    session_factory = get_worker_session_factory()
+    async with session_factory() as session:
+        document = await session.get(DealDocumentRow, document_id)
+        if document is None:
+            return
+        run = await enqueue_deal_document_processing(
+            session, document=document,
+        )
+        await session.commit()
+        run_id = run.id
+    await process_deal_document_run(run_id, session_factory=session_factory)

@@ -1,7 +1,7 @@
-"""Professional-output review for synthesised CRE artifacts.
+"""Automated professional-output evaluation for synthesised CRE artifacts.
 
-Runs one code-owned review service after deterministic quality checks. The
-service returns ``{passed, issues}``, and the synthesis layer:
+Runs one code-owned evaluator after deterministic quality checks. The evaluator
+returns ``{passed, issues}``, and the synthesis layer:
 
 * Ships immediately when ``passed=True``.
 * Retries synthesis ONCE when ``passed=False`` and at least one issue
@@ -10,7 +10,8 @@ service returns ``{passed, issues}``, and the synthesis layer:
 * Ships with a visible ``review_issues_banner`` payload when the
   retry also fails — better to ship with a flag than not at all.
 
-This is an advisory output-quality pass. Extraction, evidence resolution,
+This is an automated advisory output-quality pass, not human work by Cyrenza's
+internal CRE experts. Extraction, evidence resolution,
 financial calculations, Deal readiness and approval remain authoritative in
 their deterministic domain services. Review outages fail open and are recorded
 as ``review_status='not_reviewed'``.
@@ -34,7 +35,7 @@ logger = structlog.get_logger(__name__)
 
 
 class ProfessionalReviewSetupError(RuntimeError):
-    """Raised when the professional-output review service cannot start."""
+    """Raised when the automated professional-output evaluator cannot start."""
 
 
 class ReviewerContractError(RuntimeError):
@@ -358,7 +359,7 @@ async def review_artifact(
     industry: str | None = None,
     prior_firm_artifacts_summary: str = "",
 ) -> ReviewerVerdict:
-    """Run the professional-output review service.
+    """Run the automated professional-output evaluator.
 
     Returns :class:`ReviewerVerdict` even
     on failure — caller branches on ``parse_failed``.

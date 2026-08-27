@@ -4,9 +4,16 @@
 **Scope:** Pure commercial real estate
 **Purpose:** Source of truth for the next product and engineering phases
 
+> **Company-position note (24 August 2026):** This document remains a technical
+> product-direction record. It is not the authority for Cyrenza's company
+> constitution, internal CRE-expert model, initial client, first design-partner
+> assignment, or external claims. Those decisions are controlled by
+> [`cyrenza_company_decisions_2026-08-24.md`](./cyrenza_company_decisions_2026-08-24.md).
+
 ## Product Definition
 
-Cyrenza is an end-to-end CRE deal execution and decision-support system.
+Cyrenza's product direction is an end-to-end CRE deal execution and
+decision-support system.
 
 It turns a messy deal package into verified, reconciled and decision-ready
 work. The core loop is:
@@ -56,6 +63,13 @@ Each skill has a strict contract:
 
 The Concierge selects and sequences skills. Workflow state, deterministic
 financial functions and approval rules remain outside the language model.
+
+Internal CRE experts develop and validate these contracts, deterministic
+methods, evaluation corpora, materiality rules, and capability-readiness gates.
+They work on Cyrenza, not on client Deals. They do not perform, review, approve,
+clear exceptions for, or manually rescue customer assignments. Unsupported
+production must fail explicitly until the product capability is deliberately
+improved and re-evaluated.
 
 ## Canonical Data Objects
 

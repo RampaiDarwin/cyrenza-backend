@@ -127,6 +127,10 @@ class ToolRegistry:
         conversation_id: str | None = None,
         message_id: str | None = None,
         deal_id: str | None = None,
+        professional_work_id: str | None = None,
+        active_surface: str | None = None,
+        active_component_id: str | None = None,
+        active_selection: dict[str, Any] | None = None,
         accumulated_text: str = "",
         agent_prompt: str = "",
         agent_name: str = "",
@@ -170,6 +174,10 @@ class ToolRegistry:
             conversation_id=conversation_id,
             message_id=message_id,
             deal_id=deal_id,
+            professional_work_id=professional_work_id,
+            active_surface=active_surface,
+            active_component_id=active_component_id,
+            active_selection=active_selection,
             accumulated_text=accumulated_text,
             agent_prompt=agent_prompt,
             agent_name=agent_name,
@@ -209,13 +217,16 @@ def init_tool_registry() -> ToolRegistry:
     from cyrenza.tools.deal_analysis import DealAnalysisTool
     from cyrenza.tools.deal_decision import DealDecisionTool
     from cyrenza.tools.deal_intake import DealIntakeTool
+    from cyrenza.tools.deal_valuation import DealValuationTool
     from cyrenza.tools.deal_workspace import DealStateTool
     from cyrenza.tools.dialogue_tools import RequestUserActionTool
+    from cyrenza.tools.document_intelligence import DocumentIntelligenceTool
     from cyrenza.tools.firm_intelligence import FirmIntelligenceTool
     from cyrenza.tools.market_data import MarketDataTool
     from cyrenza.tools.professional_production import ProfessionalProductionTool
+    from cyrenza.tools.professional_work import ProfessionalWorkTool
     from cyrenza.tools.property_surveillance import PropertySurveillanceTool
-    from cyrenza.tools.tabular_review import DealReviewTool
+    from cyrenza.tools.review_tools import EvidenceReviewTool, TabularReviewTool
     from cyrenza.tools.vault_evidence import VaultEvidenceTool
 
     _registry = ToolRegistry()
@@ -224,9 +235,13 @@ def init_tool_registry() -> ToolRegistry:
         DealIntakeTool,
         DealStateTool,
         VaultEvidenceTool,
-        DealReviewTool,
+        DocumentIntelligenceTool,
+        EvidenceReviewTool,
+        TabularReviewTool,
         DealAnalysisTool,
+        DealValuationTool,
         DealDecisionTool,
+        ProfessionalWorkTool,
         ProfessionalProductionTool,
         PropertySurveillanceTool,
         FirmIntelligenceTool,

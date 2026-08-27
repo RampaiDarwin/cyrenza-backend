@@ -28,6 +28,9 @@ from cyrenza.cre.tabular import (
     TABULAR_RUN_TERMINAL,
     TabularDomainError,
     append_run_event,
+    build_tabular_output_context,
+    compose_review_rows,
+    evaluate_tabular_standards,
     execute_run,
     export_review_xlsx,
     fail_run,
@@ -73,6 +76,8 @@ ColumnMode = Literal[
 RowSubjectType = Literal[
     "document", "document_group", "lease", "tenant", "unit",
     "financial_line", "period", "lender", "bid", "draw", "report", "custom",
+    "deal", "property", "firm_intelligence", "precedent", "performance_period",
+    "research_result", "market_record",
 ]
 CellReviewStatus = Literal["unreviewed", "reviewed", "verified", "rejected"]
 
@@ -113,6 +118,18 @@ class TabularReviewPatch(_StrictModel):
     expected_version: int = Field(..., ge=1)
 
 
+class TabularComposeRequest(_StrictModel):
+    source_document_ids: list[str] = Field(default_factory=list, max_length=500)
+
+
+class TabularComposeResponse(_StrictModel):
+    review_id: str
+    created_rows: int
+    linked_sources: int
+    created_cells: int
+    unresolved_documents: int
+
+
 class TabularReviewSummary(_StrictModel):
     id: str
     deal_id: str
@@ -128,12 +145,17 @@ class TabularReviewSummary(_StrictModel):
     version: int
     template_id: str | None
     owner_user_id: str
+    accepted_by_user_id: str | None = None
+    accepted_at: datetime | None = None
+    acceptance_note: str | None = None
+    acceptance_snapshot: dict[str, Any] = Field(default_factory=dict)
     professional_work_id: str | None = None
     row_count: int
     column_count: int
     completed_cell_count: int
     attention_cell_count: int
     open_comment_count: int
+    context_source_count: int
     created_by_user_id: str
     created_at: datetime
     updated_at: datetime
@@ -269,6 +291,7 @@ class TabularCellSourceResponse(_StrictModel):
     column_label: str | None
     cell_range: str | None
     bounding_box: dict[str, Any] | None
+    source_locator: dict[str, Any] = Field(default_factory=dict)
     quoted_text: str | None
     source_hash: str | None
 
@@ -295,6 +318,7 @@ class TabularCellResponse(_StrictModel):
     revision_number: int
     promoted_field_id: str | None
     sources: list[TabularCellSourceResponse]
+    provenance_sources: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class TabularGridResponse(_StrictModel):
@@ -367,6 +391,28 @@ class TabularBulkActionResponse(_StrictModel):
     updated: int
     action: str
     review_status: str
+
+
+class TabularScheduleAcceptance(_StrictModel):
+    decision: Literal["accepted", "returned"]
+    note: str = Field(..., min_length=3, max_length=4000)
+
+
+class TabularSchedulePosition(_StrictModel):
+    review_id: str
+    status: str
+    row_count: int
+    cell_count: int
+    completed_cell_count: int
+    blocking_exception_count: int
+    exception_cell_ids: list[str]
+    exception_row_ids: list[str]
+    firm_standard_evaluations: list[dict[str, Any]] = Field(default_factory=list)
+    blocking_standard_evaluation_count: int = 0
+    can_accept: bool
+    accepted_by_user_id: str | None = None
+    accepted_at: datetime | None = None
+    acceptance_note: str | None = None
 
 
 class TabularCommentCreate(_StrictModel):
@@ -555,16 +601,8 @@ async def _serialize_review(
             DealTabularCellRow.execution_status.in_(["completed", "not_applicable"]),
         )
     )) or 0)
-    attention = int((await session.scalar(select(func.count()).select_from(
-        DealTabularCellRow).where(
-            DealTabularCellRow.review_id == review.id,
-            or_(
-                DealTabularCellRow.execution_status.in_(["failed", "stale"]),
-                DealTabularCellRow.flag.is_not(None),
-                DealTabularCellRow.review_status.in_(["unreviewed", "rejected"]),
-            ),
-        )
-    )) or 0)
+    position = await _schedule_position(session, review)
+    attention = position["blocking_exception_count"]
     comments = int((await session.scalar(select(func.count()).select_from(
         DealTabularCommentRow).where(
             DealTabularCommentRow.review_id == review.id,
@@ -586,12 +624,97 @@ async def _serialize_review(
         "status": review.status, "version": review.version,
         "template_id": review.template_id, "row_count": row_count,
         "owner_user_id": review.owner_user_id,
+        "accepted_by_user_id": review.accepted_by_user_id,
+        "accepted_at": review.accepted_at,
+        "acceptance_note": review.acceptance_note,
+        "acceptance_snapshot": review.acceptance_snapshot or {},
         "professional_work_id": professional_work_id,
         "column_count": column_count, "completed_cell_count": completed,
         "attention_cell_count": attention, "open_comment_count": comments,
+        "context_source_count": len(review.context_sources or []),
         "created_by_user_id": review.created_by_user_id,
         "created_at": review.created_at, "updated_at": review.updated_at,
         "capabilities": _capabilities(can_edit, is_admin),
+    }
+
+
+async def _schedule_position(
+    session, review: DealTabularReviewRow,
+) -> dict[str, Any]:
+    rows = list((await session.scalars(select(DealTabularSubjectRow).where(
+        DealTabularSubjectRow.review_id == review.id,
+    ))).all())
+    columns = list((await session.scalars(select(DealTabularColumnRow).where(
+        DealTabularColumnRow.review_id == review.id,
+    ))).all())
+    cells = list((await session.scalars(select(DealTabularCellRow).where(
+        DealTabularCellRow.review_id == review.id,
+    ))).all())
+    source_cell_ids = set((await session.scalars(select(
+        DealTabularCellSourceRow.cell_id,
+    ).where(
+        DealTabularCellSourceRow.review_id == review.id,
+    ))).all())
+    required_column_ids = {row.id for row in columns if row.is_required}
+    source_required_column_ids = {
+        row.id for row in columns
+        if row.mode in {"extraction", "classification", "native"}
+    }
+    exception_cell_ids = []
+    for cell in cells:
+        failed = (
+            cell.execution_status in {"failed", "stale", "empty"}
+            and cell.column_id in required_column_ids
+        ) or cell.is_stale or bool(cell.error) or bool(cell.flag) or cell.review_status == "rejected"
+        missing_source = (
+            cell.execution_status == "completed"
+            and cell.column_id in source_required_column_ids
+            and cell.id not in source_cell_ids
+        )
+        if failed or missing_source:
+            exception_cell_ids.append(cell.id)
+    exception_row_ids = [
+        row.id for row in rows
+        if row.flag or row.review_status == "rejected"
+    ]
+    completed = sum(
+        1 for cell in cells
+        if cell.execution_status in {"completed", "not_applicable"}
+    )
+    standard_evaluations = await evaluate_tabular_standards(
+        session,
+        review=review,
+        rows=rows,
+        columns=columns,
+        cells=cells,
+    )
+    blocking_standard_evaluations = [
+        evaluation for evaluation in standard_evaluations
+        if evaluation["severity"] == "blocking"
+        and evaluation["status"] in {
+            "failed", "requires_exception_approval", "not_evaluated",
+        }
+    ]
+    blocking_count = (
+        len(exception_cell_ids)
+        + len(exception_row_ids)
+        + len(blocking_standard_evaluations)
+    )
+    return {
+        "review_id": review.id,
+        "status": review.status,
+        "row_count": len(rows),
+        "cell_count": len(cells),
+        "completed_cell_count": completed,
+        "blocking_exception_count": blocking_count,
+        "exception_cell_ids": sorted(set(exception_cell_ids)),
+        "exception_row_ids": sorted(set(exception_row_ids)),
+        "firm_standard_evaluations": standard_evaluations,
+        "blocking_standard_evaluation_count": len(blocking_standard_evaluations),
+        "can_accept": bool(rows and cells and completed and blocking_count == 0),
+        "accepted_by_user_id": review.accepted_by_user_id,
+        "accepted_at": review.accepted_at,
+        "acceptance_note": review.acceptance_note,
     }
 
 
@@ -808,6 +931,12 @@ async def create_tabular_review(
                 for condition in definition.get("conditions") or []
             ]
         review.status = "configured"
+    if body.source_strategy != "selected":
+        await compose_review_rows(
+            session,
+            review,
+            user_id=auth.user_id,
+        )
     record_activity(
         session, review, activity_type="review_created",
         actor_user_id=auth.user_id, target_type="review", target_id=review.id,
@@ -820,6 +949,46 @@ async def create_tabular_review(
         session, review, can_edit=True,
         is_admin=auth.role in {"owner", "admin", "super_admin"},
     )
+
+
+@router.post(
+    "/deals/{deal_id}/tabular-reviews/{review_id}/compose",
+    response_model=TabularComposeResponse,
+)
+async def compose_tabular_review(
+    deal_id: str,
+    review_id: str,
+    body: TabularComposeRequest,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    deal, review = await _load_review(deal_id, review_id, auth, session, edit=True)
+    await require_workspace_member(deal.workspace_id, auth, session, min_role="editor")
+    try:
+        result = await compose_review_rows(
+            session,
+            review,
+            user_id=auth.user_id,
+            source_document_ids=body.source_document_ids or None,
+        )
+    except TabularDomainError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    await session.commit()
+    return {"review_id": review.id, **result.__dict__}
+
+
+@router.get(
+    "/deals/{deal_id}/tabular-reviews/{review_id}/output-context",
+    response_model=dict[str, Any],
+)
+async def get_tabular_output_context(
+    deal_id: str,
+    review_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    _, review = await _load_review(deal_id, review_id, auth, session)
+    return await build_tabular_output_context(session, review)
 
 
 @router.get(
@@ -1408,6 +1577,7 @@ async def get_tabular_grid(
             "sheet_name": source.sheet_name, "table_name": source.table_name,
             "row_label": source.row_label, "column_label": source.column_label,
             "cell_range": source.cell_range, "bounding_box": source.bounding_box,
+            "source_locator": dict(source.source_locator or {}),
             "quoted_text": source.quoted_text, "source_hash": source.source_hash,
         })
     source_rows = await load_row_source_rows(session, row_ids)
@@ -1454,6 +1624,7 @@ async def get_tabular_grid(
             "revision_number": cell.revision_number,
             "promoted_field_id": cell.promoted_field_id,
             "sources": evidence_by_cell.get(cell.id, []),
+            "provenance_sources": list(cell.provenance_sources or []),
         } for cell in cells],
         "row_sources": serialized_sources,
         "total_rows": total, "offset": offset, "limit": limit,
@@ -1512,6 +1683,21 @@ async def update_tabular_cell(
         cell.error = None
         cell.is_stale = False
         cell.promoted_field_id = None
+        cell.basis = f"Professional correction: {body.reason}"
+        cell.provenance_sources = [
+            *[
+                source for source in list(cell.provenance_sources or [])
+                if source.get("source_type") != "professional_correction"
+            ],
+            {
+                "source_type": "professional_correction",
+                "source_id": f"{cell.id}:{cell.revision_number}",
+                "label": "Professional correction",
+                "quoted_text": body.reason,
+                "corrected_by_user_id": auth.user_id,
+                "corrected_at": utcnow().isoformat(),
+            },
+        ]
         cell.review_status = "reviewed"
         cell.reviewed_by_user_id = auth.user_id
         cell.reviewed_at = utcnow()
@@ -1569,12 +1755,14 @@ async def update_tabular_cell(
         "verified_at": cell.verified_at,
         "revision_number": cell.revision_number,
         "promoted_field_id": cell.promoted_field_id,
+        "provenance_sources": list(cell.provenance_sources or []),
         "sources": [{
             "id": source.id, "deal_document_id": source.deal_document_id,
             "filename": filenames[source.id], "page_number": source.page_number,
             "sheet_name": source.sheet_name, "table_name": source.table_name,
             "row_label": source.row_label, "column_label": source.column_label,
             "cell_range": source.cell_range, "bounding_box": source.bounding_box,
+            "source_locator": dict(source.source_locator or {}),
             "quoted_text": source.quoted_text, "source_hash": source.source_hash,
         } for source in sources],
     }
@@ -1655,10 +1843,12 @@ async def review_tabular_cells(
             cell.flag = body.flag or "attention"
         elif body.action == "clear_flag":
             cell.flag = None
-    statuses = list((await session.scalars(select(DealTabularCellRow.review_status).where(
-        DealTabularCellRow.review_id == review.id,
-    ))).all())
-    if statuses and all(status == "verified" for status in statuses):
+    review.accepted_by_user_id = None
+    review.accepted_at = None
+    review.acceptance_note = None
+    review.acceptance_snapshot = {}
+    position = await _schedule_position(session, review)
+    if position["can_accept"]:
         review.status = "ready"
     elif cells:
         review.status = "needs_review"
@@ -1670,6 +1860,87 @@ async def review_tabular_cells(
     )
     await session.commit()
     return {"updated": len(cells), "action": body.action, "review_status": review.status}
+
+
+@router.get(
+    "/deals/{deal_id}/tabular-reviews/{review_id}/position",
+    response_model=TabularSchedulePosition,
+)
+async def get_tabular_schedule_position(
+    deal_id: str,
+    review_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    _, review = await _load_review(deal_id, review_id, auth, session)
+    return await _schedule_position(session, review)
+
+
+@router.post(
+    "/deals/{deal_id}/tabular-reviews/{review_id}/acceptance",
+    response_model=TabularSchedulePosition,
+)
+async def decide_tabular_schedule_acceptance(
+    deal_id: str,
+    review_id: str,
+    body: TabularScheduleAcceptance,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    deal, review = await _load_review(
+        deal_id, review_id, auth, session, edit=True,
+    )
+    await require_workspace_member(
+        deal.workspace_id, auth, session, min_role="editor",
+    )
+    position = await _schedule_position(session, review)
+    if body.decision == "accepted":
+        if not position["can_accept"]:
+            raise HTTPException(
+                409,
+                "Resolve the schedule's blocking exceptions before professional acceptance",
+            )
+        review.status = "accepted"
+        review.accepted_by_user_id = auth.user_id
+        review.accepted_at = utcnow()
+        review.acceptance_note = body.note
+        review.acceptance_snapshot = {
+            "review_version": review.version,
+            "row_count": position["row_count"],
+            "cell_count": position["cell_count"],
+            "completed_cell_count": position["completed_cell_count"],
+            "blocking_exception_count": 0,
+            "firm_standard_evaluations": position["firm_standard_evaluations"],
+            "firm_policy_version_ids": list(dict.fromkeys(
+                evaluation["policy_version_id"]
+                for evaluation in position["firm_standard_evaluations"]
+            )),
+        }
+        summary = "Accepted the reviewed professional schedule"
+    else:
+        review.status = "needs_review"
+        review.accepted_by_user_id = None
+        review.accepted_at = None
+        review.acceptance_note = body.note
+        review.acceptance_snapshot = {
+            "review_version": review.version,
+            "returned": True,
+            "blocking_exception_count": position["blocking_exception_count"],
+        }
+        summary = "Returned the professional schedule for correction"
+    record_activity(
+        session,
+        review,
+        activity_type=f"schedule_{body.decision}",
+        actor_user_id=auth.user_id,
+        target_type="review",
+        target_id=review.id,
+        summary=summary,
+        metadata={"note": body.note, **review.acceptance_snapshot},
+    )
+    await session.commit()
+    await session.refresh(review)
+    return await _schedule_position(session, review)
 
 
 @router.post(

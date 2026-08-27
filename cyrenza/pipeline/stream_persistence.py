@@ -287,12 +287,14 @@ async def fetch_snapshot(
     session: AsyncSession,
     stream_id: str,
     tenant_id: str,
+    user_id: str,
 ) -> dict[str, Any] | None:
-    """Read the snapshot for the named stream, scoped to tenant.
+    """Read the snapshot for the named stream, scoped to user and tenant.
 
-    Returns ``None`` if the row doesn't exist or belongs to another
-    tenant — the resume / state endpoint folds this into a 404 to
-    avoid leaking cross-tenant existence.
+    Conversations are private to their author even when several colleagues
+    share a workspace. Returns ``None`` if the row doesn't exist or belongs to
+    another user or tenant; callers fold every case into a 404 so stream IDs
+    cannot probe another principal's work.
     """
     result = await session.execute(
         text(
@@ -301,9 +303,9 @@ async def fetch_snapshot(
             "       thinking_content, status, started_at, updated_at, "
             "       final_committed_at "
             "FROM streaming_message_snapshots "
-            "WHERE stream_id = :sid AND tenant_id = :tid"
+            "WHERE stream_id = :sid AND tenant_id = :tid AND user_id = :uid"
         ),
-        {"sid": stream_id, "tid": tenant_id},
+        {"sid": stream_id, "tid": tenant_id, "uid": user_id},
     )
     row = result.first()
     if row is None:

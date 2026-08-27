@@ -468,6 +468,10 @@ class Settings(BaseSettings):
     # syscall overhead.
     vault_stream_chunk_bytes: int = 1 << 20
     vault_parser_timeout_seconds: int = 120
+    # OCR performs bounded orientation and preprocessing ensembles per page.
+    # Keep the ordinary parser limit tight while allowing large scanned CRE
+    # packages to finish inside the same isolated worker boundary.
+    vault_ocr_parser_timeout_seconds: int = 900
     vault_parser_memory_mb: int = 1024
     vault_parser_max_output_mb: int = 100
     vault_parser_isolation_mode: Literal["resource", "bubblewrap"] = "resource"
@@ -483,6 +487,10 @@ class Settings(BaseSettings):
 
     # --- Document Extraction ---
     ocr_enabled: bool = True               # Enable Tesseract OCR for scanned documents
+    # Scanned CRE agreements and appraisals commonly exceed 30 pages. The
+    # parser remains resource-bounded, but the document cap must not silently
+    # discard ordinary diligence packages.
+    ocr_max_pages_per_document: int = 100
     # 2026-07-02 (capability-diagnosis fix): default ON. With this off, a
     # scanned rent roll on a box without Tesseract silently ingested as
     # empty/garbage — the worst failure mode for a verification product. The
@@ -567,7 +575,7 @@ class Settings(BaseSettings):
     # capability packs. A larger floor belonged to the removed specialist-agent
     # architecture and incorrectly marked the intentionally compressed runtime
     # as degraded.
-    routing_min_expected_agents: int = 7
+    routing_min_expected_agents: int = 8
 
     # Resilience (embedding retry)
     routing_embeddings_retry_interval_seconds: int = 60

@@ -56,7 +56,8 @@ class VaultSearchTool(BaseTool):
             "0.6 and the answer requires more context), or "
             "canonical Vault file is needed in full. "
             "\n"
-            "DO NOT USE FOR: structured Deal review; use deal_review."
+            "DO NOT USE FOR: structured Deal review; use evidence_review or "
+            "tabular_review."
         )
 
     @property

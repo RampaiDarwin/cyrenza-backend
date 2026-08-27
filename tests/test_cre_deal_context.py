@@ -5,11 +5,13 @@ from decimal import Decimal
 
 import pytest
 
-from cyrenza.cre.context import build_deal_context
+from cyrenza.cre.context import build_active_context_manifest, build_deal_context
 from cyrenza.models import (
     DealDocumentRow,
+    DealProfessionalWorkRow,
     DealRow,
     DealVarianceRow,
+    ProfessionalWorkContext,
     PropertyRow,
 )
 
@@ -81,3 +83,70 @@ async def test_deal_context_exposes_current_cre_state(
     assert payload["documents"]["by_kind"] == {"rent_roll": 1}
     assert payload["documents"]["awaiting_review"] == 1
     assert payload["open_reconciliation_variances"][0]["materiality"] == "material"
+
+
+@pytest.mark.asyncio
+async def test_deal_context_carries_bounded_professional_work_focus(test_client):
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as db_session:
+        property_row = PropertyRow(
+            id="focused-property",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            name="Focused Logistics Park",
+            asset_class="industrial",
+            currency="ZAR",
+        )
+        deal = DealRow(
+            id="focused-deal",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            property_id=property_row.id,
+            name="Focused Logistics Acquisition",
+            deal_type="acquisition",
+            stage="due_diligence",
+            currency="ZAR",
+        )
+        work = DealProfessionalWorkRow(
+            id="focused-work",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            deal_id=deal.id,
+            assignment_type="lease_review",
+            subject_type="deal",
+            title="Current-Effective Lease Review",
+            purpose="Establish current-effective terms.",
+            status="in_progress",
+            owner_user_id="test-user-123",
+            reviewer_user_id="test-user-123",
+            next_action="Confirm the remaining amendment chains.",
+            created_by_user_id="test-user-123",
+        )
+        db_session.add_all([property_row, deal, work])
+        await db_session.flush()
+        focus = ProfessionalWorkContext(
+            professional_work_id=work.id,
+            surface="tabular",
+        )
+
+        text = await build_deal_context(
+            db_session,
+            tenant_id=deal.tenant_id,
+            workspace_id=deal.workspace_id,
+            deal_id=deal.id,
+            professional_context=focus,
+        )
+        payload = json.loads(text.splitlines()[-1])
+        manifest = await build_active_context_manifest(
+            db_session,
+            tenant_id=deal.tenant_id,
+            workspace_id=deal.workspace_id,
+            deal_id=deal.id,
+            professional_context=focus,
+        )
+
+    assert payload["professional_work"][0]["professional_work_id"] == work.id
+    assert payload["current_professional_context"]["surface"] == "tabular"
+    assert manifest["firm"]["firm_id"] == deal.tenant_id
+    assert manifest["deal"]["deal_id"] == deal.id
+    assert manifest["professional_work"]["title"] == work.title

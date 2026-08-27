@@ -23,8 +23,10 @@ async def test_refinance_uses_its_own_deterministic_engine(
             "workspace_id": "test-ws-001",
             "name": "Lund Pointe Refinance",
             "deal_type": "refinance",
+            "subject_label": "Lund Pointe existing loan",
             "currency": "ZAR",
-            "target_price": 25_000_000,
+            "headline_amount_type": "payoff_amount",
+            "headline_amount": 25_000_000,
         },
     )
     assert created.status_code == 201, created.text
@@ -64,6 +66,7 @@ async def test_refinance_uses_its_own_deterministic_engine(
 
 
 async def _seed_underwriting_deal(test_client, *, material_variance=False) -> str:
+    from cyrenza.cre.review_validation import apply_core_row_validation
     from cyrenza.models import (
         DealDocumentRow,
         DealRow,
@@ -148,7 +151,7 @@ async def _seed_underwriting_deal(test_client, *, material_variance=False) -> st
             property_row, deal, rent_file, t12_file, rent_document, t12_document,
         ])
         await session.flush()
-        session.add_all([
+        rent_rows = [
             RentRollEntryRow(
                 tenant_id="test-tenant-456",
                 deal_id=deal.id,
@@ -162,6 +165,8 @@ async def _seed_underwriting_deal(test_client, *, material_variance=False) -> st
                 base_rent_monthly=150000,
                 base_rent_annual=1800000,
                 lease_expiration_date=date(2028, 6, 30),
+                source_locator={"sheet": "Rent Roll", "row": 2},
+                confidence=0.99,
                 review_status="approved",
             ),
             RentRollEntryRow(
@@ -177,6 +182,8 @@ async def _seed_underwriting_deal(test_client, *, material_variance=False) -> st
                 base_rent_monthly=75000,
                 base_rent_annual=900000,
                 lease_expiration_date=date(2030, 6, 30),
+                source_locator={"sheet": "Rent Roll", "row": 3},
+                confidence=0.99,
                 review_status="approved",
             ),
             RentRollEntryRow(
@@ -190,9 +197,14 @@ async def _seed_underwriting_deal(test_client, *, material_variance=False) -> st
                 rentable_area=1500,
                 area_unit="sqm",
                 market_rent_monthly=50000,
+                source_locator={"sheet": "Rent Roll", "row": 4},
+                confidence=0.99,
                 review_status="approved",
             ),
-        ])
+        ]
+        for row in rent_rows:
+            assert apply_core_row_validation(row, "rent_roll") == "passed"
+        session.add_all(rent_rows)
         categories = {
             "property_tax": 500000,
             "insurance": 100000,
@@ -203,7 +215,7 @@ async def _seed_underwriting_deal(test_client, *, material_variance=False) -> st
             "reserves": 50000,
             "other_income": 200000,
         }
-        session.add_all([
+        statement_rows = [
             OperatingStatementLineRow(
                 tenant_id="test-tenant-456",
                 deal_id=deal.id,
@@ -214,10 +226,15 @@ async def _seed_underwriting_deal(test_client, *, material_variance=False) -> st
                 amount=amount,
                 normalized_amount=amount,
                 currency="ZAR",
+                source_locator={"sheet": "T12", "row": position + 1},
+                confidence=0.99,
                 review_status="approved",
             )
             for position, (category, amount) in enumerate(categories.items(), start=1)
-        ])
+        ]
+        for row in statement_rows:
+            assert apply_core_row_validation(row, "operating_statement") == "passed"
+        session.add_all(statement_rows)
         if material_variance:
             session.add(DealVarianceRow(
                 tenant_id="test-tenant-456",
@@ -301,9 +318,16 @@ async def test_non_acquisition_engines_persist_complete_source_linked_runs(
     }
     assert payload["artifact"]["metadata"]["engine"] == deal_type
     workbook = load_workbook(io.BytesIO(stored["content"]))
-    assert workbook.sheetnames == [
+    assert workbook.sheetnames[:4] == [
         "Assumptions", "Scenario Summary", "Sources", "Review",
     ]
+    expected_depth_sheet = {
+        "refinance": "Lender Comparison",
+        "debt_placement": "Lender Comparison",
+        "disposition": "Bid Comparison",
+        "asset_review": "Hold Cash Flow",
+    }[deal_type]
+    assert expected_depth_sheet in workbook.sheetnames
 
     schema = await test_client.get(
         f"/v1/deals/{deal_id}/underwriting/input-schema",
@@ -362,30 +386,36 @@ async def test_development_engine_uses_construction_budget_and_persists_model(
         json={
             "deal_document_id": "document-development-budget",
             "rows": [
-                {
-                    "record_key": "land",
+                    {
+                        "record_key": "land",
                     "values": {
                         "category": "Land",
                         "line_item": "Land acquisition",
-                        "revised_budget": 10_000_000,
+                            "revised_budget": 10_000_000,
+                        },
+                        "source_locator": {"sheet": "Budget", "row": 2},
+                        "confidence": 0.99,
                     },
-                },
                 {
                     "record_key": "hard-costs",
                     "values": {
                         "category": "Hard costs",
                         "line_item": "Building works",
-                        "revised_budget": 50_000_000,
+                            "revised_budget": 50_000_000,
+                        },
+                        "source_locator": {"sheet": "Budget", "row": 3},
+                        "confidence": 0.99,
                     },
-                },
                 {
                     "record_key": "soft-costs",
                     "values": {
                         "category": "Soft costs",
                         "line_item": "Professional fees",
-                        "revised_budget": 10_000_000,
+                            "revised_budget": 10_000_000,
+                        },
+                        "source_locator": {"sheet": "Budget", "row": 4},
+                        "confidence": 0.99,
                     },
-                },
             ],
         },
     )
@@ -424,7 +454,10 @@ async def test_development_engine_uses_construction_budget_and_persists_model(
     assert set(payload["run"]["source_snapshot"]) == {
         "construction_budget", "review_table:development-budget",
     }
-    assert payload["run"]["metrics"]["total_development_cost"] == 72_500_000
+    assert payload["run"]["metrics"]["capitalised_interest"] > 0
+    assert payload["run"]["metrics"]["total_development_cost"] == pytest.approx(
+        72_500_000 + payload["run"]["metrics"]["capitalised_interest"],
+    )
     assert payload["run"]["metrics"]["yield_on_cost"] > 0
     assert payload["artifact"]["metadata"]["engine"] == "development"
     workbook = load_workbook(io.BytesIO(stored["content"]))
@@ -650,7 +683,7 @@ async def test_extracted_document_with_empty_table_is_not_ready(test_client) -> 
 
 
 @pytest.mark.asyncio
-async def test_unreviewed_normalized_rows_block_underwriting(test_client) -> None:
+async def test_system_invalid_normalized_rows_block_underwriting(test_client) -> None:
     from cyrenza.models import RentRollEntryRow
 
     deal_id = await _seed_underwriting_deal(test_client)
@@ -660,6 +693,12 @@ async def test_unreviewed_normalized_rows_block_underwriting(test_client) -> Non
             select(RentRollEntryRow).where(RentRollEntryRow.deal_id == deal_id)
         )
         row.review_status = "unreviewed"
+        row.validation_status = "requires_review"
+        row.validation_findings = [{
+            "code": "source_location_missing",
+            "severity": "blocking",
+            "detail": "The normalized row is not connected to a source location.",
+        }]
         await session.commit()
 
     response = await test_client.post(
@@ -672,6 +711,82 @@ async def test_unreviewed_normalized_rows_block_underwriting(test_client) -> Non
         item["name"]
         for item in response.json()["detail"]["readiness"]["checks"]
         if not item["passed"] and item["blocking"]
+    }
+    assert failed == {"rent_roll_review"}
+
+
+@pytest.mark.asyncio
+async def test_system_validated_rows_do_not_require_manual_approval(
+    test_client, monkeypatch,
+) -> None:
+    from cyrenza.models import (
+        DealDocumentRow,
+        OperatingStatementLineRow,
+        RentRollEntryRow,
+    )
+
+    deal_id = await _seed_underwriting_deal(test_client)
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        for model in (RentRollEntryRow, OperatingStatementLineRow):
+            rows = list((await session.scalars(
+                select(model).where(model.deal_id == deal_id)
+            )).all())
+            for row in rows:
+                row.review_status = "unreviewed"
+                row.validation_status = "passed"
+                row.validation_findings = []
+        documents = list((await session.scalars(
+            select(DealDocumentRow).where(DealDocumentRow.deal_id == deal_id)
+        )).all())
+        for document in documents:
+            document.review_status = "system_validated"
+        await session.commit()
+
+    monkeypatch.setattr(
+        "cyrenza.vault.storage.store_artifact",
+        AsyncMock(return_value=("artifacts/test/model.xlsx", "https://signed/model.xlsx")),
+    )
+    response = await test_client.post(
+        f"/v1/deals/{deal_id}/underwriting/runs",
+        headers=auth_headers(),
+        json={"cap_rate": "0.08", "annual_rate": "0.09"},
+    )
+    assert response.status_code == 201, response.text
+    readiness = response.json()["run"]["readiness"]
+    review_checks = {
+        check["name"]: check for check in readiness["checks"]
+        if check["name"] in {"rent_roll_review", "operating_statement_review"}
+    }
+    assert set(review_checks) == {
+        "rent_roll_review", "operating_statement_review",
+    }
+    assert all(check["passed"] for check in review_checks.values())
+
+
+@pytest.mark.asyncio
+async def test_human_rejection_overrides_system_validation(test_client) -> None:
+    from cyrenza.models import RentRollEntryRow
+
+    deal_id = await _seed_underwriting_deal(test_client)
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        row = await session.scalar(
+            select(RentRollEntryRow).where(RentRollEntryRow.deal_id == deal_id)
+        )
+        row.review_status = "rejected"
+        row.validation_status = "passed"
+        await session.commit()
+
+    response = await test_client.post(
+        f"/v1/deals/{deal_id}/underwriting/runs",
+        headers=auth_headers(),
+        json={"cap_rate": "0.08", "annual_rate": "0.09"},
+    )
+    assert response.status_code == 409, response.text
+    failed = {
+        check["name"] for check in response.json()["detail"]["readiness"]["checks"]
+        if not check["passed"] and check["blocking"]
     }
     assert failed == {"rent_roll_review"}
 

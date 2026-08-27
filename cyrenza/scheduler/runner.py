@@ -92,6 +92,11 @@ async def scheduler_loop(interval: int = 60) -> None:
             # Staleness-guarded so an in-flight index is never double-fired.
             await _run_vault_ingest_drainer()
 
+            # Deal-document extraction and interpretation are durable work,
+            # not process-local callbacks. Reclaim due retries and abandoned
+            # processing attempts on the same bounded maintenance cadence.
+            await _run_document_processing_drainer()
+
             # Auth0 outages must not leave provider memberships pending
             # indefinitely after Cyrenza has revoked local access.
             await _run_auth0_deprovisioning_drainer()
@@ -211,6 +216,21 @@ async def _run_vault_ingest_drainer() -> None:
         logger.warning("vault_ingest_drainer_failed", error=str(e)[:300])
 
 
+async def _run_document_processing_drainer() -> None:
+    """Recover queued, due, or interrupted Deal-document production runs."""
+    try:
+        from cyrenza.cre.document_processing import (
+            recover_document_processing_runs,
+        )
+
+        await recover_document_processing_runs()
+    # rationale: one document family must never terminate the shared scheduler
+    except Exception as exc:
+        logger.warning(
+            "document_processing_drainer_failed", error=str(exc)[:300],
+        )
+
+
 async def _run_vault_reconciler() -> None:
     """Reconcile orphan rows and expired locks.
 
@@ -322,29 +342,27 @@ async def _run_daily_purges() -> None:
     logger.info("daily_purges_started")
 
     async with _worker_session_factory() as session:
-        # 1. Purge soft-deleted vault files older than 30 days
+        # 1. Purge soft-deleted Vault evidence older than 30 days. The
+        # lifecycle service removes blobs and searchable derivatives before
+        # deleting authoritative rows, and retains failed purges for retry.
         try:
             from datetime import timedelta
 
-            from sqlalchemy import delete as sql_delete
-
-            from cyrenza.models import VaultFileRow
+            from cyrenza.vault.trash import purge_expired_vault_trash
 
             cutoff = datetime.now(UTC) - timedelta(days=30)
-            result = await session.execute(
-                sql_delete(VaultFileRow).where(
-                    VaultFileRow.deleted_at.isnot(None),
-                    VaultFileRow.deleted_at < cutoff,
-                )
+            vault_purged = await purge_expired_vault_trash(
+                session, cutoff=cutoff,
             )
-            vault_purged = affected_rows(result)
-            logger.info("vault_purge_complete", purged=vault_purged)
+            logger.info("vault_purge_complete", **vault_purged)
         # rationale: scheduler best-effort — one job's failure must not kill the tick loop
         except Exception as e:
             logger.warning("vault_purge_failed", error=str(e))
 
         # 2. Purge soft-deleted artifacts older than 30 days
         try:
+            from sqlalchemy import delete as sql_delete
+
             from cyrenza.models import ArtifactRow
             cutoff = datetime.now(UTC) - timedelta(days=30)
             result = await session.execute(

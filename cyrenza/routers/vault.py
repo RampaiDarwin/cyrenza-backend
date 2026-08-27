@@ -3,12 +3,13 @@
 import asyncio
 import base64
 from datetime import UTC, date, timedelta
-from typing import Any
+from typing import Any, Literal
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from sqlalchemy import and_, select
+from pydantic import BaseModel
+from sqlalchemy import and_, or_, select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import (
@@ -35,12 +36,48 @@ from cyrenza.models import (
     VaultReindexResponse,
     VaultSignedURLResponse,
     VaultTrashFileResponse,
+    VaultTrashFolderResponse,
     VaultUploadResponse,
 )
 
 logger = structlog.get_logger(__name__)
 
 router = APIRouter(tags=["vault"])
+
+
+class VaultSearchHitResponse(BaseModel):
+    file_id: str
+    filename: str
+    document_type: str
+    size_bytes: int | None = None
+    folder_id: str | None = None
+    folder_path: str | None = None
+    match_type: Literal["filename", "semantic", "hybrid"]
+    why_matched: str
+    snippet: str | None = None
+    source_location: dict[str, Any] | None = None
+    combined_score: float
+
+
+class VaultSearchResponse(BaseModel):
+    query: str
+    count: int
+    results: list[VaultSearchHitResponse]
+    capabilities: dict[str, bool]
+    provenance: dict[str, Any]
+
+
+class VaultEvidenceInspectionResponse(BaseModel):
+    file: VaultFileDetailResponse
+    processing: dict[str, Any]
+    admitted_facts: list[dict[str, Any]]
+    unresolved_evidence: list[dict[str, Any]]
+    document_relationships: list[dict[str, Any]]
+    professional_work_uses: list[dict[str, Any]]
+    decision_uses: list[dict[str, Any]]
+    versions: list[VaultFileVersionResponse]
+    capabilities: dict[str, bool]
+    provenance: dict[str, Any]
 
 
 @router.post("/vault/folders", status_code=201, response_model=FolderInfo)
@@ -320,7 +357,7 @@ async def delete_vault_folder(
     session=Depends(get_session),
 ):
     """Soft-delete a folder. Cascades to subfolders + files."""
-    from cyrenza.models import VaultFolderRow
+    from cyrenza.models import VaultFileRow, VaultFolderRow
     from cyrenza.vault import folders as folder_helpers
 
     folder = await session.get(VaultFolderRow, folder_id)
@@ -335,12 +372,33 @@ async def delete_vault_folder(
         folder.workspace_id, auth, session, min_role="editor",
     )
 
+    subtree_ids = list((await session.scalars(
+        select(VaultFolderRow.id).where(
+            VaultFolderRow.tenant_id == auth.tenant_id,
+            VaultFolderRow.workspace_id == folder.workspace_id,
+            VaultFolderRow.deleted_at.is_(None),
+            (VaultFolderRow.id == folder.id)
+            | (VaultFolderRow.path.like(f"{folder.path}/%")),
+        )
+    )).all())
+    affected_file_ids = list((await session.scalars(
+        select(VaultFileRow.id).where(
+            VaultFileRow.tenant_id == auth.tenant_id,
+            VaultFileRow.workspace_id == folder.workspace_id,
+            VaultFileRow.folder_id.in_(subtree_ids),
+            VaultFileRow.deleted_at.is_(None),
+        )
+    )).all())
+
     await folder_helpers.soft_delete_folder(
         folder_id=folder_id,
         tenant_id=auth.tenant_id,
         workspace_id=folder.workspace_id,
         deleted_by=auth.user_id,
         db=session,
+    )
+    await _delete_vault_vectors(
+        affected_file_ids, tenant_id=auth.tenant_id,
     )
     return
 
@@ -388,21 +446,34 @@ async def delete_vault_file(
     # already committed above) but the orphan chunks stay around
     # until the vault reconciler's orphan-vector sweep picks them up
     # on its hourly cadence.
+    await _delete_vault_vectors([file_id], tenant_id=auth.tenant_id)
+
+
+async def _delete_vault_vectors(
+    file_ids: list[str], *, tenant_id: str,
+) -> None:
+    """Remove searchable derivatives for soft-deleted evidence.
+
+    PostgreSQL remains the deletion authority. Vector cleanup is best-effort;
+    the reconciler's orphan sweep is the durable fallback when the vector
+    store is unavailable.
+    """
+    if not file_ids:
+        return
     try:
         from cyrenza.rag.vector_store import get_vector_store
         store = await get_vector_store()
-        deleted = await store.delete_by_source(file_id, auth.tenant_id)
-        logger.info(
-            "vault_weaviate_cascade_ok",
-            file_id=file_id, chunks_deleted=deleted,
-        )
-    # rationale: router-level guard; typed StorageError surfaces to the client as 5xx
+        for file_id in file_ids:
+            deleted = await store.delete_by_source(file_id, tenant_id)
+            logger.info(
+                "vault_weaviate_cascade_ok",
+                file_id=file_id, chunks_deleted=deleted,
+            )
+    # rationale: soft delete must remain available during vector-store outages
     except Exception as cascade_err:
-        # Don't re-raise — the user's soft-delete succeeded; the
-        # reconciler will sweep the orphan chunks shortly.
         logger.warning(
             "vault_weaviate_cascade_failed",
-            file_id=file_id, error=str(cascade_err)[:200],
+            file_count=len(file_ids), error=str(cascade_err)[:200],
         )
 
 
@@ -453,6 +524,130 @@ async def list_trash(
     ]
 
 
+@router.get(
+    "/vault/trash/folders",
+    response_model=list[VaultTrashFolderResponse],
+)
+async def list_trashed_folders(
+    workspace_id: str = Query(...),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """List recoverable folder subtrees in workspace Trash.
+
+    Only the root of each deleted subtree is returned. Descendant folders and
+    files are represented by retained counts and are restored atomically with
+    the root. This keeps a cascade delete reversible without flooding Trash
+    with every nested folder.
+    """
+    from cyrenza.models import VaultFileRow, VaultFolderRow
+
+    await require_workspace_member(
+        workspace_id, auth, session, min_role="viewer",
+    )
+    deleted_folders = list((await session.scalars(
+        select(VaultFolderRow).where(
+            VaultFolderRow.tenant_id == auth.tenant_id,
+            VaultFolderRow.workspace_id == workspace_id,
+            VaultFolderRow.deleted_at.is_not(None),
+        ).order_by(VaultFolderRow.deleted_at.desc())
+    )).all())
+    if not deleted_folders:
+        return []
+
+    deleted_by_id = {row.id: row for row in deleted_folders}
+    roots = [
+        row for row in deleted_folders
+        if row.parent_id is None or row.parent_id not in deleted_by_id
+    ]
+    deleted_files = list((await session.scalars(
+        select(VaultFileRow).where(
+            VaultFileRow.tenant_id == auth.tenant_id,
+            VaultFileRow.workspace_id == workspace_id,
+            VaultFileRow.deleted_at.is_not(None),
+        )
+    )).all())
+    response: list[dict[str, Any]] = []
+    for root in roots:
+        subtree = [
+            row for row in deleted_folders
+            if row.id == root.id or row.path.startswith(f"{root.path}/")
+        ]
+        subtree_ids = {row.id for row in subtree}
+        retained_files = sum(
+            file_row.folder_id in subtree_ids for file_row in deleted_files
+        )
+        response.append({
+            "folder_id": root.id,
+            "name": root.name,
+            "path": root.path,
+            "parent_id": root.parent_id,
+            "deleted_at": root.deleted_at,
+            "deleted_by": root.deleted_by,
+            "purge_at": root.deleted_at + timedelta(days=30),
+            "retained_folder_count": len(subtree),
+            "retained_file_count": retained_files,
+        })
+    return response
+
+
+async def _prepare_restored_file_ingestions(
+    session,
+    files: list[Any],
+) -> list[str]:
+    """Return durable ingestion ids needed after evidence is restored.
+
+    Soft deletion removes vector derivatives immediately. Restoring only the
+    PostgreSQL row would therefore leave a file claiming to be indexed while
+    search could not find it. Restores explicitly return the file to the
+    durable ingestion state machine.
+    """
+    from cyrenza.models import PendingIngestionRow
+
+    file_ids = [row.id for row in files]
+    if not file_ids:
+        return []
+    active_rows = list((await session.scalars(
+        select(PendingIngestionRow).where(
+            PendingIngestionRow.file_id.in_(file_ids),
+            PendingIngestionRow.status.in_(("pending", "processing", "retrying")),
+        )
+    )).all())
+    active_file_ids = {row.file_id for row in active_rows}
+    pending_ids = [row.id for row in active_rows]
+    for file_row in files:
+        file_row.indexing_status = "pending"
+        file_row.indexing_error = None
+        file_row.indexed_at = None
+        file_row.is_indexed = False
+        if file_row.id in active_file_ids:
+            continue
+        pending = PendingIngestionRow(
+            file_id=file_row.id,
+            tenant_id=file_row.tenant_id,
+            workspace_id=file_row.workspace_id,
+            storage_path=file_row.storage_path,
+            filename=file_row.filename,
+            document_type=file_row.document_type,
+            status="pending",
+        )
+        session.add(pending)
+        await session.flush()
+        pending_ids.append(pending.id)
+    return pending_ids
+
+
+def _spawn_restored_file_ingestions(pending_ids: list[str]) -> None:
+    from cyrenza.observability.task_manager import spawn
+    from cyrenza.vault.ingestion_task import ingest_vault_file
+
+    for pending_id in pending_ids:
+        spawn(
+            "vault_restore_ingest",
+            ingest_vault_file(pending_id=pending_id),
+        )
+
+
 @router.post(
     "/vault/files/{file_id}/restore", response_model=VaultFileRestoreResponse,
 )
@@ -484,7 +679,9 @@ async def restore_vault_file(
             restored_to_root = True
     file_row.deleted_at = None
     file_row.deleted_by = None
+    pending_ids = await _prepare_restored_file_ingestions(session, [file_row])
     await session.commit()
+    _spawn_restored_file_ingestions(pending_ids)
     return {
         "status": "restored",
         "file_id": file_id,
@@ -514,6 +711,7 @@ async def restore_vault_folder(
     if folder.deleted_at is None:
         return {"status": "not_deleted", "message": "Folder is not in trash"}
     restored_to_root = False
+    original_path = folder.path
     if folder.parent_id:
         parent = await session.get(VaultFolderRow, folder.parent_id)
         if parent is None or parent.deleted_at is not None:
@@ -542,7 +740,14 @@ async def restore_vault_folder(
     for file_row in files:
         file_row.deleted_at = None
         file_row.deleted_by = None
+    if restored_to_root:
+        folder.path = folder.name
+        for row in subtree:
+            if row.id != folder.id and row.path.startswith(f"{original_path}/"):
+                row.path = folder.path + row.path[len(original_path):]
+    pending_ids = await _prepare_restored_file_ingestions(session, files)
     await session.commit()
+    _spawn_restored_file_ingestions(pending_ids)
     return {
         "status": "restored",
         "folder_id": folder.id,
@@ -798,6 +1003,268 @@ async def get_vault_file(
     }
 
 
+@router.get("/vault/search", response_model=VaultSearchResponse)
+async def search_vault(
+    workspace_id: str = Query(..., min_length=1, max_length=36),
+    q: str = Query(..., min_length=3, max_length=300),
+    folder_id: str | None = Query(None, max_length=36),
+    document_type: str | None = Query(None, max_length=32),
+    deal_id: str | None = Query(None, max_length=36),
+    semantic_only: bool = Query(False),
+    limit: int = Query(20, ge=1, le=50),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    """Authenticated hybrid Vault search with source-opening coordinates."""
+    await require_workspace_member(workspace_id, auth, session, min_role="viewer")
+    from cyrenza.tools.vault.hybrid_search import hybrid_search
+
+    results = await hybrid_search(
+        query=q.strip(),
+        tenant_id=auth.tenant_id,
+        workspace_id=workspace_id,
+        db=session,
+        scope_folder_id=folder_id,
+        document_type=document_type,
+        limit=limit,
+        semantic=semantic_only,
+        auth=auth,
+        entity_type="deal" if deal_id else None,
+        entity_id=deal_id,
+    )
+    serialized = []
+    for row in results:
+        location = {
+            key: row.get(key)
+            for key in (
+                "chunk_id", "page", "section_path", "sheet_name",
+                "cell_range", "bounding_box",
+            )
+            if row.get(key) is not None
+        } or None
+        match_type = str(row.get("match_type") or "filename")
+        if match_type == "filename":
+            why = "Filename or folder matched"
+        elif match_type == "semantic":
+            why = "Document content matched"
+        else:
+            why = "Filename and document content matched"
+        serialized.append({
+            "file_id": row["file_id"],
+            "filename": row["filename"],
+            "document_type": row.get("document_type") or "other",
+            "size_bytes": row.get("size_bytes"),
+            "folder_id": row.get("folder_id"),
+            "folder_path": row.get("folder_path") or row.get("folder"),
+            "match_type": match_type,
+            "why_matched": why,
+            "snippet": row.get("snippet"),
+            "source_location": location,
+            "combined_score": float(row.get("combined_score") or 0),
+        })
+    return {
+        "query": q.strip(),
+        "count": len(serialized),
+        "results": serialized,
+        "capabilities": {"can_search": True, "can_open_source": True},
+        "provenance": {
+            "scope": "deal" if deal_id else "workspace",
+            "deal_id": deal_id,
+            "search_method": "hybrid",
+        },
+    }
+
+
+@router.get(
+    "/vault/files/{file_id}/evidence",
+    response_model=VaultEvidenceInspectionResponse,
+)
+async def inspect_vault_evidence(
+    file_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    """Canonical evidence inspection shared by Vault, Deals, Work and Decisions."""
+    file_detail = await get_vault_file(file_id, auth=auth, session=session)
+    await require_workspace_member(
+        file_detail["workspace_id"], auth, session, min_role="viewer",
+    )
+    from cyrenza.models import (
+        DealDecisionPackageRow,
+        DealDocumentInterpretationRunRow,
+        DealDocumentRelationshipRow,
+        DealDocumentRow,
+        DealProductionExceptionRow,
+        DealProfessionalWorkRow,
+        DealProfessionalWorkSubjectRow,
+        DocumentCandidateFactRow,
+        DocumentCandidateFactSourceRow,
+    )
+
+    documents = list((await session.scalars(select(DealDocumentRow).where(
+        DealDocumentRow.tenant_id == auth.tenant_id,
+        DealDocumentRow.vault_file_id == file_id,
+    ))).all())
+    document_ids = [row.id for row in documents]
+    runs = list((await session.scalars(select(DealDocumentInterpretationRunRow).where(
+        DealDocumentInterpretationRunRow.tenant_id == auth.tenant_id,
+        DealDocumentInterpretationRunRow.deal_document_id.in_(document_ids),
+    ).order_by(
+        DealDocumentInterpretationRunRow.deal_document_id,
+        DealDocumentInterpretationRunRow.created_at.desc(),
+    ))).all()) if document_ids else []
+    latest_runs: dict[str, Any] = {}
+    for run in runs:
+        latest_runs.setdefault(run.deal_document_id, run)
+
+    candidates = list((await session.scalars(select(DocumentCandidateFactRow).where(
+        DocumentCandidateFactRow.tenant_id == auth.tenant_id,
+        DocumentCandidateFactRow.deal_document_id.in_(document_ids),
+    ).order_by(DocumentCandidateFactRow.canonical_key))).all()) if document_ids else []
+    candidate_ids = [row.id for row in candidates]
+    source_rows = list((await session.scalars(
+        select(DocumentCandidateFactSourceRow).where(
+            DocumentCandidateFactSourceRow.tenant_id == auth.tenant_id,
+            DocumentCandidateFactSourceRow.candidate_fact_id.in_(candidate_ids),
+        ).order_by(DocumentCandidateFactSourceRow.created_at),
+    )).all()) if candidate_ids else []
+    sources_by_candidate: dict[str, list[dict[str, Any]]] = {}
+    for source in source_rows:
+        sources_by_candidate.setdefault(source.candidate_fact_id, []).append({
+            "deal_document_id": source.deal_document_id,
+            "page_number": source.page_number,
+            "sheet_name": source.sheet_name,
+            "table_name": source.table_name,
+            "row_label": source.row_label,
+            "column_label": source.column_label,
+            "cell_range": source.cell_range,
+            "bounding_box": source.bounding_box,
+            "source_locator": source.source_locator or {},
+            "quoted_text": source.quoted_text,
+            "source_hash": source.source_hash,
+        })
+
+    relationships = list((await session.scalars(select(DealDocumentRelationshipRow).where(
+        DealDocumentRelationshipRow.tenant_id == auth.tenant_id,
+        or_(
+            DealDocumentRelationshipRow.from_document_id.in_(document_ids),
+            DealDocumentRelationshipRow.to_document_id.in_(document_ids),
+        ),
+    ))).all()) if document_ids else []
+    work_subjects = list((await session.scalars(select(DealProfessionalWorkSubjectRow).where(
+        DealProfessionalWorkSubjectRow.tenant_id == auth.tenant_id,
+        DealProfessionalWorkSubjectRow.deal_document_id.in_(document_ids),
+    ))).all()) if document_ids else []
+    work_ids = sorted({row.professional_work_id for row in work_subjects})
+    work_rows = list((await session.scalars(select(DealProfessionalWorkRow).where(
+        DealProfessionalWorkRow.id.in_(work_ids),
+    ))).all()) if work_ids else []
+    packages = list((await session.scalars(select(DealDecisionPackageRow).where(
+        DealDecisionPackageRow.tenant_id == auth.tenant_id,
+        DealDecisionPackageRow.deal_id.in_({row.deal_id for row in documents}),
+    ))).all()) if documents else []
+    packages = [
+        row for row in packages
+        if set(row.supporting_deal_document_ids or []) & set(document_ids)
+    ]
+    exceptions = list((await session.scalars(select(DealProductionExceptionRow).where(
+        DealProductionExceptionRow.tenant_id == auth.tenant_id,
+        DealProductionExceptionRow.deal_document_id.in_(document_ids),
+        DealProductionExceptionRow.status == "open",
+    ))).all()) if document_ids else []
+
+    def fact(row: Any) -> dict[str, Any]:
+        return {
+            "candidate_fact_id": row.id,
+            "deal_id": row.deal_id,
+            "deal_document_id": row.deal_document_id,
+            "canonical_key": row.canonical_key,
+            "scope_type": row.scope_type,
+            "scope_id": row.scope_id,
+            "value": row.value,
+            "display_value": row.display_value,
+            "data_type": row.data_type,
+            "unit": row.unit,
+            "currency": row.currency,
+            "effective_date": row.effective_date,
+            "period": row.period or {},
+            "definition": row.definition,
+            "validation_status": row.validation_status,
+            "admission_status": row.admission_status,
+            "sources": sources_by_candidate.get(row.id, []),
+        }
+
+    unresolved = [fact(row) for row in candidates if row.admission_status not in {"admitted", "rejected"}]
+    unresolved.extend({
+        "production_exception_id": row.id,
+        "deal_id": row.deal_id,
+        "deal_document_id": row.deal_document_id,
+        "category": row.category,
+        "route": row.route,
+        "severity": row.severity,
+        "title": row.title,
+        "detail": row.detail,
+        "expected_actor_user_id": row.assigned_user_id,
+    } for row in exceptions)
+    versions = await list_file_versions(file_id, auth=auth, session=session)
+    return {
+        "file": file_detail,
+        "processing": {
+            "indexing_status": file_detail["indexing_status"],
+            "deal_documents": [{
+                "deal_document_id": row.id,
+                "deal_id": row.deal_id,
+                "document_kind": row.document_kind,
+                "extraction_status": row.extraction_status,
+                "review_status": row.review_status,
+                "latest_interpretation": ({
+                    "interpretation_run_id": latest_runs[row.id].id,
+                    "status": latest_runs[row.id].status,
+                    "outcome": latest_runs[row.id].outcome,
+                    "error": latest_runs[row.id].error,
+                    "completed_at": latest_runs[row.id].completed_at,
+                } if row.id in latest_runs else None),
+            } for row in documents],
+        },
+        "admitted_facts": [fact(row) for row in candidates if row.admission_status == "admitted"],
+        "unresolved_evidence": unresolved,
+        "document_relationships": [{
+            "relationship_id": row.id,
+            "deal_id": row.deal_id,
+            "from_document_id": row.from_document_id,
+            "to_document_id": row.to_document_id,
+            "relationship_type": row.relationship_type,
+            "status": row.status,
+            "effective_date": row.effective_date,
+            "rationale": row.rationale,
+        } for row in relationships],
+        "professional_work_uses": [{
+            "professional_work_id": row.id,
+            "deal_id": row.deal_id,
+            "title": row.title,
+            "assignment_type": row.assignment_type,
+            "status": row.status,
+        } for row in work_rows],
+        "decision_uses": [{
+            "decision_package_id": row.id,
+            "deal_id": row.deal_id,
+            "decision_gate_type": row.decision_gate_type,
+            "status": row.status,
+        } for row in packages],
+        "versions": versions,
+        "capabilities": {
+            "can_open_source": True,
+            "can_download": True,
+            "can_manage": auth.role in {"editor", "admin", "owner"},
+        },
+        "provenance": {
+            "canonical_file_id": file_id,
+            "deal_document_ids": document_ids,
+            "field_source_level": "exact_location",
+        },
+    }
+
+
 @router.patch(
     "/vault/files/{file_id}", response_model=VaultFileMutationResponse,
 )
@@ -985,7 +1452,9 @@ async def list_vault_files(
     workspace_id: str = Query(...),
     folder_id: str | None = Query(None),
     search: str | None = Query(None, min_length=2, max_length=200),
-    view: str | None = Query(None),
+    view: Literal[
+        "recently_added", "needs_attention", "needs_review", "unassigned",
+    ] | None = Query(None),
     deal_id: str | None = Query(None),
     property_id: str | None = Query(None),
     document_kind: str | None = Query(None, max_length=48),
@@ -1015,10 +1484,6 @@ async def list_vault_files(
 
     # Workspace membership enforcement (read-only).
     await require_workspace_member(workspace_id, auth, session, min_role="viewer")
-
-    valid_views = {None, "recently_added", "needs_review", "unassigned"}
-    if view not in valid_views:
-        raise HTTPException(422, "Unsupported Vault smart view")
 
     # Tranche 4: validate folder exists (or is the explicit root).
     if folder_id:
@@ -1060,11 +1525,14 @@ async def list_vault_files(
         DealDocumentRow.workspace_id == workspace_id,
         DealDocumentRow.vault_file_id == VaultFileRow.id,
     )
-    if view == "needs_review":
-        stmt = stmt.where(exists(deal_document_exists.where(or_(
-            DealDocumentRow.review_status.in_({"unreviewed", "needs_review", "rejected"}),
-            DealDocumentRow.extraction_status.in_({"pending", "processing", "failed"}),
-        ))))
+    if view in {"needs_attention", "needs_review"}:
+        stmt = stmt.where(or_(
+            VaultFileRow.indexing_status.in_({"failed", "unsupported"}),
+            exists(deal_document_exists.where(or_(
+                DealDocumentRow.review_status.in_({"unreviewed", "needs_review", "rejected"}),
+                DealDocumentRow.extraction_status.in_({"pending", "processing", "failed"}),
+            ))),
+        ))
     elif view == "unassigned":
         stmt = stmt.where(
             ~exists(deal_document_exists),
@@ -1956,12 +2424,14 @@ async def download_vault_file(
     mime_types_fallback = {
         "pdf": "application/pdf",
         "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "csv": "text/csv",
         "txt": "text/plain",
         "markdown": "text/markdown",
         "html": "text/html",
         "json": "application/json",
+        "eml": "message/rfc822",
         "image": "application/octet-stream",
     }
     content_type = (

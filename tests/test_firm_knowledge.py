@@ -343,14 +343,13 @@ def test_parse_classifier_output_handles_positive():
     raw = (
         "```json\n"
         '{"is_correction": true, "wrong_statement": "FY ends Dec 31",'
-        ' "correct_fact": "FY ends March 31", '
-        '"scope": "tenant", "confidence": 0.95}\n'
+        ' "correct_fact": "FY ends March 31", "confidence": 0.95}\n'
         "```"
     )
     detection = _parse_classifier_output(raw)
     assert detection.is_correction is True
     assert detection.correct_fact == "FY ends March 31"
-    assert detection.scope == "tenant"
+    assert detection.scope == "conversation"
     assert detection.confidence == pytest.approx(0.95)
 
 
@@ -370,8 +369,7 @@ async def test_detect_correction_full_path():
     fake_reply = (
         "```json\n"
         '{"is_correction": true, "wrong_statement": "X",'
-        ' "correct_fact": "actually Y", '
-        '"scope": "workspace", "confidence": 0.8}\n'
+        ' "correct_fact": "actually Y", "confidence": 0.8}\n'
         "```"
     )
     with patch(
@@ -384,7 +382,7 @@ async def test_detect_correction_full_path():
         )
     assert detection.is_correction
     assert detection.correct_fact == "actually Y"
-    assert detection.scope == "workspace"
+    assert detection.scope == "conversation"
 
 
 # ---------------------------------------------------------------
@@ -394,8 +392,7 @@ async def test_detect_correction_full_path():
 
 @pytest.mark.asyncio
 async def test_recall_for_system_prompt_respects_scope(db_session, monkeypatch):
-    """Seed three memories (conversation, workspace, tenant) and assert
-    recall_for_system_prompt only surfaces the scope-matching ones."""
+    """Only the current professional's current conversation is recalled."""
     await _seed_tenant(db_session)
     conv_a = "conv-aaaa"
 
@@ -408,42 +405,32 @@ async def test_recall_for_system_prompt_respects_scope(db_session, monkeypatch):
             scope="conversation", trigger="user_correction",
         ),
         MemoryRow(
-            id="m-ws", tenant_id=TENANT, user_id=USER,
-            workspace_id=WORKSPACE, conversation_id=None,
-            content="workspace scoped",
+            id="m-other-conv", tenant_id=TENANT, user_id=USER,
+            workspace_id=WORKSPACE, conversation_id="conv-bbbb",
+            content="other conversation scoped",
             memory_type="user_correction", importance=0.8,
-            scope="workspace", trigger="user_correction",
-        ),
-        MemoryRow(
-            id="m-tenant", tenant_id=TENANT, user_id=USER,
-            workspace_id="other-ws", conversation_id=None,
-            content="tenant scoped",
-            memory_type="user_correction", importance=0.8,
-            scope="tenant", trigger="user_correction",
+            scope="conversation", trigger="user_correction",
         ),
     ])
     await db_session.commit()
 
-    # Case 1: same workspace, same conversation → all three visible.
+    # Same conversation returns only its correction.
     block = await recall_for_system_prompt(
         tenant_id=TENANT, user_id=USER, workspace_id=WORKSPACE,
         conversation_id=conv_a, query="scoped", db=db_session,
         top_n=10,
     )
     assert "conversation scoped" in block
-    assert "workspace scoped" in block
-    assert "tenant scoped" in block
+    assert "other conversation scoped" not in block
 
-    # Case 2: different workspace → conversation + workspace hidden,
-    # tenant stays.
+    # A different conversation returns neither correction.
     block = await recall_for_system_prompt(
         tenant_id=TENANT, user_id=USER, workspace_id="other-ws",
         conversation_id="different-conv", query="scoped", db=db_session,
         top_n=10,
     )
     assert "conversation scoped" not in block
-    assert "workspace scoped" not in block
-    assert "tenant scoped" in block
+    assert "other conversation scoped" not in block
 
 
 # ---------------------------------------------------------------
@@ -452,7 +439,7 @@ async def test_recall_for_system_prompt_respects_scope(db_session, monkeypatch):
 
 
 def test_memory_vocab_constants():
-    assert MEMORY_SCOPES == ("conversation", "workspace", "tenant")
+    assert MEMORY_SCOPES == ("conversation",)
     assert MEMORY_TRIGGERS == ("user_correction",)
 
 
@@ -466,7 +453,7 @@ async def test_store_correction_skipped_on_low_confidence(db_session, monkeypatc
     )
     memory_id = await store_correction(
         detection=detection, tenant_id=TENANT, user_id=USER,
-        workspace_id=WORKSPACE, conversation_id=None, agent_id="cy-x",
+        workspace_id=WORKSPACE, conversation_id="conv-low", agent_id="cy-x",
         db=db_session,
     )
     assert memory_id is None
@@ -478,14 +465,11 @@ async def test_store_correction_happy_path(db_session, monkeypatch):
 
     detection = CorrectionDetection(
         is_correction=True, correct_fact="Fiscal year ends March 31.",
-        scope="tenant", confidence=0.9,
+        scope="user", confidence=0.9,
     )
-    # PR2.B2 — non-admin tenant-scope corrections get downgraded
-    # to workspace. Pass user_role="admin" to keep the legacy
-    # tenant-scope assertion below valid.
     memory_id = await store_correction(
         detection=detection, tenant_id=TENANT, user_id=USER,
-        workspace_id=WORKSPACE, conversation_id=None, agent_id="cy-x",
+        workspace_id=WORKSPACE, conversation_id="conv-store", agent_id="cy-x",
         user_role="admin",
         db=db_session,
     )
@@ -496,7 +480,7 @@ async def test_store_correction_happy_path(db_session, monkeypatch):
         _sel(MemoryRow).where(MemoryRow.id == memory_id),
     )).scalar_one()
     assert row.memory_type == "user_correction"
-    assert row.scope == "tenant"
+    assert row.scope == "conversation"
     assert row.trigger == "user_correction"
     assert row.auto_generated is True
     assert row.importance == pytest.approx(0.9)

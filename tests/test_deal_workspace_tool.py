@@ -18,6 +18,15 @@ def _context(*, deal_id: str | None = "deal-1") -> SimpleNamespace:
     )
 
 
+def test_schema_exposes_workspace_deal_resolution_without_guessing_ids() -> None:
+    tool = DealStateTool()
+    actions = tool.parameters["properties"]["action"]["enum"]
+
+    assert actions == ["status", "list", "resolve", "compare"]
+    assert tool.parameters["properties"]["deal_ids"]["maxItems"] == 8
+    assert "never invent" in tool.description.lower()
+
+
 @pytest.mark.asyncio
 async def test_requires_an_active_deal() -> None:
     result = await DealStateTool().execute(

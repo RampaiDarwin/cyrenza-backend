@@ -8,15 +8,29 @@ from decimal import Decimal
 
 import structlog
 
+from cyrenza.cre.document_production import (
+    build_extraction_coverage,
+    record_extraction_result,
+    select_active_mapping,
+)
 from cyrenza.cre.reconciliation import reconcile_lease_to_rent_roll
+from cyrenza.cre.review_validation import apply_core_row_validation
 from cyrenza.cre.source_tables import (
     SUPPORTED_CRE_TABLE_TYPES,
     read_cre_table_candidates,
     source_security_gate,
+    table_candidate_coverage,
+    table_candidate_is_complete,
     table_source_locator,
 )
 from cyrenza.cre.tables import replace_table_rows
-from cyrenza.models import DealDocumentRow, DealRow, LeaseRecordRow, VaultFileRow
+from cyrenza.models import (
+    DealDocumentRow,
+    DealRow,
+    LeaseRecordRow,
+    PropertyRow,
+    VaultFileRow,
+)
 from cyrenza.tools.vault.table_normalizer import parse_number
 
 logger = structlog.get_logger(__name__)
@@ -56,6 +70,13 @@ async def ingest_lease_document(
                     metadata = dict(document.metadata_ or {})
                     metadata["cre_extraction_error"] = str(exc)[:500]
                     document.metadata_ = metadata
+                    await record_extraction_result(
+                        session,
+                        document=document,
+                        extractor="lease",
+                        status="failed",
+                        error=str(exc)[:500],
+                    )
                     await session.commit()
         # rationale: failure-status persistence is best-effort and must preserve the ingestion error
         except Exception:
@@ -72,6 +93,10 @@ async def _ingest(deal_document_id: str, *, session_factory) -> LeaseIngestionRe
             )
         file_row = await session.get(VaultFileRow, document.vault_file_id)
         deal = await session.get(DealRow, document.deal_id)
+        property_row = (
+            await session.get(PropertyRow, deal.property_id)
+            if deal and deal.property_id else None
+        )
         if file_row is None or deal is None:
             return LeaseIngestionResult(
                 status="failed", error="Deal or Vault source not found",
@@ -92,7 +117,14 @@ async def _ingest(deal_document_id: str, *, session_factory) -> LeaseIngestionRe
         document.extraction_status = "processing"
         await session.commit()
         candidates = await read_cre_table_candidates(file_row, max_rows=5000)
-        table = _select_table(candidates)
+        governed = await _select_governed_table(
+            session,
+            candidates=candidates,
+            document=document,
+            deal=deal,
+            property_row=property_row,
+        )
+        table = governed[0] if governed else _select_table(candidates)
         if table is None:
             error = (
                 "Required lease-abstract columns were not recognized"
@@ -102,16 +134,59 @@ async def _ingest(deal_document_id: str, *, session_factory) -> LeaseIngestionRe
             metadata = dict(document.metadata_ or {})
             metadata["cre_extraction_error"] = error
             document.metadata_ = metadata
+            await record_extraction_result(
+                session,
+                document=document,
+                extractor="lease",
+                status="needs_mapping",
+                error=error,
+            )
             await session.commit()
             return LeaseIngestionResult(
                 status="needs_mapping",
                 error=error,
             )
 
+        if not table_candidate_is_complete(table):
+            source_coverage = table_candidate_coverage(table)
+            error = (
+                "Lease source coverage is incomplete; no partial rows were admitted"
+            )
+            document.extraction_status = "requires_advanced"
+            metadata = dict(document.metadata_ or {})
+            metadata["cre_extraction_error"] = error
+            metadata["cre_source_coverage"] = source_coverage
+            document.metadata_ = metadata
+            await record_extraction_result(
+                session,
+                document=document,
+                extractor="lease",
+                status="partial",
+                coverage={"lease": {
+                    **source_coverage,
+                    "required_target_field_coverage": 0.0,
+                    "row_yield": 0.0,
+                    "output_row_count": 0,
+                }},
+                error=error,
+            )
+            await session.commit()
+            return LeaseIngestionResult(
+                status="requires_advanced", error=error,
+            )
+
         normalized = table.get("normalized") or {}
         headers = list(normalized.get("headers") or table.get("headers") or [])
         source_rows = list(normalized.get("rows") or table.get("rows") or [])
-        mapping = _map_headers(headers)
+        mapping = governed[1] if governed else _map_headers(headers)
+        mapping_row = governed[2] if governed else None
+        source_mapping = (
+            governed[3]
+            if governed else {
+                str(headers[index] or "").strip(): target
+                for target, index in mapping.items()
+            }
+        )
         if not _mapping_is_usable(mapping):
             document.extraction_status = "needs_mapping"
             metadata = dict(document.metadata_ or {})
@@ -120,6 +195,13 @@ async def _ingest(deal_document_id: str, *, session_factory) -> LeaseIngestionRe
                 "Required lease-abstract columns were not recognized"
             )
             document.metadata_ = metadata
+            await record_extraction_result(
+                session,
+                document=document,
+                extractor="lease",
+                status="needs_mapping",
+                error="Required lease-abstract columns were not recognized",
+            )
             await session.commit()
             return LeaseIngestionResult(
                 status="needs_mapping",
@@ -135,6 +217,8 @@ async def _ingest(deal_document_id: str, *, session_factory) -> LeaseIngestionRe
         )
         if not rows:
             raise RuntimeError("No lease records remained after normalization")
+        for row in rows:
+            apply_core_row_validation(row, "lease")
         await replace_table_rows(
             session,
             tenant_id=document.tenant_id,
@@ -149,6 +233,8 @@ async def _ingest(deal_document_id: str, *, session_factory) -> LeaseIngestionRe
         metadata = dict(document.metadata_ or {})
         metadata.update({
             "cre_header_mapping": mapping,
+            "cre_header_mapping_source": "firm" if mapping_row else "system",
+            "cre_header_mapping_id": mapping_row.id if mapping_row else None,
             "cre_normalization_notes": list(normalized.get("notes") or []),
             "cre_row_count": len(rows),
             "cre_extraction_quality": dict(table.get("quality") or {}),
@@ -157,12 +243,64 @@ async def _ingest(deal_document_id: str, *, session_factory) -> LeaseIngestionRe
         metadata.pop("cre_extraction_error", None)
         document.metadata_ = metadata
         document.extraction_status = "extracted"
+        coverage = build_extraction_coverage(
+            table_name="lease",
+            headers=headers,
+            source_rows=source_rows,
+            source_mapping=source_mapping,
+            output_rows=rows,
+            mapping=mapping_row,
+        )
+        await record_extraction_result(
+            session,
+            document=document,
+            extractor="lease",
+            status="extracted",
+            coverage={"lease": coverage},
+        )
         await session.commit()
         return LeaseIngestionResult(
             status="extracted",
             row_count=len(rows),
             variance_count=len(variances),
         )
+
+
+async def _select_governed_table(
+    session, *, candidates, document, deal, property_row,
+):
+    ranked = []
+    for candidate in candidates:
+        normalized = candidate.get("normalized") or {}
+        headers = list(normalized.get("headers") or candidate.get("headers") or [])
+        selected = await select_active_mapping(
+            session,
+            document=document,
+            deal=deal,
+            property_row=property_row,
+            table_name="lease",
+            headers=headers,
+        )
+        if selected is None:
+            continue
+        mapping_row, source_mapping = selected
+        header_indexes = {
+            str(header or "").strip(): index for index, header in enumerate(headers)
+        }
+        mapping = {
+            target: header_indexes[source]
+            for source, target in source_mapping.items()
+            if source in header_indexes
+        }
+        if _mapping_is_usable(mapping):
+            rows = list(normalized.get("rows") or candidate.get("rows") or [])
+            ranked.append((len(mapping), len(rows), candidate, mapping, mapping_row, source_mapping))
+    if not ranked:
+        return None
+    _score, _rows, candidate, mapping, mapping_row, source_mapping = max(
+        ranked, key=lambda item: (item[0], item[1]),
+    )
+    return candidate, mapping, mapping_row, source_mapping
 
 
 def _map_headers(headers: list[str]) -> dict[str, int]:

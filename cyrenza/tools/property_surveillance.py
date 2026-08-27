@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import date
-from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
@@ -11,15 +10,17 @@ from sqlalchemy.exc import IntegrityError
 
 from cyrenza.cre.property_performance import (
     PropertyPerformanceConflictError,
-    approve_performance_period,
-    create_lifecycle_deal,
     create_surveillance_review,
     evaluate_property_covenants,
 )
+from cyrenza.cre.surveillance_evidence import (
+    SurveillanceEvidenceError,
+    build_surveillance_metrics,
+)
 from cyrenza.models import (
+    DealProfessionalWorkRow,
     DealRow,
     DealUnderwritingRunRow,
-    PropertyCovenantDefinitionRow,
     PropertyCovenantResultRow,
     PropertyPerformancePeriodRow,
     PropertyRow,
@@ -39,10 +40,10 @@ class PropertySurveillanceTool(BaseTool):
     @property
     def description(self) -> str:
         return (
-            "Record and approve actual Property performance, manage deterministic "
-            "debt covenants, compare actuals with approved underwriting and business "
-            "plan, and open a linked asset-review, refinance, or workout Deal when a "
-            "material surveillance exception requires it."
+            "Record evidence-bound actual Property performance, test active "
+            "deterministic covenants, and compare an approved period with approved "
+            "underwriting and plan baselines. Cyrenza cannot approve a period, "
+            "activate a covenant, or open a new lifecycle Deal."
         )
 
     @property
@@ -53,31 +54,23 @@ class PropertySurveillanceTool(BaseTool):
                 "action": {
                     "type": "string",
                     "enum": [
-                        "status", "record_period", "approve_period", "add_covenant",
-                        "test_covenants", "run_surveillance", "open_lifecycle_deal",
+                        "status", "record_period", "test_covenants", "run_surveillance",
                     ],
                 },
                 "period_id": {"type": "string"},
+                "professional_work_id": {"type": "string"},
                 "period_start": {"type": "string"},
                 "period_end": {"type": "string"},
                 "period_type": {"type": "string"},
-                "actual_metrics": {"type": "object"},
-                "budget_metrics": {"type": "object"},
-                "business_plan_metrics": {"type": "object"},
-                "operating_statement": {"type": "object"},
-                "rent_roll_summary": {"type": "object"},
-                "debt_snapshot": {"type": "object"},
-                "valuation_snapshot": {"type": "object"},
-                "capex_snapshot": {"type": "object"},
-                "source_links": {"type": "object"},
-                "covenant": {"type": "object"},
+                "metric_bindings": {
+                    "type": "object",
+                    "description": (
+                        "Map section.metric_path to a current admitted extracted_field_id."
+                    ),
+                    "additionalProperties": {"type": "string"},
+                },
                 "baseline_underwriting_run_id": {"type": "string"},
                 "materiality_thresholds": {"type": "object"},
-                "surveillance_review_id": {"type": "string"},
-                "lifecycle_deal_type": {
-                    "type": "string", "enum": ["asset_review", "refinance", "workout"],
-                },
-                "reason": {"type": "string"},
             },
             "required": ["action"],
         }
@@ -86,8 +79,6 @@ class PropertySurveillanceTool(BaseTool):
         action = str(args.get("action") or "")
         if action == "status":
             return ToolAuthorizationRequirement("viewer", "read")
-        if action == "approve_period":
-            return ToolAuthorizationRequirement("admin", "approve_property_performance")
         return ToolAuthorizationRequirement("editor", "record_property_performance")
 
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
@@ -97,6 +88,11 @@ class PropertySurveillanceTool(BaseTool):
                 "The active Deal is not linked to a Property.", code=ErrorCode.VALIDATION,
             )
         action = str(args.get("action") or "")
+        if action in {"approve_period", "add_covenant", "open_lifecycle_deal"}:
+            return ToolResult.error(
+                "That Property-governance action is reserved to an authenticated user action.",
+                code=ErrorCode.PERMISSION,
+            )
         if action == "status":
             periods = list((await ctx.db.scalars(select(PropertyPerformancePeriodRow).where(
                 PropertyPerformancePeriodRow.property_id == prop.id,
@@ -111,20 +107,42 @@ class PropertySurveillanceTool(BaseTool):
             })
         if action == "record_period":
             try:
+                work_id = str(
+                    args.get("professional_work_id")
+                    or ctx.professional_work_id
+                    or ""
+                )
+                work = await ctx.db.scalar(select(DealProfessionalWorkRow).where(
+                    DealProfessionalWorkRow.id == work_id,
+                    DealProfessionalWorkRow.tenant_id == ctx.tenant_id,
+                    DealProfessionalWorkRow.deal_id == deal.id,
+                )) if work_id else None
+                if work is None or work.status in {"completed", "cancelled"}:
+                    raise ValueError(
+                        "professional_work_id is required before recording surveillance"
+                    )
+                metric_payload, source_links = await build_surveillance_metrics(
+                    ctx.db,
+                    tenant_id=ctx.tenant_id,
+                    deal_id=deal.id,
+                    property_id=prop.id,
+                    metric_bindings=dict(args.get("metric_bindings") or {}),
+                )
                 recorded_period = PropertyPerformancePeriodRow(
                     tenant_id=ctx.tenant_id, workspace_id=ctx.workspace_id,
-                    property_id=prop.id, period_start=_date(args.get("period_start")),
+                    property_id=prop.id, professional_work_id=work.id,
+                    period_start=_date(args.get("period_start")),
                     period_end=_date(args.get("period_end")),
                     period_type=str(args.get("period_type") or "monthly"), status="draft",
-                    actual_metrics=dict(args.get("actual_metrics") or {}),
-                    budget_metrics=dict(args.get("budget_metrics") or {}),
-                    business_plan_metrics=dict(args.get("business_plan_metrics") or {}),
-                    operating_statement=dict(args.get("operating_statement") or {}),
-                    rent_roll_summary=dict(args.get("rent_roll_summary") or {}),
-                    debt_snapshot=dict(args.get("debt_snapshot") or {}),
-                    valuation_snapshot=dict(args.get("valuation_snapshot") or {}),
-                    capex_snapshot=dict(args.get("capex_snapshot") or {}),
-                    source_links=dict(args.get("source_links") or {}),
+                    actual_metrics=metric_payload["actual_metrics"],
+                    budget_metrics=metric_payload["budget_metrics"],
+                    business_plan_metrics=metric_payload["business_plan_metrics"],
+                    operating_statement=metric_payload["operating_statement"],
+                    rent_roll_summary=metric_payload["rent_roll_summary"],
+                    debt_snapshot=metric_payload["debt_snapshot"],
+                    valuation_snapshot=metric_payload["valuation_snapshot"],
+                    capex_snapshot=metric_payload["capex_snapshot"],
+                    source_links=source_links,
                     created_by_user_id=ctx.user_id,
                 )
                 if recorded_period.period_end < recorded_period.period_start:
@@ -141,7 +159,7 @@ class PropertySurveillanceTool(BaseTool):
                     "That Property reporting period already exists.",
                     code=ErrorCode.VALIDATION,
                 )
-            except ValueError as exc:
+            except (ValueError, SurveillanceEvidenceError) as exc:
                 await ctx.db.rollback()
                 return ToolResult.error(str(exc), code=ErrorCode.VALIDATION)
 
@@ -149,27 +167,6 @@ class PropertySurveillanceTool(BaseTool):
         if action in {"approve_period", "test_covenants", "run_surveillance"} and period is None:
             return ToolResult.error("Property performance period not found.", code=ErrorCode.NOT_FOUND)
         try:
-            if action == "approve_period":
-                await approve_performance_period(ctx.db, period=period, user_id=ctx.user_id)
-                await ctx.db.commit()
-                return ToolResult.success(_period(period), preview_text="Property period approved")
-            if action == "add_covenant":
-                payload = dict(args.get("covenant") or {})
-                covenant = PropertyCovenantDefinitionRow(
-                    tenant_id=ctx.tenant_id, workspace_id=ctx.workspace_id,
-                    property_id=prop.id, name=str(payload["name"]),
-                    covenant_type=str(payload["covenant_type"]),
-                    metric_path=str(payload["metric_path"]), operator=str(payload["operator"]),
-                    threshold=Decimal(str(payload["threshold"])), unit=payload.get("unit"),
-                    effective_from=_date(payload["effective_from"]),
-                    effective_to=_date(payload.get("effective_to")) if payload.get("effective_to") else None,
-                    cure_terms=dict(payload.get("cure_terms") or {}),
-                    source_links=dict(payload.get("source_links") or {}),
-                    status="active", created_by_user_id=ctx.user_id,
-                )
-                ctx.db.add(covenant)
-                await ctx.db.commit()
-                return ToolResult.success({"covenant_id": covenant.id, "name": covenant.name})
             if action == "test_covenants":
                 rows = await evaluate_property_covenants(
                     ctx.db, prop=prop, period=period, user_id=ctx.user_id,
@@ -182,6 +179,11 @@ class PropertySurveillanceTool(BaseTool):
                 )
                 if run is None or run.deal_id != deal.id or run.tenant_id != ctx.tenant_id:
                     return ToolResult.error("Approved baseline analysis not found.", code=ErrorCode.NOT_FOUND)
+                if run.status != "completed" or run.review_status != "approved":
+                    return ToolResult.error(
+                        "Surveillance requires an approved completed baseline analysis.",
+                        code=ErrorCode.VALIDATION,
+                    )
                 surveillance_review = await create_surveillance_review(
                     ctx.db, prop=prop, period=period, baseline_deal=deal,
                     baseline_run=run, user_id=ctx.user_id,
@@ -192,22 +194,6 @@ class PropertySurveillanceTool(BaseTool):
                     _surveillance(surveillance_review),
                     preview_text="Property surveillance completed",
                 )
-            if action == "open_lifecycle_deal":
-                review = await ctx.db.get(
-                    PropertySurveillanceReviewRow, str(args.get("surveillance_review_id") or ""),
-                )
-                if review is None or review.property_id != prop.id or review.tenant_id != ctx.tenant_id:
-                    return ToolResult.error("Surveillance review not found.", code=ErrorCode.NOT_FOUND)
-                next_deal = await create_lifecycle_deal(
-                    ctx.db, review=review, prop=prop, baseline_deal=deal,
-                    user_id=ctx.user_id, deal_type=str(args.get("lifecycle_deal_type") or ""),
-                    reason=str(args.get("reason") or "Material surveillance exception"),
-                )
-                await ctx.db.commit()
-                return ToolResult.success({
-                    "deal_id": next_deal.id, "deal_type": next_deal.deal_type,
-                    "property_id": prop.id, "name": next_deal.name,
-                }, preview_text=f"Opened {next_deal.deal_type.replace('_', ' ')} Deal")
         except (ValueError, KeyError, PropertyPerformanceConflictError) as exc:
             await ctx.db.rollback()
             return ToolResult.error(str(exc), code=ErrorCode.VALIDATION)
@@ -239,7 +225,8 @@ def _period(row):
     return {
         "period_id": row.id, "period_start": row.period_start,
         "period_end": row.period_end, "period_type": row.period_type,
-        "status": row.status, "actual_metrics": row.actual_metrics or {},
+        "status": row.status, "professional_work_id": row.professional_work_id,
+        "actual_metrics": row.actual_metrics or {},
         "budget_metrics": row.budget_metrics or {},
         "business_plan_metrics": row.business_plan_metrics or {},
         "source_links": row.source_links or {},

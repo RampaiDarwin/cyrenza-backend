@@ -9,7 +9,7 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import (
@@ -139,10 +139,9 @@ class UserRow(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     __table_args__ = (
-        Index("ix_users_tenant_email", "tenant_id", "email", unique=True),
+        Index("ix_users_email", func.lower(email), unique=True),
         Index(
-            "ix_users_tenant_identity_provider_external_id",
-            "tenant_id",
+            "ix_users_identity_provider_external_id",
             "identity_provider",
             "external_id",
             unique=True,
@@ -167,6 +166,14 @@ class WorkspaceRow(Base):
 
     __table_args__ = (
         Index("ix_workspaces_tenant_slug", "tenant_id", "slug", unique=True),
+        Index(
+            "ix_workspaces_personal_owner",
+            "tenant_id",
+            "owner_id",
+            unique=True,
+            postgresql_where=text("is_personal"),
+            sqlite_where=text("is_personal = 1"),
+        ),
     )
 
 
@@ -223,7 +230,7 @@ class PropertyRow(Base):
     )
     area_unit: Mapped[str | None] = mapped_column(String(8), nullable=True)
     currency: Mapped[str] = mapped_column(
-        String(3), nullable=False, default="ZAR", server_default="ZAR",
+        String(3), nullable=False, default="XXX", server_default="XXX",
     )
     metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
     created_by_user_id: Mapped[str | None] = mapped_column(
@@ -266,6 +273,7 @@ class DealRow(Base):
     deal_code: Mapped[str | None] = mapped_column(String(80), nullable=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     deal_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    subject_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
     stage: Mapped[str] = mapped_column(
         String(32), nullable=False, default="intake", server_default="intake",
     )
@@ -273,7 +281,11 @@ class DealRow(Base):
         String(24), nullable=False, default="active", server_default="active",
     )
     currency: Mapped[str] = mapped_column(
-        String(3), nullable=False, default="ZAR", server_default="ZAR",
+        String(3), nullable=False, default="XXX", server_default="XXX",
+    )
+    headline_amount_type: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    headline_amount: Mapped[Decimal | None] = mapped_column(
+        Numeric(24, 6), nullable=True,
     )
     target_price: Mapped[Decimal | None] = mapped_column(
         Numeric(24, 6), nullable=True,
@@ -303,6 +315,123 @@ class DealRow(Base):
         Index("ix_deals_workspace_stage", "workspace_id", "stage"),
         Index("ix_deals_property_status", "property_id", "status"),
         Index("ix_deals_tenant_updated", "tenant_id", "updated_at"),
+    )
+
+
+class DealOriginRow(Base):
+    """The commercial origination context for one Deal."""
+    __tablename__ = "deal_origins"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    channel: Mapped[str] = mapped_column(String(64), nullable=False)
+    relationship: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    reference: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint("deal_id", name="uq_deal_origin_deal"),
+        Index("ix_deal_origins_workspace_channel", "workspace_id", "channel"),
+    )
+
+
+class DealParticipantRow(Base):
+    """A commercial party participating in a Deal, not a workspace permission."""
+    __tablename__ = "deal_participants"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    role: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    position: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    created_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_deal_participants_deal_position", "deal_id", "position"),
+        Index("ix_deal_participants_workspace_role", "workspace_id", "role"),
+        Index("ix_deal_participants_name", "tenant_id", "name"),
+    )
+
+
+class DealCriticalDateRow(Base):
+    """A typed commercial deadline or milestone belonging to one Deal."""
+    __tablename__ = "deal_critical_dates"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    date_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    date_value: Mapped[date] = mapped_column("date", Date, nullable=False)
+    label: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    position: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    created_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_deal_critical_dates_deal_date", "deal_id", "date"),
+        Index(
+            "ix_deal_critical_dates_workspace_type_date",
+            "workspace_id", "date_type", "date",
+        ),
     )
 
 
@@ -401,6 +530,11 @@ class DealProfessionalWorkRow(Base):
     owner_user_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
     )
+    reviewer_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    attention_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    next_action: Mapped[str | None] = mapped_column(Text, nullable=True)
     version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default="1",
     )
@@ -425,6 +559,7 @@ class DealProfessionalWorkRow(Base):
         Index("ix_professional_work_deal_status", "deal_id", "status", "updated_at"),
         Index("ix_professional_work_workspace_type", "workspace_id", "assignment_type"),
         Index("ix_professional_work_owner_due", "owner_user_id", "due_at"),
+        Index("ix_professional_work_reviewer_status", "reviewer_user_id", "status"),
     )
 
 
@@ -542,11 +677,19 @@ class DealProfessionalWorkComponentRow(Base):
         nullable=False,
     )
     component_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    document_interpretation_run_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("deal_document_interpretation_runs.id", ondelete="CASCADE"),
+        nullable=True,
+    )
     tabular_review_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("deal_tabular_reviews.id", ondelete="CASCADE"), nullable=True,
     )
     analysis_run_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("deal_underwriting_runs.id", ondelete="CASCADE"), nullable=True,
+    )
+    valuation_run_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("deal_valuation_runs.id", ondelete="CASCADE"), nullable=True,
     )
     diligence_issue_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("deal_diligence_issues.id", ondelete="CASCADE"), nullable=True,
@@ -566,15 +709,22 @@ class DealProfessionalWorkComponentRow(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "(CASE WHEN tabular_review_id IS NOT NULL THEN 1 ELSE 0 END + "
+            "(CASE WHEN document_interpretation_run_id IS NOT NULL THEN 1 ELSE 0 END + "
+            "CASE WHEN tabular_review_id IS NOT NULL THEN 1 ELSE 0 END + "
             "CASE WHEN analysis_run_id IS NOT NULL THEN 1 ELSE 0 END + "
+            "CASE WHEN valuation_run_id IS NOT NULL THEN 1 ELSE 0 END + "
             "CASE WHEN diligence_issue_id IS NOT NULL THEN 1 ELSE 0 END + "
             "CASE WHEN deliverable_id IS NOT NULL THEN 1 ELSE 0 END) = 1",
             name="ck_professional_work_component_one_target",
         ),
         Index("ix_professional_work_components_work", "professional_work_id", "component_type"),
+        Index(
+            "ix_professional_work_components_interpretation",
+            "document_interpretation_run_id",
+        ),
         Index("ix_professional_work_components_tabular", "tabular_review_id"),
         Index("ix_professional_work_components_analysis", "analysis_run_id"),
+        Index("ix_professional_work_components_valuation", "valuation_run_id"),
         Index("ix_professional_work_components_issue", "diligence_issue_id"),
         Index("ix_professional_work_components_deliverable", "deliverable_id"),
     )
@@ -593,13 +743,19 @@ class DealIntakeRow(Base):
     workspace_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("workspaces.id"), nullable=False,
     )
+    conversation_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True,
+    )
     status: Mapped[str] = mapped_column(
         String(32), nullable=False, default="draft", server_default="draft",
     )
-    source_type: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="local", server_default="local",
+    evidence_mode: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="none", server_default="none",
     )
     proposal: Mapped[dict] = mapped_column(JSONB, default=dict)
+    proposal_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
     document_summary: Mapped[dict] = mapped_column(JSONB, default=dict)
     attention_items: Mapped[list] = mapped_column(JSONB, default=list)
     processing_errors: Mapped[list] = mapped_column(JSONB, default=list)
@@ -738,6 +894,16 @@ class DealDocumentRow(Base):
     review_status: Mapped[str] = mapped_column(
         String(24), nullable=False, default="unreviewed", server_default="unreviewed",
     )
+    relevance_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="unreviewed", server_default="unreviewed",
+    )
+    relevance_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    relevance_reviewed_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    relevance_reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
     is_primary: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false",
     )
@@ -759,6 +925,513 @@ class DealDocumentRow(Base):
         Index(
             "ix_deal_documents_review",
             "tenant_id", "extraction_status", "review_status",
+        ),
+    )
+
+
+class FirmDocumentMappingRow(Base):
+    """An explicitly activated Firm mapping from source headers to CRE fields."""
+    __tablename__ = "firm_document_mappings"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1",
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="draft", server_default="draft",
+    )
+    document_kind: Mapped[str] = mapped_column(String(48), nullable=False)
+    table_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    deal_type: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    asset_class: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    match_headers: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    field_mapping: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False,
+    )
+    activated_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    activated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    retired_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "workspace_id", "name", "version",
+            name="uq_firm_document_mapping_version",
+        ),
+        Index(
+            "ix_firm_document_mappings_lookup",
+            "workspace_id", "document_kind", "table_name", "status",
+        ),
+    )
+
+
+class DealDocumentExtractionRunRow(Base):
+    """One durable measurement of a Deal-document extraction attempt."""
+    __tablename__ = "deal_document_extraction_runs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    deal_document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_documents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    extractor: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    mapping_ids: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    coverage: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    row_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    exception_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    completed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_document_extraction_runs_document",
+            "deal_document_id", "created_at",
+        ),
+        Index(
+            "ix_document_extraction_runs_deal_status", "deal_id", "status",
+        ),
+    )
+
+
+class DealProductionExceptionRow(Base):
+    """A durable exception with one constitutional responsibility owner."""
+    __tablename__ = "deal_production_exceptions"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    deal_document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_documents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    extraction_run_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("deal_document_extraction_runs.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    exception_key: Mapped[str] = mapped_column(String(200), nullable=False)
+    table_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    category: Mapped[str] = mapped_column(String(48), nullable=False)
+    route: Mapped[str] = mapped_column(String(32), nullable=False)
+    severity: Mapped[str] = mapped_column(String(24), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="open", server_default="open",
+    )
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    detail: Mapped[str] = mapped_column(Text, nullable=False)
+    context: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    assigned_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    resolution: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolved_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "route IN ('system_production', 'client_evidence', "
+            "'professional_judgment')",
+            name="ck_deal_production_exception_route",
+        ),
+        UniqueConstraint(
+            "deal_document_id", "exception_key",
+            name="uq_deal_production_exception_key",
+        ),
+        Index(
+            "ix_deal_production_exceptions_deal", "deal_id", "status", "route",
+        ),
+        Index(
+            "ix_deal_production_exceptions_document",
+            "deal_document_id", "status",
+        ),
+    )
+
+
+class VaultDocumentStructureRow(Base):
+    """Canonical, parser-independent structure for one exact Vault file version."""
+
+    __tablename__ = "vault_document_structures"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    vault_file_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("vault_files.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    representation_version: Mapped[str] = mapped_column(
+        String(32), nullable=False,
+    )
+    source_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    document_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False)
+    nodes: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    metrics: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "vault_file_id", "representation_version", "source_hash",
+            name="uq_vault_document_structure_version",
+        ),
+        Index(
+            "ix_vault_document_structures_file",
+            "vault_file_id", "updated_at",
+        ),
+    )
+
+
+class DealDocumentInterpretationRunRow(Base):
+    """Durable end-to-end processing attempt for one Deal document.
+
+    The row is both the user-visible interpretation receipt and the durable
+    queue boundary.  ``queued``/``retrying`` rows survive a process exit and
+    are reclaimed by the scheduler; a worker owns the row only while it is in
+    ``processing``.  The completed record therefore describes the exact
+    specialist-table and general interpretation attempt that produced the
+    current Deal evidence.
+    """
+
+    __tablename__ = "deal_document_interpretation_runs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    deal_document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_documents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    structure_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("vault_document_structures.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="queued", server_default="queued",
+    )
+    attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0",
+    )
+    max_attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=3, server_default="3",
+    )
+    next_retry_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    outcome: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    declared_document_kind: Mapped[str] = mapped_column(String(48), nullable=False)
+    predicted_document_kind: Mapped[str | None] = mapped_column(
+        String(48), nullable=True,
+    )
+    classification_confidence: Mapped[float | None] = mapped_column(
+        Float, nullable=True,
+    )
+    classification_candidates: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list,
+    )
+    classification_requires_confirmation: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false",
+    )
+    evidence_contract_kind: Mapped[str | None] = mapped_column(
+        String(48), nullable=True,
+    )
+    evidence_contract_version: Mapped[str | None] = mapped_column(
+        String(32), nullable=True,
+    )
+    metrics: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_document_interpretation_runs_document",
+            "deal_document_id", "created_at",
+        ),
+        Index(
+            "ix_document_interpretation_runs_outcome",
+            "tenant_id", "outcome", "created_at",
+        ),
+        Index(
+            "ix_document_interpretation_runs_retry",
+            "status", "next_retry_at", "started_at",
+        ),
+    )
+
+
+class DocumentCandidateFactRow(Base):
+    """Typed evidence candidate kept separate from authoritative Deal facts."""
+
+    __tablename__ = "document_candidate_facts"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    deal_document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_documents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    interpretation_run_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("deal_document_interpretation_runs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    canonical_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    scope_type: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="deal", server_default="deal",
+    )
+    scope_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    value: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    display_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    data_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    unit: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    effective_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    period: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    definition: Mapped[str | None] = mapped_column(Text, nullable=True)
+    extraction_method: Mapped[str] = mapped_column(String(40), nullable=False)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    alternatives: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    validation_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="pending", server_default="pending",
+    )
+    validation_findings: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list,
+    )
+    admission_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="candidate", server_default="candidate",
+    )
+    admitted_field_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("extracted_fields.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    reviewed_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_document_candidate_facts_run",
+            "interpretation_run_id", "validation_status",
+        ),
+        Index(
+            "ix_document_candidate_facts_deal_key",
+            "deal_id", "canonical_key", "admission_status",
+        ),
+    )
+
+
+class DocumentCandidateFactSourceRow(Base):
+    """Verified canonical-node location supporting a candidate fact."""
+
+    __tablename__ = "document_candidate_fact_sources"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    candidate_fact_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("document_candidate_facts.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    deal_document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_documents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    canonical_node_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    page_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sheet_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    table_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    row_label: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    column_label: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    cell_range: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    bounding_box: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    source_locator: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict,
+    )
+    quoted_text: Mapped[str] = mapped_column(Text, nullable=False)
+    source_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index("ix_candidate_fact_sources_fact", "candidate_fact_id"),
+        Index("ix_candidate_fact_sources_document", "deal_document_id"),
+    )
+
+
+class DealDocumentRelationshipRow(Base):
+    """Proposed or confirmed authority relationship between Deal documents."""
+
+    __tablename__ = "deal_document_relationships"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    from_document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_documents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    to_document_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_documents.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    relationship_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="proposed", server_default="proposed",
+    )
+    effective_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    evidence: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    rationale: Mapped[str | None] = mapped_column(Text, nullable=True)
+    confirmed_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "from_document_id", "to_document_id", "relationship_type",
+            name="uq_deal_document_relationship",
+        ),
+        Index(
+            "ix_deal_document_relationships_deal",
+            "deal_id", "status", "relationship_type",
         ),
     )
 
@@ -851,6 +1524,9 @@ class ExtractedFieldSourceRow(Base):
     column_label: Mapped[str | None] = mapped_column(String(160), nullable=True)
     cell_range: Mapped[str | None] = mapped_column(String(48), nullable=True)
     bounding_box: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    source_locator: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict,
+    )
     quoted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -1042,6 +1718,12 @@ class RentRollEntryRow(Base):
     source_locator: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     raw_values: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    validation_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="pending", server_default="pending",
+    )
+    validation_findings: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list,
+    )
     review_status: Mapped[str] = mapped_column(
         String(24), nullable=False, default="unreviewed", server_default="unreviewed",
     )
@@ -1062,6 +1744,7 @@ class RentRollEntryRow(Base):
             "deal_document_id", "record_key", name="uq_rent_roll_document_record",
         ),
         Index("ix_rent_roll_deal_status", "deal_id", "occupancy_status"),
+        Index("ix_rent_roll_deal_validation", "deal_id", "validation_status"),
         Index("ix_rent_roll_deal_review", "deal_id", "review_status"),
     )
 
@@ -1106,6 +1789,12 @@ class OperatingStatementLineRow(Base):
     source_locator: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     raw_values: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    validation_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="pending", server_default="pending",
+    )
+    validation_findings: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list,
+    )
     review_status: Mapped[str] = mapped_column(
         String(24), nullable=False, default="unreviewed", server_default="unreviewed",
     )
@@ -1129,6 +1818,9 @@ class OperatingStatementLineRow(Base):
         Index(
             "ix_operating_statement_deal_period",
             "deal_id", "period_end", "normalized_category",
+        ),
+        Index(
+            "ix_operating_statement_deal_validation", "deal_id", "validation_status",
         ),
         Index("ix_operating_statement_deal_review", "deal_id", "review_status"),
     )
@@ -1182,6 +1874,12 @@ class LeaseRecordRow(Base):
     source_locator: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     raw_values: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    validation_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="pending", server_default="pending",
+    )
+    validation_findings: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list,
+    )
     review_status: Mapped[str] = mapped_column(
         String(24), nullable=False, default="unreviewed", server_default="unreviewed",
     )
@@ -1203,6 +1901,7 @@ class LeaseRecordRow(Base):
         ),
         Index("ix_lease_records_deal_tenant", "deal_id", "tenant_name"),
         Index("ix_lease_records_deal_current", "deal_id", "is_current"),
+        Index("ix_lease_records_deal_validation", "deal_id", "validation_status"),
         Index("ix_lease_records_deal_review", "deal_id", "review_status"),
     )
 
@@ -1230,6 +1929,12 @@ class DealReviewTableRow(Base):
     source_locator: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     raw_values: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    validation_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="pending", server_default="pending",
+    )
+    validation_findings: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list,
+    )
     review_status: Mapped[str] = mapped_column(
         String(24), nullable=False, default="unreviewed", server_default="unreviewed",
     )
@@ -1258,6 +1963,10 @@ class DealReviewTableRow(Base):
         Index(
             "ix_deal_review_rows_table_status",
             "deal_id", "table_name", "review_status",
+        ),
+        Index(
+            "ix_deal_review_rows_table_validation",
+            "deal_id", "table_name", "validation_status",
         ),
         Index(
             "ix_deal_review_rows_document",
@@ -1293,6 +2002,9 @@ class DealTabularReviewRow(Base):
     source_strategy: Mapped[str] = mapped_column(
         String(32), nullable=False, default="selected", server_default="selected",
     )
+    context_sources: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list,
+    )
     status: Mapped[str] = mapped_column(
         String(24), nullable=False, default="draft", server_default="draft",
     )
@@ -1305,6 +2017,16 @@ class DealTabularReviewRow(Base):
     )
     owner_user_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("users.id"), nullable=False,
+    )
+    accepted_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    accepted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    acceptance_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    acceptance_snapshot: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict,
     )
     created_by_user_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("users.id"), nullable=False,
@@ -1441,6 +2163,9 @@ class DealTabularCellRow(Base):
     )
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     basis: Mapped[str | None] = mapped_column(Text, nullable=True)
+    provenance_sources: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list,
+    )
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_stale: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     is_locked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
@@ -1482,6 +2207,9 @@ class DealTabularCellSourceRow(Base):
     column_label: Mapped[str | None] = mapped_column(String(160), nullable=True)
     cell_range: Mapped[str | None] = mapped_column(String(48), nullable=True)
     bounding_box: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    source_locator: Mapped[dict] = mapped_column(
+        JSONB, nullable=False, default=dict,
+    )
     quoted_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
@@ -1640,6 +2368,71 @@ class FirmTabularTemplateRow(Base):
     __table_args__ = (
         UniqueConstraint("workspace_id", "name", "version", name="uq_firm_tabular_template_version"),
         Index("ix_firm_tabular_templates_workspace_active", "workspace_id", "is_active"),
+    )
+
+
+class DealValuationRunRow(Base):
+    """One deterministic valuation analysis over admitted facts and explicit assumptions."""
+
+    __tablename__ = "deal_valuation_runs"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id"), nullable=False,
+    )
+    deal_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False,
+    )
+    professional_work_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_professional_work.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="completed", server_default="completed",
+    )
+    review_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="pending", server_default="pending",
+    )
+    valuation_date: Mapped[date] = mapped_column(Date, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    methods: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    source_snapshot: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    assumptions: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    market_evidence: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    method_results: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    conclusion: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    warnings: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    input_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False,
+    )
+    completed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "professional_work_id", "input_hash",
+            name="uq_deal_valuation_work_input",
+        ),
+        Index("ix_deal_valuation_runs_deal", "deal_id", "created_at"),
+        Index("ix_deal_valuation_runs_review", "tenant_id", "review_status"),
+        Index("ix_deal_valuation_runs_work", "professional_work_id", "created_at"),
     )
 
 
@@ -2130,6 +2923,14 @@ class DealProductionDeliverableRow(Base):
     )
     deliverable_type: Mapped[str] = mapped_column(String(64), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
+    evidence_class: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="controlled_proof",
+        server_default="controlled_proof",
+    )
+    evaluation_mode: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="controlled_fixture",
+        server_default="controlled_fixture",
+    )
     status: Mapped[str] = mapped_column(
         String(24), nullable=False, default="draft", server_default="draft",
     )
@@ -2199,6 +3000,9 @@ class ProductionDeliverableVersionRow(Base):
     change_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     produced_by: Mapped[str] = mapped_column(
         String(24), nullable=False, default="cyrenza", server_default="cyrenza",
+    )
+    manual_production_intervention_count: Mapped[int | None] = mapped_column(
+        Integer, nullable=True,
     )
     created_by_user_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False,
@@ -2329,7 +3133,7 @@ class EvaluationFindingRow(Base):
 
 
 class HumanReviewSessionRow(Base):
-    """Measured active professional-review time for one deliverable version."""
+    """Measured customer professional-review time for one deliverable version."""
     __tablename__ = "human_review_sessions"
 
     id: Mapped[str] = mapped_column(
@@ -2349,9 +3153,6 @@ class HumanReviewSessionRow(Base):
         String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False,
     )
     reviewer_role: Mapped[str] = mapped_column(String(80), nullable=False)
-    reviewer_party: Mapped[str] = mapped_column(
-        String(24), nullable=False, default="cyrenza", server_default="cyrenza",
-    )
     review_layer: Mapped[str] = mapped_column(String(32), nullable=False)
     status: Mapped[str] = mapped_column(
         String(24), nullable=False, default="active", server_default="active",
@@ -2525,7 +3326,7 @@ class ProductionLearningEventRow(Base):
 
 
 class ProductionRoleCostRateRow(Base):
-    """Sensitive workspace rate card used only for production-cost measurement."""
+    """Customer workspace role rate used only for review-cost measurement."""
     __tablename__ = "production_role_cost_rates"
 
     id: Mapped[str] = mapped_column(
@@ -2538,9 +3339,6 @@ class ProductionRoleCostRateRow(Base):
         String(36), ForeignKey("workspaces.id"), nullable=False,
     )
     role_name: Mapped[str] = mapped_column(String(80), nullable=False)
-    reviewer_party: Mapped[str] = mapped_column(
-        String(24), nullable=False, default="cyrenza", server_default="cyrenza",
-    )
     hourly_cost: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     effective_from: Mapped[date] = mapped_column(Date, nullable=False)
@@ -2554,12 +3352,12 @@ class ProductionRoleCostRateRow(Base):
 
     __table_args__ = (
         UniqueConstraint(
-            "workspace_id", "reviewer_party", "role_name", "effective_from",
+            "workspace_id", "role_name", "effective_from",
             name="uq_prod_role_cost_effective",
         ),
         Index(
             "ix_prod_role_cost_workspace",
-            "workspace_id", "reviewer_party", "role_name",
+            "workspace_id", "role_name",
         ),
     )
 
@@ -2859,6 +3657,10 @@ class PropertyPerformancePeriodRow(Base):
     property_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("properties.id", ondelete="CASCADE"), nullable=False,
     )
+    professional_work_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_professional_work.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
     period_start: Mapped[date] = mapped_column(Date, nullable=False)
     period_end: Mapped[date] = mapped_column(Date, nullable=False)
     period_type: Mapped[str] = mapped_column(String(24), nullable=False)
@@ -3045,6 +3847,10 @@ class PropertySurveillanceReviewRow(Base):
     property_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("properties.id", ondelete="CASCADE"), nullable=False,
     )
+    professional_work_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("deal_professional_work.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
     performance_period_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("property_performance_periods.id", ondelete="RESTRICT"), nullable=False,
     )
@@ -3197,6 +4003,82 @@ class MessageRow(Base):
     )
 
 
+class UserActionRequestRow(Base):
+    """A durable, authenticated boundary for an action reserved to a user.
+
+    The assistant may create a request, but it cannot resolve one. Resolution
+    is recorded only when the next authenticated request carries the exact
+    action identifier and a permitted option (or an allowed free-form answer).
+    """
+
+    __tablename__ = "user_action_requests"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4()),
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id"), nullable=False,
+    )
+    workspace_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False,
+    )
+    conversation_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False,
+    )
+    # The assistant message is persisted at the end of a streaming turn, so
+    # this is an audit correlation identifier rather than an immediate FK.
+    message_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    deal_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("deals.id", ondelete="SET NULL"), nullable=True,
+    )
+    professional_work_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("deal_professional_work.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    action_kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    reason: Mapped[str] = mapped_column(String(40), nullable=False)
+    prompt_text: Mapped[str] = mapped_column(Text, nullable=False)
+    options: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    default_option_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    allow_freeform: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false",
+    )
+    request_payload: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    target: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="pending", server_default="pending",
+    )
+    selected_option_id: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    response_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    requested_by_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False,
+    )
+    resolved_by_user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(),
+        onupdate=func.now(), nullable=False,
+    )
+
+    __table_args__ = (
+        Index(
+            "ix_user_action_requests_conversation",
+            "conversation_id", "status", "created_at",
+        ),
+        Index(
+            "ix_user_action_requests_work",
+            "professional_work_id", "status", "created_at",
+        ),
+    )
+
+
 class VaultFileRow(Base):
     __tablename__ = "vault_files"
 
@@ -3334,12 +4216,19 @@ class VaultDocumentPageRow(Base):
     processing_state: Mapped[str] = mapped_column(String(24), nullable=False)
     extraction_method: Mapped[str] = mapped_column(String(40), nullable=False)
     extraction_version: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="reader-v2", server_default="reader-v2",
+        String(32), nullable=False, default="reader-v3", server_default="reader-v3",
     )
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     width: Mapped[float | None] = mapped_column(Float, nullable=True)
     height: Mapped[float | None] = mapped_column(Float, nullable=True)
     rotation: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    rotation_applied: Mapped[float] = mapped_column(
+        Float, nullable=False, default=0, server_default="0",
+    )
+    is_truncated: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false",
+    )
+    warnings: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     text_length: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     layout_regions: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     error: Mapped[str | None] = mapped_column(String(1000), nullable=True)
@@ -4031,10 +4920,11 @@ class MemoryRow(Base):
     conversation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    # Tranche 8 — memory scope + provenance (Loop C).
+    # Private Assistant correction context.
     # * ``scope`` gates visibility across conversations / workspaces.
-    #   Values: 'conversation' | 'workspace' | 'tenant'. Workspace is
-    #   the default (matches the pre-T8 visibility semantics).
+    #   The only admitted value is ``conversation``. Personal presentation
+    #   preferences live on UserRow.preferences; Deal facts live in Deal
+    #   state; institutional knowledge lives in Firm Intelligence.
     # * ``trigger`` names the source that created this memory:
     #   'extraction' (automatic conversation extractor), 'user_correction'
     #   (Loop C correction detector), 'consolidation' (entity
@@ -4045,7 +4935,7 @@ class MemoryRow(Base):
     #   action. Used by admin surfaces to sort and by ranking.
     scope: Mapped[str] = mapped_column(
         String(16), nullable=False,
-        server_default="workspace", default="workspace",
+        server_default="conversation", default="conversation",
     )
     trigger: Mapped[str | None] = mapped_column(String(32), nullable=True)
     auto_generated: Mapped[bool] = mapped_column(
@@ -4073,6 +4963,10 @@ class MemoryRow(Base):
     )
 
     __table_args__ = (
+        CheckConstraint(
+            "scope = 'conversation'",
+            name="ck_memories_private_conversation_scope",
+        ),
         Index("ix_memories_tenant_user", "tenant_id", "user_id"),
         Index("ix_memories_tenant_agent", "tenant_id", "agent_id"),
         Index("ix_memories_tenant_scope", "tenant_id", "scope"),
@@ -4168,6 +5062,9 @@ class InvitationRow(Base):
     token: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
     provider_invitation_id: Mapped[str | None] = mapped_column(
         String(100), nullable=True,
+    )
+    workspace_assignments: Mapped[list[dict]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]",
     )
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending, accepted, expired, cancelled
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -4694,6 +5591,14 @@ class ConnectorConfigRow(Base):
         DateTime(timezone=True), nullable=True,
     )
     sync_count: Mapped[int] = mapped_column(Integer, default=0)
+    verification_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="unverified",
+        server_default="unverified",
+    )
+    verification_checked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    verification_report: Mapped[dict] = mapped_column(JSONB, default=dict)
     config: Mapped[dict] = mapped_column(JSONB, default=dict)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_by: Mapped[str] = mapped_column(
@@ -4760,6 +5665,40 @@ class InlineFile(BaseModel):
     size_bytes: int = Field(0, ge=0)
 
 
+class ProfessionalWorkSelection(BaseModel):
+    """A bounded selection inside the current professional work surface.
+
+    These identifiers are navigation context, not new Deal facts.  The
+    authoritative values continue to live in the native Tabular, Analysis,
+    diligence, production and evidence records.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal[
+        "tabular_cell",
+        "tabular_row",
+        "tabular_column",
+        "analysis_input",
+        "analysis_result",
+        "diligence_issue",
+        "deliverable_version",
+        "source_evidence",
+    ]
+    ids: list[str] = Field(..., min_length=1, max_length=500)
+
+
+class ProfessionalWorkContext(BaseModel):
+    """The user's current focus inside an already-authorised Deal."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    professional_work_id: str = Field(..., min_length=1, max_length=36)
+    surface: Literal["tabular", "analysis", "diligence", "deliverable"]
+    component_id: str | None = Field(None, max_length=36)
+    selection: ProfessionalWorkSelection | None = None
+
+
 
 class ChatRequest(BaseModel):
     message: str = Field("", max_length=100_000)
@@ -4788,6 +5727,11 @@ class ChatRequest(BaseModel):
     show_thinking: bool = True
     # Optional CRE deal context for Home conversations.
     deal_id: str | None = Field(None, max_length=36)
+    # Optional bounded-work focus.  The API validates this against the active
+    # Deal before the context reaches the Assistant.  Conversation intent can
+    # therefore move between Deal Position and a native working surface
+    # without asking the model to guess identifiers.
+    professional_context: ProfessionalWorkContext | None = None
 
     # 2026-05-11 — structured-decision choice response. Carried when
     # the user clicked an option from a ChoicePicker rendered after
@@ -4809,12 +5753,62 @@ class ChoiceResponse(BaseModel):
     freeform_text: str | None = None
 
 
+class AssistantPresentationColumnOut(BaseModel):
+    """One bounded column in an Assistant collection or comparison."""
+
+    key: str
+    label: str
+    align: Literal["left", "right"] | None = None
+
+
+class AssistantPresentationReferenceOut(BaseModel):
+    """An authoritative resource that can be opened from a result row."""
+
+    kind: Literal["vault_file"]
+    id: str
+    title: str
+
+
+class AssistantPresentationRowOut(BaseModel):
+    """One bounded row in an Assistant presentation."""
+
+    id: str | None = None
+    href: str | None = None
+    reference: AssistantPresentationReferenceOut | None = None
+    values: dict[str, str | int | float | bool | None] = Field(default_factory=dict)
+
+
+class AssistantPresentationOut(BaseModel):
+    """The only structured tool result admitted to the customer wire."""
+
+    presentation_id: str | None = None
+    kind: Literal["collection", "comparison"]
+    title: str
+    summary: str | None = None
+    columns: list[AssistantPresentationColumnOut] = Field(default_factory=list)
+    rows: list[AssistantPresentationRowOut] = Field(default_factory=list)
+    empty_message: str | None = None
+
+
+class AssistantToolCallOut(BaseModel):
+    """Safe live/reload projection of private Assistant execution state."""
+
+    tool_use_id: str
+    tool_name: str
+    display_label: str | None = None
+    preview_text: str | None = None
+    is_error: bool = False
+    execution_time_ms: float | None = None
+    full_size_bytes: int | None = None
+    presentation: AssistantPresentationOut | None = None
+
+
 class ChatResponse(BaseModel):
     conversation_id: str
     message_id: str
     agent_id: str
     content: str
-    tool_calls: list[dict[str, Any]] = Field(default_factory=list)
+    tool_calls: list[AssistantToolCallOut] = Field(default_factory=list)
     artifact: ArtifactInfo | None = None
     usage: UsageInfo | None = None
     # Set when the non-streaming pipeline ended in a fatal error (e.g. all LLM
@@ -4845,6 +5839,7 @@ class ConversationSummary(BaseModel):
     title: str | None = None
     agent_id: str | None = None
     deal_id: str | None = None
+    active_professional_context: ProfessionalWorkContext | None = None
     message_count: int = 0
     created_at: datetime
     updated_at: datetime
@@ -4857,7 +5852,32 @@ class ArtifactOut(BaseModel):
     format: str
     size_bytes: int = 0
     download_url: str | None = None
+    material_state: str | None = None
     created_at: datetime
+
+
+class PendingUserActionOut(BaseModel):
+    """One unresolved, authenticated action required from the user.
+
+    Conversation reloads return this record so a clarification, evidence
+    request, or reserved-authority handoff cannot disappear with the SSE
+    connection that first announced it.
+    """
+
+    choice_id: str
+    prompt_text: str
+    options: list[dict[str, Any]] = Field(default_factory=list)
+    default_option_id: str | None = None
+    allow_freeform: bool = False
+    timeout_seconds: int | None = None
+    action_kind: str
+    reason: str
+    required_document_kinds: list[str] = Field(default_factory=list)
+    accepted_extensions: list[str] = Field(default_factory=list)
+    multiple: bool = True
+    target: dict[str, Any] = Field(default_factory=dict)
+    message_id: str | None = None
+    requested_at: datetime
 
 
 class ConversationDetail(BaseModel):
@@ -4865,12 +5885,74 @@ class ConversationDetail(BaseModel):
     title: str | None = None
     agent_id: str | None = None
     deal_id: str | None = None
+    active_professional_context: ProfessionalWorkContext | None = None
     model: str | None = None
     messages: list[MessageOut]
     artifacts: list[ArtifactOut] = Field(default_factory=list)
+    pending_user_action: PendingUserActionOut | None = None
     total_messages: int = 0
     created_at: datetime
     updated_at: datetime
+
+
+class ContextManifestItem(BaseModel):
+    layer: str
+    fragment_type: str
+    source_type: str
+    source_name: str
+    score: float
+    tokens: int
+
+
+class ActiveWorkspaceContext(BaseModel):
+    workspace_id: str
+    name: str | None = None
+
+
+class ActiveFirmContext(BaseModel):
+    firm_id: str
+    name: str | None = None
+
+
+class ActiveDealContext(BaseModel):
+    deal_id: str
+    name: str
+    deal_type: str
+
+
+class ActiveProfessionalWorkContext(BaseModel):
+    professional_work_id: str
+    title: str
+    assignment_type: str
+    status: str
+
+
+class ActiveSurfaceContext(BaseModel):
+    name: Literal["tabular", "analysis", "diligence", "deliverable"] | None = None
+    component_id: str | None = None
+
+
+class ActiveSelectionContext(BaseModel):
+    kind: str
+    count: int
+
+
+class ActiveAssistantContext(BaseModel):
+    firm: ActiveFirmContext
+    workspace: ActiveWorkspaceContext
+    deal: ActiveDealContext | None = None
+    professional_work: ActiveProfessionalWorkContext | None = None
+    surface: ActiveSurfaceContext | None = None
+    selection: ActiveSelectionContext | None = None
+
+
+class AssistantContextManifest(BaseModel):
+    items: list[ContextManifestItem] = Field(default_factory=list)
+    by_layer: dict[str, int] = Field(default_factory=dict)
+    total_tokens: int = 0
+    token_budget: int = 0
+    degraded_reason: str | None = None
+    active_context: ActiveAssistantContext | None = None
 
 
 class MessageOut(BaseModel):
@@ -4879,7 +5961,7 @@ class MessageOut(BaseModel):
     content: str
     agent_id: str | None = None
     model: str | None = None
-    tool_calls: list[dict[str, Any]] = Field(default_factory=list)
+    tool_calls: list[AssistantToolCallOut] = Field(default_factory=list)
     thinking_content: str | None = None
     thinking_tokens: int = 0
     attachments: dict[str, Any] | None = None
@@ -4889,13 +5971,13 @@ class MessageOut(BaseModel):
     # without re-streaming. Empty list when the assistant message
     # carried no resolved markers (user / system / legacy rows).
     citations: list[dict[str, Any]] = Field(default_factory=list)
-    # M3.4 — memory-spine transparency manifest: what the firm /
-    # individual / agent-learned / conversation layers actually recalled
-    # for this turn (see cyrenza.pipeline.context.build_context_manifest).
-    # None for user / system / pre-M3.4 rows. Surfaced as a typed field
+    # Auxiliary-context transparency manifest: workspace context, evidence,
+    # controlled personal preferences and conversation context used for this
+    # turn (see cyrenza.pipeline.context.build_context_manifest).
+    # None for user / system / legacy rows. Surfaced as a typed field
     # so the FE reads an explicit contract rather than digging into
     # ``metadata``; carries no file_ids.
-    context_manifest: dict[str, Any] | None = None
+    context_manifest: AssistantContextManifest | None = None
     # Custom message metadata. Frontend echoes specific keys verbatim:
     # orchestration_state, provider_switch, approval_history, citations,
     # safety_warnings, token_breakdown, stop_reason, partial, recoverable,
@@ -5042,6 +6124,18 @@ class VaultTrashFileResponse(BaseModel):
     deleted_at: datetime
     deleted_by: str | None = None
     purge_at: datetime
+
+
+class VaultTrashFolderResponse(BaseModel):
+    folder_id: str
+    name: str
+    path: str
+    parent_id: str | None = None
+    deleted_at: datetime
+    deleted_by: str | None = None
+    purge_at: datetime
+    retained_folder_count: int = 1
+    retained_file_count: int = 0
 
 
 class VaultFileRestoreResponse(BaseModel):

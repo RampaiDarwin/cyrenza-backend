@@ -53,10 +53,123 @@ def _needs_high_fidelity_retry(
     document_type: str,
     pages: tuple[dict, ...],
 ) -> bool:
-    """Retry only PDFs whose first isolated pass left unreadable pages."""
+    """Retry image-based evidence with any unsafe or incomplete page."""
 
-    return document_type == "pdf" and any(
-        page.get("state") == "ocr_required" for page in pages
+    return document_type in {"pdf", "image"} and any(
+        page.get("state") not in {"native_text", "ocr_complete"}
+        or page.get("truncated")
+        for page in pages
+    )
+
+
+def _unsafe_page_spec(pages: tuple[dict, ...]) -> str | None:
+    unsafe = sorted({
+        int(page.get("page_number") or 0)
+        for page in pages
+        if (
+            page.get("state") not in {"native_text", "ocr_complete"}
+            or page.get("truncated")
+        )
+        and int(page.get("page_number") or 0) > 0
+    })
+    return ",".join(str(page_number) for page_number in unsafe) or None
+
+
+def _page_recovery_score(pages: tuple[dict, ...]) -> tuple[int, int, float]:
+    safe = sum(
+        page.get("state") in {"native_text", "ocr_complete"}
+        and not page.get("truncated") for page in pages
+    )
+    unsafe = len(pages) - safe
+    minimum_confidence = min(
+        (float(page.get("confidence") or 0) for page in pages),
+        default=0.0,
+    )
+    return safe, -unsafe, minimum_confidence
+
+
+def _pages_safe_for_indexing(pages: tuple[dict, ...]) -> bool:
+    return bool(pages) and all(
+        page.get("state") in {"native_text", "ocr_complete"}
+        and not page.get("truncated")
+        for page in pages
+    )
+
+
+def _merge_page_recoveries(primary, retry):
+    """Select the strongest extraction independently for every page."""
+    from cyrenza.vault.parser_boundary import IsolatedTextResult
+
+    if not primary.pages or not retry.pages:
+        return (
+            retry
+            if _page_recovery_score(retry.pages) > _page_recovery_score(
+                primary.pages,
+            )
+            else primary
+        )
+    primary_by_page = {
+        int(page.get("page_number") or position): page
+        for position, page in enumerate(primary.pages, start=1)
+    }
+    retry_by_page = {
+        int(page.get("page_number") or position): page
+        for position, page in enumerate(retry.pages, start=1)
+    }
+    selected: list[dict] = []
+    sources: list[str] = []
+    for page_number in sorted(set(primary_by_page) | set(retry_by_page)):
+        original = primary_by_page.get(page_number)
+        recovered = retry_by_page.get(page_number)
+        if original is None:
+            chosen, source = recovered, "retry"
+        elif recovered is None:
+            chosen, source = original, "primary"
+        elif _individual_page_score(recovered) > _individual_page_score(original):
+            chosen, source = recovered, "retry"
+        else:
+            chosen, source = original, "primary"
+        if chosen is not None:
+            selected.append(dict(chosen))
+            sources.append(source)
+    if not selected:
+        return primary
+    text = "\n\n".join(
+        str(page.get("text") or "").strip()
+        for page in selected if str(page.get("text") or "").strip()
+    )
+    if not text:
+        return primary
+    source_set = set(sources)
+    if source_set == {"primary"}:
+        return primary
+    if source_set == {"retry"}:
+        return retry
+    return IsolatedTextResult(
+        text=text,
+        extraction_method="pagewise_high_fidelity_merge",
+        ocr_used=bool(primary.ocr_used or retry.ocr_used),
+        pages=tuple(selected),
+    )
+
+
+def _individual_page_score(page: dict) -> tuple[int, int, int, float, int]:
+    state = str(page.get("state") or "")
+    state_rank = {
+        "native_text": 5,
+        "ocr_complete": 4,
+        "native_low_confidence": 3,
+        "ocr_low_confidence": 2,
+        "ocr_required": 1,
+        "unreadable": 0,
+    }.get(state, 0)
+    safe = state in {"native_text", "ocr_complete"}
+    return (
+        int(safe and not page.get("truncated")),
+        int(not page.get("truncated")),
+        state_rank,
+        float(page.get("confidence") or 0),
+        len(str(page.get("text") or "")),
     )
 
 
@@ -136,6 +249,16 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
         pending.attempts += 1
 
         file_row_entry = await session.get(VaultFileRow, pending.file_id)
+        if file_row_entry is None or file_row_entry.deleted_at is not None:
+            pending.status = "cancelled"
+            pending.completed_at = now
+            pending.next_retry_at = None
+            pending.last_error = (
+                "vault_file_missing" if file_row_entry is None
+                else "vault_file_deleted"
+            )
+            await session.commit()
+            return
         if file_row_entry and file_row_entry.security_status == "clean":
             file_row_entry.indexing_status = "processing"
         await session.commit()
@@ -205,6 +328,13 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                 file_row_entry.security_scan_error = None
                 file_row_entry.security_scanned_at = datetime.now(UTC)
                 file_row_entry.indexing_status = "processing"
+                if file_row_entry.parent_file_id:
+                    previous = await session.get(
+                        VaultFileRow, file_row_entry.parent_file_id,
+                    )
+                    if previous is not None:
+                        previous.is_latest = False
+                    file_row_entry.is_latest = True
                 deal_documents = (
                     await session.execute(
                         select(DealDocumentRow).where(
@@ -231,7 +361,9 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                             file_id=file_row_entry.id,
                             error=str(cleanup_error)[:200],
                         )
-                _schedule_cre_document_extraction(deal_documents, file_row_entry)
+                await _schedule_cre_document_extraction(
+                    session, deal_documents, file_row_entry,
+                )
 
             try:
                 isolated = await extract_text_isolated(
@@ -251,14 +383,16 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                                 file_row_entry.storage_backend
                                 if file_row_entry else None
                             ),
+                            pages=_unsafe_page_spec(isolated.pages),
                             strategy="hi_fi",
                         )
-                        if len(retry.text.strip()) > len(isolated.text.strip()):
-                            isolated = retry
+                        merged = _merge_page_recoveries(isolated, retry)
+                        if merged is not isolated:
+                            isolated = merged
                             logger.info(
                                 "ingestion_high_fidelity_retry_recovered",
                                 file_id=pending.file_id,
-                                extraction_method=retry.extraction_method,
+                                extraction_method=isolated.extraction_method,
                             )
                     except ParserBoundaryError as retry_error:
                         logger.warning(
@@ -311,6 +445,30 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                     "ingestion_unsupported",
                     file_id=pending.file_id,
                     filename=pending.filename,
+                )
+                return
+
+            if isolated.pages and not _pages_safe_for_indexing(isolated.pages):
+                unsafe_pages = [
+                    int(page.get("page_number") or 0)
+                    for page in isolated.pages
+                    if page.get("state") not in {"native_text", "ocr_complete"}
+                    or page.get("truncated")
+                ]
+                pending.status = "completed"
+                pending.completed_at = datetime.now(UTC)
+                if file_row_entry:
+                    file_row_entry.indexing_status = "failed"
+                    file_row_entry.indexing_error = (
+                        "OCR quality gate blocked indexing; unsafe page(s): "
+                        + ", ".join(str(page) for page in unsafe_pages[:100])
+                    )
+                    file_row_entry.is_indexed = False
+                await session.commit()
+                logger.warning(
+                    "ingestion_ocr_quality_blocked",
+                    file_id=pending.file_id,
+                    unsafe_pages=unsafe_pages,
                 )
                 return
 
@@ -390,6 +548,33 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                 pending.last_error = f"vector_store_unavailable: {str(vsu)[:200]}"
                 await session.commit()
                 return
+
+            # A user may move evidence to Trash while OCR or embedding is in
+            # flight. Never resurrect searchable derivatives for a deleted
+            # file after the delete endpoint already removed them.
+            if file_row_entry:
+                await session.refresh(file_row_entry)
+                if file_row_entry.deleted_at is not None:
+                    try:
+                        from cyrenza.rag.vector_store import get_vector_store
+                        store = await get_vector_store()
+                        await store.delete_by_source(
+                            pending.file_id, pending.tenant_id,
+                        )
+                    # rationale: deletion cleanup spans the configured vector
+                    # backend and is best-effort after the file was trashed.
+                    except Exception as cleanup_error:
+                        logger.warning(
+                            "deleted_file_post_ingestion_cleanup_failed",
+                            file_id=pending.file_id,
+                            error=str(cleanup_error)[:200],
+                        )
+                    pending.status = "cancelled"
+                    pending.completed_at = datetime.now(UTC)
+                    pending.next_retry_at = None
+                    pending.last_error = "vault_file_deleted_during_ingestion"
+                    await session.commit()
+                    return
 
             # Success — flip statuses.
             if file_row_entry:
@@ -478,13 +663,25 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
             await session.commit()
 
 
-def _schedule_cre_document_extraction(deal_documents, vault_file) -> None:
-    """Start CRE extraction only after the Vault security decision is clean."""
+async def _schedule_cre_document_extraction(
+    session, deal_documents, vault_file,
+) -> None:
+    """Commit durable CRE work only after the Vault source is clean."""
     from cyrenza.cre.deal_documents import schedule_deal_document_ingestion
+    from cyrenza.cre.document_processing import enqueue_ready_deal_document
+
+    scheduled = []
     for document in deal_documents:
-        # The source Vault file has just passed scanning and is therefore safe
-        # to hand to the same dispatcher used by direct Deal links.
-        schedule_deal_document_ingestion(document, vault_file)
+        run = await enqueue_ready_deal_document(
+            session, document=document, vault_file=vault_file,
+        )
+        if run is not None:
+            scheduled.append((document, run.id))
+    await session.commit()
+    for document, run_id in scheduled:
+        schedule_deal_document_ingestion(
+            document, vault_file, run_id=run_id,
+        )
 
 
 def _schedule_old_version_cleanup(*, parent_id: str, tenant_id: str) -> None:
@@ -661,6 +858,9 @@ async def store_and_ingest(
     folder: str | None,
     session,
     source_connector: str | None = None,
+    source_connector_id: str | None = None,
+    source_reference: str | None = None,
+    source_path: str | None = None,
     *,
     provenance_source: str | None = None,
     firm_knowledge_class: str | None = None,
@@ -690,8 +890,10 @@ async def store_and_ingest(
 
     Returns the file_id.
     """
+    from sqlalchemy import select
+
     from cyrenza.config import get_settings
-    from cyrenza.models import PendingIngestionRow, VaultFileRow
+    from cyrenza.models import PendingIngestionRow, VaultFileRow, VaultFolderRow
     from cyrenza.security.file_validation import validate_file_content
     from cyrenza.vault.safename import UnsafeFilenameError, sanitize_filename
     from cyrenza.vault.storage import _detect_content_type, upload_bytes
@@ -714,13 +916,67 @@ async def store_and_ingest(
     selected_backend = (settings.storage_backend or "local").lower()
     content_type = _detect_content_type(content_bytes, doc_type)
 
-    file_id = str(uuid.uuid4())
     content_hash = hashlib.sha256(content_bytes).hexdigest()
-    storage_path = f"vault/{tenant_id}/{workspace_id}/{file_id}/{filename}"
+    resolved_folder_id: str | None = None
+    if folder:
+        folder_row = await session.get(VaultFolderRow, folder)
+        if (
+            folder_row is not None
+            and folder_row.tenant_id == tenant_id
+            and folder_row.workspace_id == workspace_id
+            and folder_row.deleted_at is None
+        ):
+            resolved_folder_id = folder_row.id
+        else:
+            from cyrenza.vault.folders import ensure_folder_path
+            resolved_folder_id = (await ensure_folder_path(
+                path=folder,
+                workspace_id=workspace_id,
+                tenant_id=tenant_id,
+                owner_id=user_id,
+                db=session,
+            )).id
+
+    previous_version: VaultFileRow | None = None
+    if source_connector_id and source_reference:
+        candidates = list((await session.scalars(
+            select(VaultFileRow).where(
+                VaultFileRow.tenant_id == tenant_id,
+                VaultFileRow.workspace_id == workspace_id,
+                VaultFileRow.is_latest.is_(True),
+                VaultFileRow.deleted_at.is_(None),
+            )
+        )).all())
+        previous_version = next((
+            row for row in candidates
+            if (row.metadata_ or {}).get("source_connector_id")
+            == source_connector_id
+            and (row.metadata_ or {}).get("source_reference")
+            == source_reference
+        ), None)
+        if previous_version and previous_version.content_hash == content_hash:
+            logger.info(
+                "connector_source_unchanged",
+                connector_id=source_connector_id,
+                source_reference=source_reference,
+                file_id=previous_version.id,
+            )
+            return previous_version.id
+
+    file_id = str(uuid.uuid4())
+    storage_path = (
+        f"quarantine/vault/{tenant_id}/{workspace_id}/{file_id}/{filename}"
+    )
 
     metadata = {}
     if source_connector:
         metadata["source_connector"] = source_connector
+    if source_connector_id:
+        metadata["source_connector_id"] = source_connector_id
+    if source_reference:
+        metadata["source_reference"] = source_reference
+    if source_path:
+        metadata["source_path"] = source_path
 
     # Phase H.2 — folder-classification lookup. When an admin has
     # tagged the destination folder, every new upload inherits the
@@ -729,14 +985,14 @@ async def store_and_ingest(
     # provided; folder defaults fill in the gaps.
     _folder_prov: str | None = None
     _folder_class: str | None = None
-    if folder:
+    if resolved_folder_id:
         try:
             from sqlalchemy import select as _select
 
             from cyrenza.models import FolderClassificationRow
             _fc_stmt = _select(FolderClassificationRow).where(
                 FolderClassificationRow.tenant_id == tenant_id,
-                FolderClassificationRow.folder_id == folder,
+                FolderClassificationRow.folder_id == resolved_folder_id,
             )
             _fc_row = (await session.execute(_fc_stmt)).scalar_one_or_none()
             if _fc_row:
@@ -782,9 +1038,12 @@ async def store_and_ingest(
         # caller passed ``folder=None`` (most upload paths), but
         # broken the moment a connector or test threaded a real
         # folder id through. Now corrected.
-        folder_id=folder,
+        folder_id=resolved_folder_id,
         metadata_=metadata,
         status="pending",
+        version=(previous_version.version + 1) if previous_version else 1,
+        parent_file_id=previous_version.id if previous_version else None,
+        is_latest=previous_version is None,
     )
     session.add(file_row)
     await session.commit()
@@ -799,7 +1058,9 @@ async def store_and_ingest(
         await session.commit()
         raise
 
-    file_row.status = "ready"
+    file_row.status = "quarantined"
+    file_row.security_status = "pending"
+    file_row.indexing_status = "quarantined"
     await session.commit()
 
     pending = PendingIngestionRow(

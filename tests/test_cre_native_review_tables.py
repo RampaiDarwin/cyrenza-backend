@@ -207,6 +207,8 @@ async def test_lease_review_table_replace_filter_correct_and_bulk_review(
     assert summary.json()["summary"]["table_review"]["lease-proposals"] == {
         "total": 2,
         "reviewed": 2,
+        "human_reviewed": 2,
+        "system_validated": 0,
         "pending": 0,
         "rejected": 0,
     }
@@ -340,6 +342,8 @@ async def test_native_document_ingestion_builds_source_linked_development_budget
         assert all(
             row.source_locator["sheet"] == "Cost Plan" for row in rows
         )
+        assert all(row.validation_status == "passed" for row in rows)
+        assert all(row.validation_findings == [] for row in rows)
         main_works = next(
             row for row in rows if row.values["line_item"] == "Main works"
         )
@@ -348,12 +352,13 @@ async def test_native_document_ingestion_builds_source_linked_development_budget
             DealDocumentRow, "document-native-budget",
         )
         assert document.extraction_status == "extracted"
+        assert document.review_status == "system_validated"
         assert document.metadata_["cre_native_table_counts"] == {
             "development-budget": 2,
         }
 
 
-def test_native_document_schedules_the_native_extractor(monkeypatch) -> None:
+def test_native_document_schedules_durable_document_processing(monkeypatch) -> None:
     from cyrenza.cre.deal_documents import schedule_deal_document_ingestion
     from cyrenza.models import DealDocumentRow, VaultFileRow
 
@@ -386,4 +391,6 @@ def test_native_document_schedules_the_native_extractor(monkeypatch) -> None:
     )
 
     schedule_deal_document_ingestion(document, vault_file)
-    assert scheduled == ["cre_native_review_table_ingest"]
+    assert scheduled == [
+        "cre_document_enqueue:document-native-schedule",
+    ]

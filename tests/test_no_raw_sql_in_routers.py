@@ -41,7 +41,7 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     # 2026-05-20 — bumped 4→6 to reflect 2 additional typed queries on
     # this router; pre-existing drift from a prior change that landed
     # without ratcheting.
-    "auth.py": 3,
+    "auth.py": 0,
     "batches.py": 0,
     "billing.py": 0,
     "chat.py": 0,
@@ -54,6 +54,7 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     "cre_intake.py": 0,
     "cre_decisions.py": 0,
     "cre_deals.py": 0,
+    "cre_document_intelligence.py": 0,
     "cre_policy.py": 0,
     "cre_precedents.py": 0,
     "cre_professional_work.py": 0,
@@ -62,7 +63,8 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     "cre_tabular.py": 0,
     "cre_tables.py": 0,
     "cre_underwriting.py": 0,
-    "firm_knowledge.py": 7,
+    "cre_valuation.py": 0,
+    "firm_knowledge.py": 6,
     # User-facing read surface over the moat — list live POVs (1) + detail
     # with supporting-artifact resolution (2) + keyword precedent search (1).
     "firm_knowledge_reads.py": 4,

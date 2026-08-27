@@ -13,6 +13,76 @@ def _session_factory_from(test_client):
     return test_client._transport.app.state.session_factory_test
 
 
+async def _add_assistant_conversation(factory, conversation_id: str) -> None:
+    from cyrenza.models import ConversationRow
+
+    async with factory() as session:
+        session.add(ConversationRow(
+            id=conversation_id,
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            user_id="test-user-123",
+            title="Create Deal",
+        ))
+        await session.commit()
+
+
+async def _confirmation_body(
+    factory,
+    *,
+    intake_id: str,
+    conversation_id: str,
+    action_id: str,
+) -> dict[str, object]:
+    from cyrenza.models import DealIntakeRow, UserActionRequestRow
+
+    async with factory() as session:
+        intake = await session.get(DealIntakeRow, intake_id)
+        action = UserActionRequestRow(
+            id=action_id,
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            conversation_id=conversation_id,
+            action_kind="confirmation",
+            reason="reserved_authority",
+            prompt_text="Create this Deal?",
+            options=[
+                {"id": "confirm", "label": "Create Deal"},
+                {"id": "cancel", "label": "Cancel"},
+            ],
+            target={
+                "object_type": "deal_intake",
+                "object_id": intake_id,
+                "capability": "confirm_deal_creation",
+                "proposal_version": intake.proposal_version,
+            },
+            status="pending",
+            requested_by_user_id="test-user-123",
+        )
+        session.add(action)
+        await session.commit()
+        return {
+            "proposal_version": intake.proposal_version,
+            "conversation_id": conversation_id,
+            "user_action_request_id": action_id,
+        }
+
+
+@pytest.mark.asyncio
+async def test_deal_intake_is_assistant_only(test_client) -> None:
+    response = await test_client.post(
+        "/v1/deal-intakes",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "idempotency_key": "manual-intake-is-not-a-mode",
+            "evidence_mode": "none",
+        },
+    )
+    assert response.status_code == 422
+    assert "conversation_id" in response.text
+
+
 @pytest.mark.asyncio
 async def test_deal_intake_package_to_confirmed_deal_is_idempotent(
     test_client, monkeypatch,
@@ -31,6 +101,8 @@ async def test_deal_intake_package_to_confirmed_deal_is_idempotent(
         lambda *_args, **_kwargs: None,
     )
     factory = _session_factory_from(test_client)
+    conversation_id = "atlantic-intake-conversation"
+    await _add_assistant_conversation(factory, conversation_id)
     async with factory() as session:
         session.add_all([
             VaultFileRow(
@@ -74,8 +146,9 @@ async def test_deal_intake_package_to_confirmed_deal_is_idempotent(
 
     create_body = {
         "workspace_id": "test-ws-001",
+        "conversation_id": conversation_id,
         "idempotency_key": "atlantic-quarter-package-001",
-        "source_type": "local",
+        "evidence_mode": "local",
     }
     created = await test_client.post(
         "/v1/deal-intakes", headers=auth_headers(), json=create_body,
@@ -136,7 +209,9 @@ async def test_deal_intake_package_to_confirmed_deal_is_idempotent(
         },
     )
     assert prepared.status_code == 200, prepared.text
-    assert prepared.json()["intake"]["status"] == "needs_confirmation"
+    # Document classification uncertainty is carried into the Deal Room; it
+    # does not turn Deal identity confirmation into a processing form.
+    assert prepared.json()["intake"]["status"] == "ready_for_confirmation"
 
     reviewed = await test_client.patch(
         f"/v1/deal-intakes/{intake_id}/files/{attention_file['intake_file_id']}",
@@ -156,11 +231,19 @@ async def test_deal_intake_package_to_confirmed_deal_is_idempotent(
         json={"proposal": {}},
     )
     assert ready.status_code == 200
-    assert ready.json()["intake"]["status"] == "ready"
+    assert ready.json()["intake"]["status"] == "ready_for_confirmation"
+
+    confirmation_body = await _confirmation_body(
+        factory,
+        intake_id=intake_id,
+        conversation_id=conversation_id,
+        action_id="atlantic-confirm-action",
+    )
 
     confirmed = await test_client.post(
         f"/v1/deal-intakes/{intake_id}/confirm",
         headers=auth_headers(),
+        json=confirmation_body,
     )
     assert confirmed.status_code == 200, confirmed.text
     deal_id = confirmed.json()["deal_id"]
@@ -169,6 +252,7 @@ async def test_deal_intake_package_to_confirmed_deal_is_idempotent(
     repeated_confirmation = await test_client.post(
         f"/v1/deal-intakes/{intake_id}/confirm",
         headers=auth_headers(),
+        json=confirmation_body,
     )
     assert repeated_confirmation.status_code == 200
     assert repeated_confirmation.json()["deal_id"] == deal_id
@@ -179,7 +263,7 @@ async def test_deal_intake_package_to_confirmed_deal_is_idempotent(
         assert await session.scalar(select(func.count()).select_from(DealDocumentRow)) == 3
         intake = await session.get(DealIntakeRow, intake_id)
         deal = await session.get(DealRow, deal_id)
-        assert intake.status == "completed"
+        assert intake.status == "confirmed"
         assert intake.confirmed_deal_id == deal_id
         assert deal.property_id == property_id
         assert deal.metadata_["missing_evidence"] == ["operating_statement"]
@@ -225,10 +309,12 @@ async def test_deal_intake_package_to_confirmed_deal_is_idempotent(
 
 
 @pytest.mark.asyncio
-async def test_deal_intake_blocks_confirmation_with_unresolved_attention(test_client) -> None:
+async def test_document_interpretation_attention_does_not_block_deal_creation(test_client) -> None:
     from cyrenza.models import VaultFileRow
 
     factory = _session_factory_from(test_client)
+    conversation_id = "document-attention-conversation"
+    await _add_assistant_conversation(factory, conversation_id)
     async with factory() as session:
         session.add(VaultFileRow(
             id="intake-unresolved-file",
@@ -248,6 +334,7 @@ async def test_deal_intake_blocks_confirmation_with_unresolved_attention(test_cl
         headers=auth_headers(),
         json={
             "workspace_id": "test-ws-001",
+            "conversation_id": conversation_id,
             "idempotency_key": "unresolved-attention-001",
             "proposal": {
                 "name": "Unresolved Deal",
@@ -268,12 +355,200 @@ async def test_deal_intake_blocks_confirmation_with_unresolved_attention(test_cl
         json={"proposal": {}},
     )
 
+    confirmation_body = await _confirmation_body(
+        factory,
+        intake_id=intake_id,
+        conversation_id=conversation_id,
+        action_id="document-attention-action",
+    )
+
     confirmation = await test_client.post(
         f"/v1/deal-intakes/{intake_id}/confirm",
         headers=auth_headers(),
+        json=confirmation_body,
     )
-    assert confirmation.status_code == 409
-    assert "attention items" in confirmation.text
+    assert confirmation.status_code == 200, confirmation.text
+    assert confirmation.json()["deal_id"]
+
+
+@pytest.mark.asyncio
+async def test_assistant_confirmation_requires_current_authenticated_action(test_client) -> None:
+    from cyrenza.models import ConversationRow, UserActionRequestRow
+
+    factory = _session_factory_from(test_client)
+    async with factory() as session:
+        session.add(ConversationRow(
+            id="assistant-deal-conversation",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            user_id="test-user-123",
+            title="Create Northbank Acquisition",
+        ))
+        await session.commit()
+
+    created = await test_client.post(
+        "/v1/deal-intakes",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "conversation_id": "assistant-deal-conversation",
+            "idempotency_key": "assistant-deal-confirmation-001",
+            "proposal": {
+                "name": "Northbank Acquisition",
+                "deal_type": "acquisition",
+                "property": {"name": "Northbank", "asset_class": "industrial"},
+            },
+        },
+    )
+    assert created.status_code == 201, created.text
+    intake_id = created.json()["intake"]["intake_id"]
+    prepared = await test_client.post(
+        f"/v1/deal-intakes/{intake_id}/prepare",
+        headers=auth_headers(),
+        json={"proposal": {}},
+    )
+    assert prepared.status_code == 200, prepared.text
+    proposal_version = prepared.json()["intake"]["proposal_version"]
+
+    missing_action = await test_client.post(
+        f"/v1/deal-intakes/{intake_id}/confirm",
+        headers=auth_headers(),
+        json={
+            "proposal_version": proposal_version,
+            "conversation_id": "assistant-deal-conversation",
+        },
+    )
+    assert missing_action.status_code == 409
+
+    async with factory() as session:
+        session.add(UserActionRequestRow(
+            id="assistant-deal-confirm-action",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            conversation_id="assistant-deal-conversation",
+            action_kind="confirmation",
+            reason="reserved_authority",
+            prompt_text="Create Northbank Acquisition?",
+            options=[{"id": "confirm", "label": "Create Deal"}, {"id": "cancel", "label": "Cancel"}],
+            target={
+                "object_type": "deal_intake",
+                "object_id": intake_id,
+                "capability": "confirm_deal_creation",
+                "proposal_version": proposal_version - 1,
+            },
+            status="pending",
+            requested_by_user_id="test-user-123",
+        ))
+        await session.commit()
+
+    stale_action = await test_client.post(
+        f"/v1/deal-intakes/{intake_id}/confirm",
+        headers=auth_headers(),
+        json={
+            "proposal_version": proposal_version,
+            "conversation_id": "assistant-deal-conversation",
+            "user_action_request_id": "assistant-deal-confirm-action",
+        },
+    )
+    assert stale_action.status_code == 409
+
+    async with factory() as session:
+        action = await session.get(UserActionRequestRow, "assistant-deal-confirm-action")
+        action.target = {**dict(action.target or {}), "proposal_version": proposal_version}
+        await session.commit()
+
+    confirmed = await test_client.post(
+        f"/v1/deal-intakes/{intake_id}/confirm",
+        headers=auth_headers(),
+        json={
+            "proposal_version": proposal_version,
+            "conversation_id": "assistant-deal-conversation",
+            "user_action_request_id": "assistant-deal-confirm-action",
+        },
+    )
+    assert confirmed.status_code == 200, confirmed.text
+
+    async with factory() as session:
+        conversation = await session.get(ConversationRow, "assistant-deal-conversation")
+        action = await session.get(UserActionRequestRow, "assistant-deal-confirm-action")
+        assert conversation.deal_id == confirmed.json()["deal_id"]
+        assert action.status == "resolved"
+        assert action.selected_option_id == "confirm"
+
+
+@pytest.mark.asyncio
+async def test_assistant_cancellation_resolves_action_without_creating_deal(test_client) -> None:
+    from cyrenza.models import (
+        ConversationRow,
+        DealIntakeRow,
+        DealRow,
+        UserActionRequestRow,
+    )
+
+    factory = _session_factory_from(test_client)
+    async with factory() as session:
+        conversation = ConversationRow(
+            id="cancel-deal-conversation",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            user_id="test-user-123",
+            title="Do not create Northbank",
+        )
+        intake = DealIntakeRow(
+            id="cancel-deal-intake",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            conversation_id=conversation.id,
+            status="ready_for_confirmation",
+            evidence_mode="none",
+            proposal_version=2,
+            proposal={
+                "name": "Northbank Acquisition",
+                "deal_type": "acquisition",
+                "stage": "screening",
+                "property": {"name": "Northbank", "asset_class": "industrial"},
+            },
+            idempotency_key="cancel-deal-intake-key",
+            created_by_user_id="test-user-123",
+        )
+        action = UserActionRequestRow(
+            id="cancel-deal-action",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            conversation_id=conversation.id,
+            action_kind="confirmation",
+            reason="reserved_authority",
+            prompt_text="Create Northbank Acquisition?",
+            options=[{"id": "confirm", "label": "Create Deal"}, {"id": "cancel", "label": "Cancel"}],
+            target={
+                "object_type": "deal_intake",
+                "object_id": intake.id,
+                "capability": "confirm_deal_creation",
+                "proposal_version": 2,
+            },
+            status="pending",
+            requested_by_user_id="test-user-123",
+        )
+        session.add_all([conversation, intake, action])
+        await session.commit()
+
+    cancelled = await test_client.post(
+        "/v1/deal-intakes/cancel-deal-intake/cancel",
+        headers=auth_headers(),
+        json={
+            "proposal_version": 2,
+            "conversation_id": "cancel-deal-conversation",
+            "user_action_request_id": "cancel-deal-action",
+        },
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["intake"]["status"] == "cancelled"
+
+    async with factory() as session:
+        action = await session.get(UserActionRequestRow, "cancel-deal-action")
+        assert action.status == "resolved"
+        assert action.selected_option_id == "cancel"
+        assert await session.scalar(select(func.count()).select_from(DealRow)) == 0
 
 
 @pytest.mark.asyncio
@@ -284,6 +559,8 @@ async def test_connected_source_browse_and_durable_import_start(
     from cyrenza.models import ConnectorConfigRow, DealIntakeEventRow, DealIntakeRow
 
     factory = _session_factory_from(test_client)
+    conversation_id = "connected-intake-conversation"
+    await _add_assistant_conversation(factory, conversation_id)
     async with factory() as session:
         session.add(ConnectorConfigRow(
             id="connected-drive-1",
@@ -333,8 +610,9 @@ async def test_connected_source_browse_and_durable_import_start(
         headers=auth_headers(),
         json={
             "workspace_id": "test-ws-001",
+            "conversation_id": conversation_id,
             "idempotency_key": "connected-intake-001",
-            "source_type": "connected_source",
+            "evidence_mode": "connected",
         },
     )
     intake_id = created.json()["intake"]["intake_id"]
@@ -357,7 +635,7 @@ async def test_connected_source_browse_and_durable_import_start(
     )
     assert started.status_code == 202, started.text
     assert started.json()["intake"]["status"] == "processing"
-    assert started.json()["intake"]["source_type"] == "connected_source"
+    assert started.json()["intake"]["evidence_mode"] == "connected"
     assert spawned == [f"deal_intake_connected_import:{intake_id}"]
 
     async with factory() as session:
@@ -380,14 +658,17 @@ async def test_interrupted_connected_import_becomes_retryable(test_client) -> No
     from cyrenza.models import DealIntakeEventRow, DealIntakeRow
 
     factory = _session_factory_from(test_client)
+    conversation_id = "interrupted-intake-conversation"
+    await _add_assistant_conversation(factory, conversation_id)
     stale_at = datetime.now(UTC) - timedelta(hours=2)
     async with factory() as session:
         intake = DealIntakeRow(
             id="interrupted-connected-intake",
             tenant_id="test-tenant-456",
             workspace_id="test-ws-001",
+            conversation_id=conversation_id,
             status="processing",
-            source_type="connected_source",
+            evidence_mode="connected",
             idempotency_key="interrupted-intake-001",
             created_by_user_id="test-user-123",
             created_at=stale_at,
@@ -460,6 +741,8 @@ async def test_deal_intake_derives_compact_cre_proposal_from_primary_evidence(
         _read_identity_source,
     )
     factory = _session_factory_from(test_client)
+    conversation_id = "derived-proposal-conversation"
+    await _add_assistant_conversation(factory, conversation_id)
     async with factory() as session:
         session.add(VaultFileRow(
             id="intake-proposal-om",
@@ -480,6 +763,7 @@ async def test_deal_intake_derives_compact_cre_proposal_from_primary_evidence(
         headers=auth_headers(),
         json={
             "workspace_id": "test-ws-001",
+            "conversation_id": conversation_id,
             "idempotency_key": "derived-proposal-evidence-001",
         },
     )
@@ -498,7 +782,7 @@ async def test_deal_intake_derives_compact_cre_proposal_from_primary_evidence(
     )
     assert prepared.status_code == 200, prepared.text
     payload = prepared.json()["intake"]
-    assert payload["status"] == "ready"
+    assert payload["status"] == "ready_for_confirmation"
     assert payload["proposal"]["name"] == "Atlantic Quarter Acquisition"
     assert payload["proposal"]["deal_type"] == "acquisition"
     assert payload["proposal"]["target_price"] == "480000000"
@@ -531,6 +815,8 @@ async def test_deal_intake_reuses_unambiguous_existing_property(
     from cyrenza.models import PropertyRow
 
     factory = _session_factory_from(test_client)
+    conversation_id = "existing-property-conversation"
+    await _add_assistant_conversation(factory, conversation_id)
     async with factory() as session:
         session.add(PropertyRow(
             id="existing-atlantic-quarter",
@@ -551,6 +837,7 @@ async def test_deal_intake_reuses_unambiguous_existing_property(
         headers=auth_headers(),
         json={
             "workspace_id": "test-ws-001",
+            "conversation_id": conversation_id,
             "idempotency_key": "existing-property-reuse-001",
         },
     )
@@ -590,12 +877,16 @@ async def test_same_named_properties_and_deals_receive_distinct_vault_folders(
     )
     deal_ids: list[str] = []
     property_ids: list[str] = []
+    factory = _session_factory_from(test_client)
     for sequence in (1, 2):
+        conversation_id = f"same-name-conversation-{sequence}"
+        await _add_assistant_conversation(factory, conversation_id)
         created = await test_client.post(
             "/v1/deal-intakes",
             headers=auth_headers(),
             json={
                 "workspace_id": "test-ws-001",
+                "conversation_id": conversation_id,
                 "idempotency_key": f"same-name-folder-{sequence:03d}",
             },
         )
@@ -616,15 +907,29 @@ async def test_same_named_properties_and_deals_receive_distinct_vault_folders(
             },
         )
         assert prepared.status_code == 200, prepared.text
+        if sequence == 2:
+            assert prepared.json()["intake"]["proposal"]["duplicate_candidates"]
+            prepared = await test_client.post(
+                f"/v1/deal-intakes/{intake_id}/prepare",
+                headers=auth_headers(),
+                json={"proposal": {"duplicate_resolution": "create_new"}},
+            )
+            assert prepared.status_code == 200, prepared.text
+        confirmation_body = await _confirmation_body(
+            factory,
+            intake_id=intake_id,
+            conversation_id=conversation_id,
+            action_id=f"same-name-action-{sequence}",
+        )
         confirmed = await test_client.post(
             f"/v1/deal-intakes/{intake_id}/confirm",
             headers=auth_headers(),
+            json=confirmation_body,
         )
         assert confirmed.status_code == 200, confirmed.text
         deal_ids.append(confirmed.json()["deal_id"])
         property_ids.append(confirmed.json()["property_id"])
 
-    factory = _session_factory_from(test_client)
     async with factory() as session:
         property_folders = list((await session.scalars(select(VaultFolderRow).where(
             VaultFolderRow.entity_type == "property",
@@ -641,6 +946,6 @@ async def test_same_named_properties_and_deals_receive_distinct_vault_folders(
         assert any(" · " in row.name for row in property_folders)
         assert await session.scalar(
             select(func.count()).select_from(DealIntakeRow).where(
-                DealIntakeRow.status == "completed",
+                DealIntakeRow.status == "confirmed",
             )
         ) >= 2

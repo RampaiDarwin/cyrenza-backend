@@ -24,7 +24,7 @@ def test_one_assistant_has_deep_cre_specialization() -> None:
     assert "not a general-purpose assistant" in CRE_OPERATING_CONTRACT
     for required in (
         "rent rolls", "T-12s", "NOI", "DSCR", "IRR",
-        "Firm Intelligence", "South Africa",
+        "Firm Intelligence", "Cyrenza, Inc.", "not geographically limited",
     ):
         assert required in CRE_OPERATING_CONTRACT
 
@@ -42,10 +42,10 @@ def test_every_production_definition_has_a_declared_destination() -> None:
 def test_registry_contains_only_cre_skills() -> None:
     registry = AgentRegistry(str(DEFINITIONS))
     registry.load()
-    assert registry.skill_count == 7
-    assert len(registry.list_skills()) == 7
-    assert registry.count == 7
-    assert Settings.model_fields["routing_min_expected_agents"].default == 7
+    assert registry.skill_count == 8
+    assert len(registry.list_skills()) == 8
+    assert registry.count == 8
+    assert Settings.model_fields["routing_min_expected_agents"].default == 8
 
 
 def test_every_skill_inherits_cyrenza_cre_doctrine() -> None:

@@ -11,7 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.cre.production import create_deliverable, create_deliverable_version
 from cyrenza.cre.professional_work import link_property_to_deal
+from cyrenza.cre.taxonomy import initial_deal_stage
 from cyrenza.models import (
+    DealProfessionalWorkRow,
     DealRow,
     DealUnderwritingRunRow,
     PropertyCovenantDefinitionRow,
@@ -146,6 +148,16 @@ async def create_surveillance_review(
         raise PropertyPerformanceConflictError("Approve the performance period first")
     if baseline_deal.property_id != prop.id or baseline_run.deal_id != baseline_deal.id:
         raise ValueError("Baseline Deal and analysis must belong to this Property")
+    work = await session.get(DealProfessionalWorkRow, period.professional_work_id)
+    if (
+        work is None
+        or work.tenant_id != prop.tenant_id
+        or work.workspace_id != prop.workspace_id
+        or work.deal_id != baseline_deal.id
+    ):
+        raise PropertyPerformanceConflictError(
+            "The performance period is not bound to professional work for the baseline Deal"
+        )
     if baseline_run.status != "completed" or baseline_run.review_status != "approved":
         raise PropertyPerformanceConflictError("Surveillance requires an approved completed baseline analysis")
     existing = await session.scalar(
@@ -216,6 +228,7 @@ async def create_surveillance_review(
         source_cutoff_at=source_cutoff,
         due_at=None,
         responsible_user_id=user_id,
+        professional_work_id=period.professional_work_id,
     )
     version = await create_deliverable_version(
         session,
@@ -240,6 +253,7 @@ async def create_surveillance_review(
         tenant_id=prop.tenant_id,
         workspace_id=prop.workspace_id,
         property_id=prop.id,
+        professional_work_id=period.professional_work_id,
         performance_period_id=period.id,
         baseline_deal_id=baseline_deal.id,
         baseline_underwriting_run_id=baseline_run.id,
@@ -286,7 +300,7 @@ async def create_lifecycle_deal(
         property_id=prop.id,
         name=f"{prop.name} — {label}",
         deal_type=deal_type,
-        stage="intake",
+        stage=initial_deal_stage(deal_type),
         status="active",
         currency=prop.currency,
         as_of_date=performance_period.period_end,
@@ -356,12 +370,22 @@ def compare_property_performance(
             variance = actual_value - baseline_value
             variance_pct = variance / abs(baseline_value) if baseline_value != 0 else None
             adverse = variance > 0 if metric in INCREASE_IS_ADVERSE else variance < 0
-            material = bool(adverse and variance_pct is not None and abs(variance_pct) >= threshold)
+            material_magnitude = bool(
+                variance_pct is not None and abs(variance_pct) >= threshold
+            )
+            material = bool(adverse and material_magnitude)
             metric_comparison[baseline_name] = {
                 "value": _number(baseline_value),
                 "variance": _number(variance),
                 "variance_pct": _number(variance_pct),
                 "adverse": adverse,
+                "direction": (
+                    "neutral"
+                    if variance == 0
+                    else "adverse" if adverse else "favorable"
+                ),
+                "threshold": _number(threshold),
+                "material_magnitude": material_magnitude,
                 "material": material,
             }
             if material and variance_pct is not None:

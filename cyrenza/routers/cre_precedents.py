@@ -11,19 +11,33 @@ from sqlalchemy import Float, cast, func, or_, select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import (
+    list_firm_workspace_ids,
     list_user_visible_workspace_ids,
     require_workspace_member,
+)
+from cyrenza.cre.intelligence_queries import (
+    fetch_deal_precedent_rows,
+    fetch_performance_learning_rows,
 )
 from cyrenza.cre.outcome_schemas import outcome_schema, validate_outcome_metrics
 from cyrenza.cre.precedents import rank_comparable_precedents
 from cyrenza.models import (
     ArtifactRow,
+    DealDecisionPackageRow,
+    DealDiligenceIssueRow,
+    DealDocumentRow,
     DealInvestmentDecisionRow,
+    DealProductionDeliverableRow,
+    DealProfessionalWorkRow,
     DealRow,
     DealUnderwritingPrecedentRow,
     DealUnderwritingRunRow,
     FirmIntelligenceRecordRow,
+    FirmStandardCandidateRow,
+    PropertyPerformancePeriodRow,
     PropertyRow,
+    PropertySurveillanceReviewRow,
+    UserRow,
     VaultFileRow,
     WorkspaceRow,
 )
@@ -274,6 +288,115 @@ class ComparablePrecedentListResponse(BaseModel):
     precedents: list[ComparablePrecedentResponse]
 
 
+class DealPrecedentSummaryResponse(BaseModel):
+    precedent_id: str
+    deal_id: str
+    workspace_id: str
+    deal_name: str
+    deal_type: str
+    subject: str
+    property_id: str | None = None
+    property_name: str | None = None
+    asset_class: str | None = None
+    location: IntelligenceLocationResponse
+    currency: str
+    transaction_context: dict[str, Any]
+    decision_gate_type: str
+    decision: str
+    recommendation: str
+    headline_economics: dict[str, Any]
+    material_conditions: list[Any]
+    decided_by_user_id: str
+    decided_at: datetime
+    outcome_state: str | None = None
+    updated_at: datetime
+
+
+class DealPrecedentDetailResponse(DealPrecedentSummaryResponse):
+    rationale: str
+    authority: dict[str, Any]
+    accepted_work: list[dict[str, Any]]
+    accepted_outputs: list[dict[str, Any]]
+    approved_analysis: dict[str, Any] | None = None
+    material_findings: list[dict[str, Any]]
+    supporting_evidence: list[dict[str, Any]]
+    outcome: dict[str, Any] | None = None
+    provenance: dict[str, Any]
+    capabilities: dict[str, bool]
+
+
+class DealPrecedentListResponse(BaseModel):
+    count: int
+    total: int
+    offset: int
+    limit: int
+    has_more: bool
+    precedents: list[DealPrecedentSummaryResponse]
+    capabilities: dict[str, bool]
+    provenance: dict[str, Any]
+
+
+class PerformanceLearningSummaryResponse(BaseModel):
+    performance_id: str
+    workspace_id: str
+    property_id: str
+    property_name: str
+    asset_class: str
+    location: IntelligenceLocationResponse
+    deal_id: str
+    deal_name: str
+    deal_type: str
+    measurement_period: dict[str, Any]
+    performance_state: str
+    largest_material_variance: dict[str, Any] | None = None
+    actual_data_cutoff: date
+    original_decision: dict[str, Any] | None = None
+    updated_at: datetime
+
+
+class PerformanceLearningDetailResponse(PerformanceLearningSummaryResponse):
+    accepted_case: dict[str, Any]
+    approved_metrics: dict[str, Any]
+    actual_metrics: dict[str, Any]
+    comparison: dict[str, Any]
+    material_drivers: list[dict[str, Any]]
+    source_links: dict[str, Any]
+    subsequent_action: dict[str, Any] | None = None
+    standard_candidates: list[dict[str, Any]]
+    provenance: dict[str, Any]
+    capabilities: dict[str, bool]
+
+
+class PerformanceLearningListResponse(BaseModel):
+    count: int
+    total: int
+    offset: int
+    limit: int
+    has_more: bool
+    performance: list[PerformanceLearningSummaryResponse]
+    capabilities: dict[str, bool]
+    provenance: dict[str, Any]
+
+
+class FirmIntelligencePropertyOption(BaseModel):
+    property_id: str
+    workspace_id: str
+    name: str
+    asset_class: str
+    location: IntelligenceLocationResponse
+
+
+class FirmIntelligenceUserOption(BaseModel):
+    user_id: str
+    name: str
+    email: str
+
+
+class FirmIntelligenceDimensionsResponse(BaseModel):
+    properties: list[FirmIntelligencePropertyOption]
+    users: list[FirmIntelligenceUserOption]
+
+
 @router.post(
     "/firm-intelligence/records",
     status_code=201,
@@ -309,6 +432,63 @@ async def create_firm_intelligence_record(
     await session.refresh(row)
     context = await _load_intelligence_context(session, [row])
     return {"record": _serialize_intelligence_record(row, context)}
+
+
+@router.get(
+    "/firm-intelligence/dimensions",
+    response_model=FirmIntelligenceDimensionsResponse,
+)
+async def get_firm_intelligence_dimensions(
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    """Return named firm-wide selectors for canonical intelligence records.
+
+    This endpoint exposes only colleague identity and Property labels. It does
+    not grant access to source workspaces, Deals, or Vault evidence.
+    """
+    visible_workspace_ids = await list_user_visible_workspace_ids(
+        tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
+        session=session,
+    )
+    # The response composes firm intelligence across only the workspaces this
+    # professional can see. Keep every underlying membership boundary explicit
+    # so a personal workspace can never leak through a firm-wide selector.
+    for workspace_id in visible_workspace_ids:
+        await require_workspace_member(
+            workspace_id, auth, session, min_role="viewer",
+        )
+    properties = list((await session.scalars(
+        select(PropertyRow).where(
+            PropertyRow.tenant_id == auth.tenant_id,
+            PropertyRow.workspace_id.in_(visible_workspace_ids),
+        ).order_by(PropertyRow.name),
+    )).all())
+    users = list((await session.scalars(
+        select(UserRow).where(
+            UserRow.tenant_id == auth.tenant_id,
+            UserRow.status == "active",
+        ).order_by(UserRow.email),
+    )).all())
+    return {
+        "properties": [{
+            "property_id": row.id,
+            "workspace_id": row.workspace_id,
+            "name": row.name,
+            "asset_class": row.asset_class,
+            "location": {
+                "city": row.city,
+                "region": row.region,
+                "country_code": row.country_code,
+            },
+        } for row in properties],
+        "users": [{
+            "user_id": row.id,
+            "name": _firm_user_name(row),
+            "email": row.email,
+        } for row in users],
+    }
 
 
 @router.get(
@@ -353,7 +533,10 @@ async def list_firm_intelligence_records(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
-    visible_ids = await _visible_workspace_ids(auth, session)
+    visible_ids = await list_firm_workspace_ids(
+        tenant_id=auth.tenant_id,
+        session=session,
+    )
     if workspace_id:
         await require_workspace_member(
             workspace_id, auth, session, min_role="viewer",
@@ -463,11 +646,301 @@ async def get_firm_intelligence_record(
     row = await session.get(FirmIntelligenceRecordRow, record_id)
     if row is None or row.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Firm Intelligence record not found")
-    await require_workspace_member(
-        row.workspace_id, auth, session, min_role="viewer",
-    )
     context = await _load_intelligence_context(session, [row])
     return {"record": _serialize_intelligence_record(row, context)}
+
+
+@router.get(
+    "/firm-intelligence/precedent",
+    response_model=DealPrecedentListResponse,
+)
+async def list_deal_precedent(
+    workspace_id: str | None = Query(None, max_length=36),
+    q: str | None = Query(None, min_length=2, max_length=160),
+    deal_type: str | None = Query(None, max_length=32),
+    asset_class: str | None = Query(None, max_length=40),
+    decision: Literal["approved", "declined", "conditional"] | None = Query(None),
+    location: str | None = Query(None, min_length=2, max_length=160),
+    country_code: str | None = Query(None, min_length=2, max_length=2),
+    region: str | None = Query(None, max_length=120),
+    city: str | None = Query(None, max_length=120),
+    property_id: str | None = Query(None, max_length=36),
+    decision_gate_type: str | None = Query(None, max_length=40),
+    decided_by_user_id: str | None = Query(None, max_length=36),
+    currency: str | None = Query(None, min_length=3, max_length=3),
+    outcome_state: str | None = Query(None, max_length=40),
+    outcome_recorded: bool | None = Query(None),
+    decision_from: datetime | None = Query(None),
+    decision_to: datetime | None = Query(None),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    """One composed governed precedent per final human Deal Decision."""
+    visible_ids = await list_firm_workspace_ids(
+        tenant_id=auth.tenant_id,
+        session=session,
+    )
+    if workspace_id:
+        await require_workspace_member(workspace_id, auth, session, min_role="viewer")
+        visible_ids = [workspace_id]
+    stmt = select(
+        DealInvestmentDecisionRow, DealRow, PropertyRow, DealDecisionPackageRow,
+    ).join(
+        DealRow, DealRow.id == DealInvestmentDecisionRow.deal_id,
+    ).join(
+        DealDecisionPackageRow,
+        DealDecisionPackageRow.id == DealInvestmentDecisionRow.decision_package_id,
+    ).outerjoin(
+        PropertyRow, PropertyRow.id == DealRow.property_id,
+    ).where(
+        DealInvestmentDecisionRow.tenant_id == auth.tenant_id,
+        DealInvestmentDecisionRow.workspace_id.in_(visible_ids),
+    )
+    if q:
+        search = f"%{q}%"
+        stmt = stmt.where(or_(
+            DealRow.name.ilike(search),
+            DealRow.subject_label.ilike(search),
+            PropertyRow.name.ilike(search),
+        ))
+    filters = {
+        DealRow.deal_type: deal_type,
+        PropertyRow.asset_class: asset_class,
+        DealInvestmentDecisionRow.decision: decision,
+        PropertyRow.country_code: country_code.upper() if country_code else None,
+        PropertyRow.region: region,
+        PropertyRow.city: city,
+        DealRow.property_id: property_id,
+        DealInvestmentDecisionRow.decision_gate_type: decision_gate_type,
+        DealInvestmentDecisionRow.decided_by_user_id: decided_by_user_id,
+        DealRow.currency: currency.upper() if currency else None,
+    }
+    for column, value in filters.items():
+        if value is not None:
+            stmt = stmt.where(column == value)
+    if location:
+        location_search = f"%{location.strip()}%"
+        stmt = stmt.where(or_(
+            PropertyRow.name.ilike(location_search),
+            PropertyRow.address_line_1.ilike(location_search),
+            PropertyRow.city.ilike(location_search),
+            PropertyRow.region.ilike(location_search),
+            PropertyRow.country_code.ilike(location_search),
+        ))
+    if decision_from:
+        stmt = stmt.where(DealInvestmentDecisionRow.decided_at >= decision_from)
+    if decision_to:
+        stmt = stmt.where(DealInvestmentDecisionRow.decided_at <= decision_to)
+    rows = await fetch_deal_precedent_rows(
+        session, stmt.order_by(DealInvestmentDecisionRow.decided_at.desc()),
+    )
+    outcomes = await _outcomes_by_deal(
+        session, tenant_id=auth.tenant_id, deal_ids=[row[1].id for row in rows],
+    )
+    composed = [
+        await _compose_deal_precedent(
+            session,
+            decision_row=decision_row,
+            deal=deal,
+            property_row=property_row,
+            package=package,
+            outcome=outcomes.get(deal.id),
+            detail=False,
+        )
+        for decision_row, deal, property_row, package in rows
+    ]
+    if outcome_state:
+        composed = [row for row in composed if row["outcome_state"] == outcome_state]
+    if outcome_recorded is not None:
+        composed = [
+            row for row in composed
+            if bool(row.get("outcome_state")) is outcome_recorded
+        ]
+    total = len(composed)
+    page = composed[offset:offset + limit]
+    return {
+        "count": len(page), "total": total, "offset": offset, "limit": limit,
+        "has_more": offset + len(page) < total, "precedents": page,
+        "capabilities": {"can_view": True, "can_compare": True},
+        "provenance": {
+            "record_unit": "final_investment_decision",
+            "composition": "decision_work_outputs_analysis_evidence_outcome",
+        },
+    }
+
+
+@router.get(
+    "/firm-intelligence/precedent/{precedent_id}",
+    response_model=DealPrecedentDetailResponse,
+)
+async def get_deal_precedent(
+    precedent_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    decision_row = await session.get(DealInvestmentDecisionRow, precedent_id)
+    if decision_row is None or decision_row.tenant_id != auth.tenant_id:
+        raise HTTPException(404, "Deal Precedent not found")
+    deal = await session.get(DealRow, decision_row.deal_id)
+    package = await session.get(DealDecisionPackageRow, decision_row.decision_package_id)
+    if deal is None or package is None:
+        raise HTTPException(409, "Deal Precedent source state is incomplete")
+    property_row = await session.get(PropertyRow, deal.property_id) if deal.property_id else None
+    outcome = (await _outcomes_by_deal(
+        session, tenant_id=auth.tenant_id, deal_ids=[deal.id],
+    )).get(deal.id)
+    return await _compose_deal_precedent(
+        session,
+        decision_row=decision_row,
+        deal=deal,
+        property_row=property_row,
+        package=package,
+        outcome=outcome,
+        detail=True,
+    )
+
+
+@router.get(
+    "/firm-intelligence/performance",
+    response_model=PerformanceLearningListResponse,
+)
+async def list_performance_learning(
+    workspace_id: str | None = Query(None, max_length=36),
+    q: str | None = Query(None, min_length=2, max_length=160),
+    performance_state: str | None = Query(None, max_length=40),
+    deal_type: str | None = Query(None, max_length=32),
+    asset_class: str | None = Query(None, max_length=40),
+    location: str | None = Query(None, min_length=2, max_length=160),
+    country_code: str | None = Query(None, min_length=2, max_length=2),
+    region: str | None = Query(None, max_length=120),
+    property_id: str | None = Query(None, max_length=36),
+    period_start: date | None = Query(None),
+    period_end: date | None = Query(None),
+    metric: str | None = Query(None, max_length=120),
+    variance_direction: Literal["favorable", "adverse"] | None = Query(None),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    visible_ids = await list_firm_workspace_ids(
+        tenant_id=auth.tenant_id,
+        session=session,
+    )
+    if workspace_id:
+        await require_workspace_member(workspace_id, auth, session, min_role="viewer")
+        visible_ids = [workspace_id]
+    stmt = select(
+        PropertyPerformancePeriodRow, PropertyRow,
+        DealProfessionalWorkRow, DealRow,
+    ).join(
+        PropertyRow, PropertyRow.id == PropertyPerformancePeriodRow.property_id,
+    ).join(
+        DealProfessionalWorkRow,
+        DealProfessionalWorkRow.id == PropertyPerformancePeriodRow.professional_work_id,
+    ).join(
+        DealRow, DealRow.id == DealProfessionalWorkRow.deal_id,
+    ).where(
+        PropertyPerformancePeriodRow.tenant_id == auth.tenant_id,
+        PropertyPerformancePeriodRow.workspace_id.in_(visible_ids),
+        PropertyPerformancePeriodRow.status == "approved",
+    )
+    if q:
+        search = f"%{q}%"
+        stmt = stmt.where(or_(PropertyRow.name.ilike(search), DealRow.name.ilike(search)))
+    filters = {
+        DealRow.deal_type: deal_type,
+        PropertyRow.asset_class: asset_class,
+        PropertyRow.country_code: country_code.upper() if country_code else None,
+        PropertyRow.region: region,
+        PropertyRow.id: property_id,
+    }
+    for column, value in filters.items():
+        if value is not None:
+            stmt = stmt.where(column == value)
+    if location:
+        location_search = f"%{location.strip()}%"
+        stmt = stmt.where(or_(
+            PropertyRow.name.ilike(location_search),
+            PropertyRow.address_line_1.ilike(location_search),
+            PropertyRow.city.ilike(location_search),
+            PropertyRow.region.ilike(location_search),
+            PropertyRow.country_code.ilike(location_search),
+        ))
+    if period_start:
+        stmt = stmt.where(PropertyPerformancePeriodRow.period_start >= period_start)
+    if period_end:
+        stmt = stmt.where(PropertyPerformancePeriodRow.period_end <= period_end)
+    rows = await fetch_performance_learning_rows(
+        session, stmt.order_by(PropertyPerformancePeriodRow.period_end.desc()),
+    )
+    period_ids = [row[0].id for row in rows]
+    surveillance_rows = list((await session.scalars(select(
+        PropertySurveillanceReviewRow,
+    ).where(
+        PropertySurveillanceReviewRow.performance_period_id.in_(period_ids),
+    ).order_by(PropertySurveillanceReviewRow.created_at.desc()))).all()) if period_ids else []
+    surveillance_by_period: dict[str, PropertySurveillanceReviewRow] = {}
+    for review in surveillance_rows:
+        surveillance_by_period.setdefault(review.performance_period_id, review)
+    composed = []
+    for period, property_row, work, deal in rows:
+        review = surveillance_by_period.get(period.id)
+        item = await _compose_performance_learning(
+            session, period=period, property_row=property_row,
+            work=work, deal=deal, review=review, detail=False,
+        )
+        if performance_state and item["performance_state"] != performance_state:
+            continue
+        largest = item.get("largest_material_variance") or {}
+        if metric and largest.get("metric") != metric:
+            continue
+        if variance_direction and largest.get("direction") != variance_direction:
+            continue
+        composed.append(item)
+    total = len(composed)
+    page = composed[offset:offset + limit]
+    return {
+        "count": len(page), "total": total, "offset": offset, "limit": limit,
+        "has_more": offset + len(page) < total, "performance": page,
+        "capabilities": {"can_view": True, "can_propose_standard": True},
+        "provenance": {
+            "record_unit": "property_performance_period",
+            "composition": "actuals_baseline_decision_surveillance",
+        },
+    }
+
+
+@router.get(
+    "/firm-intelligence/performance/{performance_id}",
+    response_model=PerformanceLearningDetailResponse,
+)
+async def get_performance_learning(
+    performance_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    period = await session.get(PropertyPerformancePeriodRow, performance_id)
+    if (
+        period is None
+        or period.tenant_id != auth.tenant_id
+        or period.status != "approved"
+    ):
+        raise HTTPException(404, "Performance Learning record not found")
+    property_row = await session.get(PropertyRow, period.property_id)
+    work = await session.get(DealProfessionalWorkRow, period.professional_work_id)
+    deal = await session.get(DealRow, work.deal_id) if work else None
+    if property_row is None or work is None or deal is None:
+        raise HTTPException(409, "Performance Learning source state is incomplete")
+    review = await session.scalar(select(PropertySurveillanceReviewRow).where(
+        PropertySurveillanceReviewRow.performance_period_id == period.id,
+    ).order_by(PropertySurveillanceReviewRow.created_at.desc()).limit(1))
+    return await _compose_performance_learning(
+        session, period=period, property_row=property_row,
+        work=work, deal=deal, review=review, detail=True,
+    )
 
 
 @router.post(
@@ -893,6 +1366,373 @@ async def list_comparable_precedents(
     }
 
 
+async def _outcomes_by_deal(
+    session,
+    *,
+    tenant_id: str,
+    deal_ids: list[str],
+) -> dict[str, FirmIntelligenceRecordRow]:
+    if not deal_ids:
+        return {}
+    rows = list((await session.scalars(select(FirmIntelligenceRecordRow).where(
+        FirmIntelligenceRecordRow.tenant_id == tenant_id,
+        FirmIntelligenceRecordRow.deal_id.in_(deal_ids),
+        FirmIntelligenceRecordRow.record_type == "outcome",
+    ).order_by(
+        FirmIntelligenceRecordRow.deal_id,
+        FirmIntelligenceRecordRow.effective_at.desc(),
+        FirmIntelligenceRecordRow.created_at.desc(),
+    ))).all())
+    result: dict[str, FirmIntelligenceRecordRow] = {}
+    for row in rows:
+        if row.deal_id:
+            result.setdefault(row.deal_id, row)
+    return result
+
+
+async def _compose_deal_precedent(
+    session,
+    *,
+    decision_row: DealInvestmentDecisionRow,
+    deal: DealRow,
+    property_row: PropertyRow | None,
+    package: DealDecisionPackageRow,
+    outcome: FirmIntelligenceRecordRow | None,
+    detail: bool,
+) -> dict[str, Any]:
+    run = (
+        await session.get(DealUnderwritingRunRow, decision_row.underwriting_run_id)
+        if decision_row.underwriting_run_id else None
+    )
+    metrics = dict(run.metrics or {}) if run else {}
+    outcome_content = dict(outcome.content or {}) if outcome else {}
+    updated_at = max(
+        [decision_row.decided_at, package.updated_at]
+        + ([outcome.updated_at] if outcome else []),
+    )
+    summary = {
+        "precedent_id": decision_row.id,
+        "deal_id": deal.id,
+        "workspace_id": deal.workspace_id,
+        "deal_name": deal.name,
+        "deal_type": deal.deal_type,
+        "subject": (
+            property_row.name if property_row else (deal.subject_label or deal.name)
+        ),
+        "property_id": property_row.id if property_row else None,
+        "property_name": property_row.name if property_row else None,
+        "asset_class": property_row.asset_class if property_row else None,
+        "location": {
+            "city": property_row.city if property_row else None,
+            "region": property_row.region if property_row else None,
+            "country_code": property_row.country_code if property_row else None,
+        },
+        "currency": deal.currency,
+        "transaction_context": {
+            "stage": deal.stage,
+            "status": deal.status,
+            "as_of_date": deal.as_of_date,
+            "headline_amount_type": deal.headline_amount_type,
+        },
+        "decision_gate_type": decision_row.decision_gate_type,
+        "decision": decision_row.decision,
+        "recommendation": package.recommendation,
+        "headline_economics": {
+            "amount_type": deal.headline_amount_type,
+            "amount": deal.headline_amount,
+            "currency": deal.currency,
+            "approved_metrics": metrics,
+        },
+        "material_conditions": decision_row.conditions or package.conditions or [],
+        "decided_by_user_id": decision_row.decided_by_user_id,
+        "decided_at": decision_row.decided_at,
+        "outcome_state": outcome_content.get("status") if outcome else None,
+        "updated_at": updated_at,
+    }
+    if not detail:
+        return summary
+
+    work_rows = list((await session.scalars(select(DealProfessionalWorkRow).where(
+        DealProfessionalWorkRow.tenant_id == deal.tenant_id,
+        DealProfessionalWorkRow.deal_id == deal.id,
+        DealProfessionalWorkRow.created_at <= decision_row.decided_at,
+    ).order_by(DealProfessionalWorkRow.created_at))).all())
+    output_rows = list((await session.scalars(select(DealProductionDeliverableRow).where(
+        DealProductionDeliverableRow.tenant_id == deal.tenant_id,
+        DealProductionDeliverableRow.deal_id == deal.id,
+        DealProductionDeliverableRow.created_at <= decision_row.decided_at,
+    ).order_by(DealProductionDeliverableRow.created_at))).all())
+    findings = list((await session.scalars(select(DealDiligenceIssueRow).where(
+        DealDiligenceIssueRow.tenant_id == deal.tenant_id,
+        DealDiligenceIssueRow.deal_id == deal.id,
+        DealDiligenceIssueRow.severity.in_({"critical", "high"}),
+    ).order_by(DealDiligenceIssueRow.created_at))).all())
+    document_rows = list((await session.scalars(select(DealDocumentRow).where(
+        DealDocumentRow.tenant_id == deal.tenant_id,
+        DealDocumentRow.id.in_(package.supporting_deal_document_ids or []),
+    ))).all()) if package.supporting_deal_document_ids else []
+    return {
+        **summary,
+        "rationale": decision_row.rationale,
+        "authority": {
+            "decision_package_id": package.id,
+            "mode": decision_row.authority_mode,
+            "policy_version_id": decision_row.authority_policy_version_id,
+            "rule_id": decision_row.authority_rule_id,
+            "participants": decision_row.authority_participant_user_ids or [],
+            "snapshot": decision_row.authority_snapshot or {},
+        },
+        "accepted_work": [{
+            "professional_work_id": row.id,
+            "assignment_type": row.assignment_type,
+            "title": row.title,
+            "purpose": row.purpose,
+            "status": row.status,
+            "version": row.version,
+            "completed_at": row.completed_at,
+        } for row in work_rows if row.status == "completed"],
+        "accepted_outputs": [{
+            "deliverable_id": row.id,
+            "deliverable_type": row.deliverable_type,
+            "title": row.title,
+            "status": row.status,
+            "source_cutoff_at": row.source_cutoff_at,
+        } for row in output_rows if (
+            row.id in (package.supporting_deliverable_ids or [])
+            or row.status in {"accepted", "completed"}
+        )],
+        "approved_analysis": ({
+            "analysis_run_id": run.id,
+            "status": run.status,
+            "review_status": run.review_status,
+            "assumptions": run.assumptions or {},
+            "metrics": run.metrics or {},
+            "warnings": run.warnings or [],
+            "source_snapshot": run.source_snapshot or {},
+        } if run else None),
+        "material_findings": [{
+            "issue_id": row.id,
+            "title": row.title,
+            "category": row.category,
+            "severity": row.severity,
+            "status": row.status,
+            "impact": row.impact,
+            "resolution": row.resolution,
+            "evidence": row.evidence or [],
+        } for row in findings],
+        "supporting_evidence": [{
+            "deal_document_id": row.id,
+            "vault_file_id": row.vault_file_id,
+            "document_kind": row.document_kind,
+            "source_party": row.source_party,
+            "as_of_date": row.as_of_date,
+            "effective_date": row.effective_date,
+            "review_status": row.review_status,
+        } for row in document_rows],
+        "outcome": ({
+            "record_id": outcome.id,
+            "summary": outcome.summary,
+            "status": outcome_content.get("status"),
+            "actual_metrics": outcome_content.get("actual_metrics") or {},
+            "approved_metrics": outcome_content.get("approved_metrics") or {},
+            "variances": outcome_content.get("variances") or {},
+            "effective_at": outcome.effective_at,
+            "source_links": outcome.source_links or {},
+        } if outcome else None),
+        "provenance": {
+            "investment_decision_id": decision_row.id,
+            "decision_package_id": package.id,
+            "analysis_run_id": run.id if run else None,
+            "supporting_deal_document_ids": package.supporting_deal_document_ids or [],
+            "supporting_deliverable_ids": package.supporting_deliverable_ids or [],
+        },
+        "capabilities": {"can_view_sources": True, "can_compare": True},
+    }
+
+
+async def _compose_performance_learning(
+    session,
+    *,
+    period: PropertyPerformancePeriodRow,
+    property_row: PropertyRow,
+    work: DealProfessionalWorkRow,
+    deal: DealRow,
+    review: PropertySurveillanceReviewRow | None,
+    detail: bool,
+) -> dict[str, Any]:
+    baseline_deal_id = review.baseline_deal_id if review else deal.id
+    decision = await session.scalar(select(DealInvestmentDecisionRow).where(
+        DealInvestmentDecisionRow.tenant_id == period.tenant_id,
+        DealInvestmentDecisionRow.deal_id == baseline_deal_id,
+    ).order_by(DealInvestmentDecisionRow.decided_at.desc()).limit(1))
+    baseline_run_id = (
+        review.baseline_underwriting_run_id if review
+        else (decision.underwriting_run_id if decision else None)
+    )
+    run = await session.get(DealUnderwritingRunRow, baseline_run_id) if baseline_run_id else None
+    exceptions = list(review.exceptions or []) if review else []
+    largest_variance = _largest_performance_variance(
+        (review.comparison or {}) if review else {},
+    )
+    if review is None:
+        performance_state = "awaiting_comparison" if period.status == "approved" else "awaiting_review"
+    elif review.requires_reunderwriting or (
+        largest_variance
+        and largest_variance.get("direction") == "adverse"
+        and largest_variance.get("material_magnitude")
+    ):
+        performance_state = "underperforming"
+    elif (
+        largest_variance
+        and largest_variance.get("direction") == "favorable"
+        and largest_variance.get("material_magnitude")
+    ):
+        performance_state = "outperforming"
+    elif review.status in {"ready_for_review", "accepted", "completed"}:
+        performance_state = "on_plan"
+    else:
+        performance_state = review.status
+    original_decision = ({
+        "decision_id": decision.id,
+        "decision": decision.decision,
+        "decision_gate_type": decision.decision_gate_type,
+        "decided_at": decision.decided_at,
+    } if decision else None)
+    summary = {
+        "performance_id": period.id,
+        "workspace_id": period.workspace_id,
+        "property_id": property_row.id,
+        "property_name": property_row.name,
+        "asset_class": property_row.asset_class,
+        "location": {
+            "city": property_row.city,
+            "region": property_row.region,
+            "country_code": property_row.country_code,
+        },
+        "deal_id": deal.id,
+        "deal_name": deal.name,
+        "deal_type": deal.deal_type,
+        "measurement_period": {
+            "start": period.period_start,
+            "end": period.period_end,
+            "type": period.period_type,
+        },
+        "performance_state": performance_state,
+        "largest_material_variance": largest_variance,
+        "actual_data_cutoff": period.period_end,
+        "original_decision": original_decision,
+        "updated_at": period.updated_at,
+    }
+    if not detail:
+        return summary
+    triggered_deal = (
+        await session.get(DealRow, review.triggered_deal_id)
+        if review and review.triggered_deal_id else None
+    )
+    candidate_source_ids = [period.id]
+    if review:
+        candidate_source_ids.append(review.id)
+    candidates = list((await session.scalars(select(FirmStandardCandidateRow).where(
+        FirmStandardCandidateRow.tenant_id == period.tenant_id,
+        FirmStandardCandidateRow.source_object_id.in_(candidate_source_ids),
+    ).order_by(FirmStandardCandidateRow.created_at.desc()))).all())
+    return {
+        **summary,
+        "accepted_case": {
+            "analysis_run_id": run.id if run else None,
+            "decision_id": decision.id if decision else None,
+        "assumptions": (run.assumptions or {}) if run else {},
+        },
+        "approved_metrics": run.metrics or {} if run else {},
+        "actual_metrics": period.actual_metrics or {},
+        "comparison": (review.comparison or {}) if review else {},
+        "material_drivers": exceptions,
+        "source_links": period.source_links or {},
+        "subsequent_action": ({
+            "deal_id": triggered_deal.id,
+            "deal_type": triggered_deal.deal_type,
+            "name": triggered_deal.name,
+            "status": triggered_deal.status,
+        } if triggered_deal else None),
+        "standard_candidates": [{
+            "candidate_id": row.id,
+            "title": row.title,
+            "status": row.status,
+            "rationale": row.rationale,
+        } for row in candidates],
+        "provenance": {
+            "performance_period_id": period.id,
+            "surveillance_review_id": review.id if review else None,
+            "baseline_deal_id": baseline_deal_id,
+            "baseline_underwriting_run_id": baseline_run_id,
+            "professional_work_id": work.id,
+        },
+        "capabilities": {
+            "can_view_sources": True,
+            "can_propose_standard": True,
+        },
+    }
+
+
+def _largest_performance_variance(
+    comparison: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Return the largest comparable variance without losing its direction.
+
+    Surveillance exceptions intentionally contain adverse material matters
+    only. Performance Learning must also preserve favorable and non-material
+    variance so the firm can distinguish outperformance from merely having no
+    exception. The comparison remains the authoritative calculation source.
+    """
+    metrics = comparison.get("metrics")
+    if not isinstance(metrics, dict):
+        return None
+    candidates: list[dict[str, Any]] = []
+    for metric, metric_value in metrics.items():
+        if not isinstance(metric_value, dict):
+            continue
+        for baseline, baseline_value in metric_value.items():
+            if baseline in {"actual"} or not isinstance(baseline_value, dict):
+                continue
+            variance_pct = baseline_value.get("variance_pct")
+            if not isinstance(variance_pct, (int, float)):
+                continue
+            threshold = baseline_value.get("threshold")
+            material_magnitude = baseline_value.get("material_magnitude")
+            if material_magnitude is None:
+                # Comparisons persisted before direction-aware performance
+                # learning recorded only ``material`` (adverse materiality).
+                # Recover magnitude from the stored threshold so favorable
+                # outperformance is not erased from historical records.
+                material_magnitude = bool(
+                    baseline_value.get("material")
+                    or (
+                        isinstance(threshold, (int, float))
+                        and abs(float(variance_pct)) >= float(threshold)
+                    )
+                )
+            if not material_magnitude:
+                continue
+            candidates.append({
+                "metric": metric,
+                "baseline": baseline,
+                "actual": metric_value.get("actual"),
+                "expected": baseline_value.get("value"),
+                "variance": baseline_value.get("variance"),
+                "variance_pct": variance_pct,
+                "direction": baseline_value.get("direction") or (
+                    "adverse" if baseline_value.get("adverse") else "favorable"
+                ),
+                "threshold": threshold,
+                "material_magnitude": True,
+            })
+    return max(
+        candidates,
+        key=lambda value: abs(float(value.get("variance_pct") or 0)),
+        default=None,
+    )
+
+
 async def _visible_workspace_ids(auth, session):
     if auth.role in {"owner", "admin", "super_admin"}:
         return list((await session.scalars(
@@ -902,6 +1742,15 @@ async def _visible_workspace_ids(auth, session):
         tenant_id=auth.tenant_id,
         user_id=auth.user_id,
         session=session,
+    )
+
+
+def _firm_user_name(row: UserRow) -> str:
+    profile = row.profile or {}
+    first_name = str(profile.get("first_name") or "").strip()
+    last_name = str(profile.get("last_name") or "").strip()
+    return " ".join(value for value in (first_name, last_name) if value) or (
+        row.username or row.email
     )
 
 

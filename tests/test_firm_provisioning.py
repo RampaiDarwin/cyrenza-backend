@@ -251,7 +251,17 @@ async def test_first_owner_invitation_activates_authoritative_owner(
         )
     )).scalar_one()
     workspace = (await db_session.execute(
-        select(WorkspaceRow).where(WorkspaceRow.tenant_id == tenant.id)
+        select(WorkspaceRow).where(
+            WorkspaceRow.tenant_id == tenant.id,
+            WorkspaceRow.is_personal.is_(False),
+        )
+    )).scalar_one()
+    personal_workspace = (await db_session.execute(
+        select(WorkspaceRow).where(
+            WorkspaceRow.tenant_id == tenant.id,
+            WorkspaceRow.owner_id == owner.id,
+            WorkspaceRow.is_personal.is_(True),
+        )
     )).scalar_one()
     membership = (await db_session.execute(
         select(WorkspaceMemberRow).where(
@@ -265,8 +275,11 @@ async def test_first_owner_invitation_activates_authoritative_owner(
     assert owner.role == "owner"
     assert owner.external_id == "google-oauth2|owner-123"
     assert invitation.status == "accepted"
-    assert membership.role == "admin"
+    assert membership.role == "owner"
+    assert personal_workspace.is_active is True
     assert "identity.provisioned" in events
+    assert "identity.personal_workspace_provisioned" in events
+    assert "identity.shared_workspace_membership_provisioned" in events
     assert await db_session.get(UserRow, owner_id) is owner
 
 

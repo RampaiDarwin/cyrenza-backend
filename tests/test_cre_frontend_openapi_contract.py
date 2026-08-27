@@ -6,7 +6,7 @@ from cyrenza.app import create_app
 
 def _response_schema(spec: dict, path: str, method: str) -> dict:
     responses = spec["paths"][path][method]["responses"]
-    response = responses.get("200") or responses.get("201")
+    response = responses.get("200") or responses.get("201") or responses.get("202")
     return response["content"]["application/json"]["schema"]
 
 
@@ -29,7 +29,12 @@ def test_primary_cre_product_endpoints_publish_explicit_response_contracts() -> 
         ): "WorkspaceArtifactListResponse",
         ("/v1/deals", "get"): "DealListResponse",
         ("/v1/deals/{deal_id}", "get"): "DealDetailResponse",
+        ("/v1/deals/{deal_id}/activity", "get"): "DealActivityResponse",
         ("/v1/deals/{deal_id}/brief", "get"): "DealBriefEnvelope",
+        (
+            "/v1/deals/{deal_id}/commercial-context", "get",
+        ): "DealCommercialContextEnvelope",
+        ("/v1/deals/{deal_id}/deal-room", "get"): "DealRoomResponse",
         ("/v1/deals/{deal_id}/review-schema", "get"): "ReviewSchemaResponse",
         ("/v1/deals/{deal_id}/tables/rent-roll", "get"): "TableRowsResponse",
         (
@@ -49,8 +54,36 @@ def test_primary_cre_product_endpoints_publish_explicit_response_contracts() -> 
             "/v1/deals/{deal_id}/decision-packages/{package_id}/activity",
             "get",
         ): "DecisionActivityResponse",
+        (
+            "/v1/deals/{deal_id}/tabular-reviews/{review_id}/position",
+            "get",
+        ): "TabularSchedulePosition",
+        (
+            "/v1/deals/{deal_id}/tabular-reviews/{review_id}/acceptance",
+            "post",
+        ): "TabularSchedulePosition",
+        (
+            "/v1/deals/{deal_id}/documents/{document_id}/interpretations",
+            "get",
+        ): "DocumentInterpretationRunListResponse",
+        (
+            "/v1/deals/{deal_id}/documents/{document_id}/candidate-facts",
+            "get",
+        ): "CandidateFactListResponse",
+        (
+            "/v1/deals/{deal_id}/document-relationships",
+            "get",
+        ): "DocumentRelationshipListResponse",
+        (
+            "/v1/deals/{deal_id}/documents/{document_id}/reextract",
+            "post",
+        ): "DocumentReextractionQueuedResponse",
         ("/v1/vault/files", "get"): "VaultFileListResponse",
         ("/v1/vault/files/{file_id}", "get"): "VaultFileDetailResponse",
+        (
+            "/v1/vault/files/{file_id}/evidence", "get",
+        ): "VaultEvidenceInspectionResponse",
+        ("/v1/vault/search", "get"): "VaultSearchResponse",
         ("/v1/vault/upload", "post"): "VaultUploadResponse",
         (
             "/v1/firm-intelligence/records",
@@ -68,6 +101,18 @@ def test_primary_cre_product_endpoints_publish_explicit_response_contracts() -> 
             "/v1/firm-intelligence/outcome-comparisons/{record_id}",
             "get",
         ): "OutcomeComparisonResponse",
+        (
+            "/v1/firm-intelligence/precedent", "get",
+        ): "DealPrecedentListResponse",
+        (
+            "/v1/firm-intelligence/precedent/{precedent_id}", "get",
+        ): "DealPrecedentDetailResponse",
+        (
+            "/v1/firm-intelligence/performance", "get",
+        ): "PerformanceLearningListResponse",
+        (
+            "/v1/firm-intelligence/performance/{performance_id}", "get",
+        ): "PerformanceLearningDetailResponse",
     }
     for (path, method), model_name in expected_refs.items():
         if path == "/v1/workspaces":

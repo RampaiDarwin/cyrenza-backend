@@ -27,6 +27,7 @@ from cyrenza.routers import (
     conversations,
     cre_deals,
     cre_decisions,
+    cre_document_intelligence,
     cre_intake,
     cre_policy,
     cre_precedents,
@@ -36,6 +37,7 @@ from cyrenza.routers import (
     cre_tables,
     cre_tabular,
     cre_underwriting,
+    cre_valuation,
     firm_knowledge,
     gdpr,
     health,
@@ -353,6 +355,21 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.warning(f"Pending ingestion retry failed: {e}")
 
+        # Deal-document processing uses its interpretation receipt as a
+        # durable queue row. Reclaim queued/retrying work and attempts that
+        # were interrupted by the previous process before serving traffic.
+        try:
+            from cyrenza.cre.document_processing import (
+                recover_document_processing_runs,
+            )
+
+            await recover_document_processing_runs()
+        # rationale: startup recovery is retried by the scheduler every minute
+        except Exception as e:
+            logger.warning(
+                "Document processing recovery failed", error=str(e)[:300],
+            )
+
         # Cyrenza is one FastAPI service and one process. Background work is
         # supervised inside that process; durable database rows let every
         # drainer recover after a restart.
@@ -378,6 +395,14 @@ async def lifespan(app: FastAPI):
         # still running and waits briefly for them to exit cleanly.
         from cyrenza.observability.task_manager import shutdown_task_manager
         await shutdown_task_manager(timeout=10.0)
+
+        # Assistant providers and Weaviate own persistent network transports.
+        # Release them explicitly so shutdown never relies on destructors.
+        from cyrenza.llm.providers import close_llm_providers
+        from cyrenza.rag.vector_store import close_vector_store
+
+        await close_llm_providers()
+        await close_vector_store()
 
 
 def create_app() -> FastAPI:
@@ -520,6 +545,7 @@ def create_app() -> FastAPI:
     app.include_router(chat.router, prefix="/v1")
     app.include_router(conversations.router, prefix="/v1")
     app.include_router(cre_decisions.router, prefix="/v1")
+    app.include_router(cre_document_intelligence.router, prefix="/v1")
     app.include_router(cre_deals.router, prefix="/v1")
     app.include_router(cre_intake.router, prefix="/v1")
     app.include_router(cre_policy.router, prefix="/v1")
@@ -530,6 +556,7 @@ def create_app() -> FastAPI:
     app.include_router(cre_tabular.router, prefix="/v1")
     app.include_router(cre_tables.router, prefix="/v1")
     app.include_router(cre_underwriting.router, prefix="/v1")
+    app.include_router(cre_valuation.router, prefix="/v1")
     app.include_router(citations_router.router, prefix="/v1")
     app.include_router(users.router, prefix="/v1")
     app.include_router(workspaces.router, prefix="/v1")
@@ -569,12 +596,13 @@ def create_app() -> FastAPI:
 # ---------------------------------------------------------------------------
 
 async def _seed_dev_user() -> None:
-    """Create dev tenant + user + workspace if they don't exist. Dev mode only."""
+    """Ensure the isolated local engineer identity and personal workspace."""
     try:
         import bcrypt
 
         from cyrenza.db import _session_factory, set_current_tenant
-        from cyrenza.models import TenantRow, UserRow, WorkspaceRow
+        from cyrenza.models import TenantRow, UserRow
+        from cyrenza.workspaces.lifecycle import ensure_personal_workspace
 
         if not _session_factory:
             return
@@ -584,42 +612,39 @@ async def _seed_dev_user() -> None:
         async with _session_factory() as session:
             async with session.begin():
                 existing = await session.get(TenantRow, "dev-tenant")
-                if existing:
-                    return
+                if existing is None:
+                    session.add(TenantRow(
+                        id="dev-tenant",
+                        name="Cyrenza Development Firm",
+                        slug="cyrenza-development",
+                        plan="enterprise",
+                    ))
 
-                tenant = TenantRow(
-                    id="dev-tenant",
-                    name="Cyrenza Dev",
-                    slug="cyrenza-dev",
-                    plan="enterprise",
-                )
-                session.add(tenant)
+                user = await session.get(UserRow, "dev-user")
+                if user is None:
+                    password_hash = bcrypt.hashpw(
+                        b"CyrenzaDev2026!", bcrypt.gensalt()
+                    ).decode()
+                    user = UserRow(
+                        id="dev-user",
+                        tenant_id="dev-tenant",
+                        email="dev@cyrenza.com",
+                        username="dev",
+                        password_hash=password_hash,
+                        role="owner",
+                        status="active",
+                        identity_provider="local",
+                        email_verified=True,
+                        profile={"first_name": "Dev", "last_name": "User"},
+                    )
+                    session.add(user)
+                    await session.flush()
+                elif user.tenant_id != "dev-tenant":
+                    raise RuntimeError("Local developer identity has an invalid firm")
 
-                password_hash = bcrypt.hashpw(b"CyrenzaDev2026!", bcrypt.gensalt()).decode()
-                user = UserRow(
-                    id="dev-user",
-                    tenant_id="dev-tenant",
-                    email="dev@cyrenza.com",
-                    username="dev",
-                    password_hash=password_hash,
-                    role="owner",
-                    status="active",
-                    email_verified=True,
-                    profile={"first_name": "Dev", "last_name": "User"},
-                )
-                session.add(user)
+                await ensure_personal_workspace(session, user=user)
 
-                workspace = WorkspaceRow(
-                    id="dev-workspace",
-                    tenant_id="dev-tenant",
-                    name="Dev Workspace",
-                    slug="dev-workspace",
-                    owner_id="dev-user",
-                    is_personal=True,
-                )
-                session.add(workspace)
-
-            logger.info("Dev user seeded", email="dev@cyrenza.com")
+            logger.info("Local development identity ready", email="dev@cyrenza.com")
 
     # rationale: startup best-effort; degraded startup is preferable to boot failure for optional subsystems
     except Exception as e:

@@ -1,5 +1,11 @@
 # Cyrenza — CRE Capability Diagnosis
 
+> **Historical diagnosis:** This June 2026 snapshot predates the current
+> deterministic transaction, evidence, professional-production, and proof
+> architecture. It remains useful as history but does not support current
+> external claims. Claim authority is
+> [`cyrenza_company_decisions_2026-08-24.md`](./cyrenza_company_decisions_2026-08-24.md).
+
 **v1, 2026-06-29 — what CRE work requires vs. what Cyrenza's code actually does**
 
 > **Method.** Five read-only code-diagnosis agents mapped Cyrenza's CRE-critical subsystems

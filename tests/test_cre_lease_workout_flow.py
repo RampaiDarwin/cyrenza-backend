@@ -70,10 +70,21 @@ async def _replace_and_approve(
     test_client, *, deal_id: str, table_name: str,
     document_id: str, rows: list[dict],
 ) -> None:
+    governed_rows = [
+        {
+            **row,
+            "source_locator": row.get("source_locator") or {
+                "sheet": table_name,
+                "row": position + 1,
+            },
+            "confidence": row.get("confidence", 0.99),
+        }
+        for position, row in enumerate(rows, start=1)
+    ]
     response = await test_client.put(
         f"/v1/deals/{deal_id}/review-tables/{table_name}",
         headers=auth_headers(),
-        json={"deal_document_id": document_id, "rows": rows},
+        json={"deal_document_id": document_id, "rows": governed_rows},
     )
     assert response.status_code == 200, response.text
     review = await test_client.post(
@@ -159,6 +170,7 @@ async def test_lease_transaction_review_analysis_and_schema(
 async def test_workout_requires_reviewed_debt_and_runs_recovery_analysis(
     test_client, monkeypatch,
 ) -> None:
+    from cyrenza.cre.review_validation import apply_core_row_validation
     from cyrenza.models import DealDocumentRow, OperatingStatementLineRow
 
     deal_id = await _create_deal(
@@ -179,7 +191,12 @@ async def test_workout_requires_reviewed_debt_and_runs_recovery_analysis(
         )
         statement.extraction_status = "extracted"
         statement.review_status = "approved"
-        session.add(OperatingStatementLineRow(
+        appraisal = await session.get(
+            DealDocumentRow, documents["appraisal"],
+        )
+        appraisal.extraction_status = "extracted"
+        appraisal.review_status = "approved"
+        operating_row = OperatingStatementLineRow(
             tenant_id="test-tenant-456",
             deal_id=deal_id,
             deal_document_id=statement.id,
@@ -190,9 +207,15 @@ async def test_workout_requires_reviewed_debt_and_runs_recovery_analysis(
             amount=2500000,
             currency="ZAR",
             normalized_amount=2500000,
+            source_locator={"sheet": "Operating Statement", "row": 2},
+            confidence=0.99,
             review_status="approved",
             reviewed_by_user_id="test-user-123",
-        ))
+        )
+        assert apply_core_row_validation(
+            operating_row, "operating_statement",
+        ) == "passed"
+        session.add(operating_row)
         await session.commit()
     await _replace_and_approve(
         test_client,

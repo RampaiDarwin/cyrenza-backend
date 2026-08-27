@@ -4,7 +4,6 @@
 * ``PATCH /v1/admin/firm-knowledge/settings`` — configure firm corpus policy.
 * ``GET /v1/admin/firm-knowledge/corpus`` — browse/audit the indexed
   corpus by classification and provenance.
-* ``GET /v1/admin/firm-knowledge/memories`` — inspect saved firm context.
 
 Every endpoint requires tenant ``admin`` or ``owner`` role via
 :func:`cyrenza.app_utils.require_admin`.
@@ -22,11 +21,7 @@ from sqlalchemy import and_, select, update
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_admin
-from cyrenza.models import (
-    MemoryRow,
-    TenantQuotaRow,
-    TenantTemplateOverrideRow,
-)
+from cyrenza.models import TenantQuotaRow, TenantTemplateOverrideRow
 
 logger = structlog.get_logger(__name__)
 router = APIRouter(tags=["admin", "firm_knowledge"])
@@ -232,52 +227,6 @@ async def get_firm_knowledge_corpus(
         limit=limit,
     )
     return FirmKnowledgeCorpusResponse(tenant_id=auth.tenant_id, **data)
-
-
-# ---------------------------------------------------------------------------
-# Correction memories — admin inspection of Loop C output
-# ---------------------------------------------------------------------------
-
-
-class CorrectionMemoryResponse(BaseModel):
-    id: str
-    user_id: str
-    workspace_id: str
-    agent_id: str | None
-    scope: str
-    trigger: str | None
-    auto_generated: bool
-    content: str
-    importance: float
-    created_at: datetime
-
-
-@router.get(
-    "/admin/firm-knowledge/memories",
-    response_model=list[CorrectionMemoryResponse],
-)
-async def list_correction_memories(
-    limit: int = Query(default=50, ge=1, le=200),
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    """List explicit user corrections captured for administrative audit."""
-    require_admin(auth)
-    stmt = (
-        select(MemoryRow)
-        .where(and_(
-            MemoryRow.tenant_id == auth.tenant_id,
-            MemoryRow.memory_type == "user_correction",
-            MemoryRow.auto_generated.is_(True),
-        ))
-        .order_by(MemoryRow.created_at.desc())
-        .limit(limit)
-    )
-    rows = list((await session.execute(stmt)).scalars().all())
-    return [
-        CorrectionMemoryResponse.model_validate(r, from_attributes=True)
-        for r in rows
-    ]
 
 
 # ---------------------------------------------------------------------------

@@ -225,11 +225,19 @@ def embed_batch(texts: list[str]) -> list[list[float]]:
     if p.name == "bedrock":
         return _bedrock_embed_batch(p, texts)
     client = _client(p, is_async=False)
-    out: list[list[float]] = []
-    for i in range(0, len(texts), _BATCH_SIZE):
-        resp = client.embeddings.create(**_request_kwargs(p, texts[i:i + _BATCH_SIZE]))
-        out.extend(item.embedding for item in resp.data)
-    return out
+    try:
+        out: list[list[float]] = []
+        for i in range(0, len(texts), _BATCH_SIZE):
+            resp = client.embeddings.create(
+                **_request_kwargs(p, texts[i:i + _BATCH_SIZE])
+            )
+            out.extend(item.embedding for item in resp.data)
+        return out
+    finally:
+        # Embedding clients are request-scoped. Their underlying HTTP
+        # transports must be closed deterministically under ingestion and
+        # retrieval load rather than left to garbage collection.
+        client.close()
 
 
 async def async_embed_batch(texts: list[str]) -> list[list[float]]:
@@ -242,13 +250,16 @@ async def async_embed_batch(texts: list[str]) -> list[list[float]]:
     if p.name == "bedrock":
         return await _bedrock_embed_batch_async(p, texts)
     client = _client(p, is_async=True)
-    out: list[list[float]] = []
-    for i in range(0, len(texts), _BATCH_SIZE):
-        resp = await client.embeddings.create(
-            **_request_kwargs(p, texts[i:i + _BATCH_SIZE])
-        )
-        out.extend(item.embedding for item in resp.data)
-    return out
+    try:
+        out: list[list[float]] = []
+        for i in range(0, len(texts), _BATCH_SIZE):
+            resp = await client.embeddings.create(
+                **_request_kwargs(p, texts[i:i + _BATCH_SIZE])
+            )
+            out.extend(item.embedding for item in resp.data)
+        return out
+    finally:
+        await client.close()
 
 
 def embed_text(text: str) -> list[float]:
