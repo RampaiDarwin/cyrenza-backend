@@ -418,3 +418,116 @@ async def test_guc_is_visible_inside_application_transaction(real_db):
                     "GUC must be visible to every statement in the txn — "
                     "this is the contract RLS USING clauses depend on"
                 )
+
+
+@pytest.mark.asyncio
+async def test_postgres_work_authority_fails_closed_for_multi_deal_walls(real_db):
+    """The production PostgreSQL path must authorize an exact Vault version
+    from every Deal relationship before Work or any derived representation is
+    returned."""
+    from cyrenza.cre.work_authority import (
+        WorkEvidenceAccessError,
+        create_work,
+        get_authorized_work,
+    )
+    from cyrenza.db import set_current_tenant
+    from cyrenza.models import DealDocumentRow, DealRow, WallRow
+
+    _engine, session_factory = real_db
+    user_id = f"user-{TENANT_A}"
+    workspace_id = f"ws-{TENANT_A}"
+    file_id = f"vf-{TENANT_A}"
+    visible_deal_id = "pg-wall-visible-deal"
+    hidden_deal_id = "pg-wall-hidden-deal"
+
+    set_current_tenant(TENANT_A)
+    async with session_factory() as session:
+        async with session.begin():
+            session.add_all([
+                DealRow(
+                    id=visible_deal_id,
+                    tenant_id=TENANT_A,
+                    workspace_id=workspace_id,
+                    name="Visible acquisition",
+                    deal_type="acquisition",
+                    stage="underwriting",
+                    status="active",
+                    currency="USD",
+                    created_by_user_id=user_id,
+                ),
+                DealRow(
+                    id=hidden_deal_id,
+                    tenant_id=TENANT_A,
+                    workspace_id=workspace_id,
+                    name="Restricted acquisition",
+                    deal_type="acquisition",
+                    stage="underwriting",
+                    status="active",
+                    currency="USD",
+                    created_by_user_id=user_id,
+                ),
+                WallRow(
+                    tenant_id=TENANT_A,
+                    name="PostgreSQL Work wall",
+                    entity_type="deal",
+                    side_a_user_ids=[user_id],
+                    side_a_entity_ids=[visible_deal_id],
+                    side_b_user_ids=["restricted-team-user"],
+                    side_b_entity_ids=[hidden_deal_id],
+                    active=True,
+                ),
+            ])
+            # Persist protected Deals before their relationship rows. The
+            # frozen PostgreSQL baseline enforces this foreign key even when
+            # the ORM unit-of-work contains only scalar IDs and no relationship
+            # attributes from which to infer insert ordering.
+            await session.flush()
+            session.add(DealDocumentRow(
+                tenant_id=TENANT_A,
+                workspace_id=workspace_id,
+                deal_id=visible_deal_id,
+                vault_file_id=file_id,
+                document_kind="other",
+                linked_by_user_id=user_id,
+            ))
+            await session.flush()
+            work = await create_work(
+                session,
+                tenant_id=TENANT_A,
+                workspace_id=workspace_id,
+                user_id=user_id,
+                assignment_type="structured_evidence_review",
+                title="Permissioned evidence review",
+                purpose="Establish the material terms from admitted evidence.",
+                subjects=[{
+                    "subject_type": "document",
+                    "subject_id": file_id,
+                    "role": "primary",
+                }],
+                expected_outputs=["source-connected review"],
+                responsibility_manifest={
+                    "cyrenza_produces": ["reviewable work"],
+                    "client_provides": ["complete evidence"],
+                    "client_retains": ["professional judgment"],
+                },
+                evidence=[{"vault_file_id": file_id, "role": "primary"}],
+            )
+            work_id = str(work.id)
+            session.add(DealDocumentRow(
+                tenant_id=TENANT_A,
+                workspace_id=workspace_id,
+                deal_id=hidden_deal_id,
+                vault_file_id=file_id,
+                document_kind="other",
+                linked_by_user_id=user_id,
+            ))
+            await session.flush()
+
+            with pytest.raises(WorkEvidenceAccessError):
+                await get_authorized_work(
+                    session,
+                    work_id=work_id,
+                    tenant_id=TENANT_A,
+                    user_id=user_id,
+                    caller_role="owner",
+                )

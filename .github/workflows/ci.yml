@@ -20,6 +20,10 @@ jobs:
         with:
           python-version: "3.12"
           cache: "pip"
+      - name: Verify reproducible dependency lock
+        run: |
+          python -m pip install uv==0.8.19
+          uv lock --check
       - name: Install lint and type-check dependencies
         run: pip install -e ".[dev]"
       - name: Ruff check
@@ -68,7 +72,7 @@ jobs:
   unit-tests:
     name: Unit tests (mocked LLM)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -81,7 +85,13 @@ jobs:
           pip install -e ".[dev]"
       - name: Run full unit suite
         # Real PostgreSQL, Redis, and external-service tests have dedicated jobs.
-        run: pytest tests/ -m "not integration and not chaos and not real_db and not real_redis and not e2e" --tb=short
+        # Keep every file in one worker so module-scoped state remains local,
+        # while distributing the thousands of isolated files across workers.
+        run: >-
+          pytest tests/
+          -m "not integration and not chaos and not real_db and not real_redis and not real_weaviate and not vault_infra and not e2e"
+          -n 4 --dist loadfile --tb=short --durations=25
+          --cov=cyrenza --cov-branch --cov-report=term --cov-fail-under=65
 
   rls-integration:
     # PR-I1: real-PostgreSQL Row-Level Security tests. Spins up Postgres 15
@@ -169,8 +179,56 @@ jobs:
       - name: Prove database responsibility boundaries
         run: pytest tests/test_database_roles_production.py -v --tb=short
 
+  database-recovery-drill:
+    name: PostgreSQL backup and restore drill
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: cyrenza_backup_source
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/cyrenza_backup_source
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/cyrenza_backup_source
+      CYRENZA_DATABASE_ADMIN_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install PostgreSQL clients and application dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Apply the clean baseline and seed retained data
+        run: |
+          python -m alembic upgrade head
+          PGPASSWORD=postgres psql \
+            --host=localhost --username=postgres \
+            --dbname=cyrenza_backup_source \
+            --set=ON_ERROR_STOP=1 \
+            --command="INSERT INTO tenants (id, name, slug, plan, is_active, settings) VALUES ('recovery-tenant', 'Recovery proof', 'recovery-proof', 'starter', true, '{\"drill\": true}'::jsonb);"
+      - name: Back up, restore and compare schema plus data
+        run: >-
+          python -m scripts.postgres.verify_backup_restore
+          --restore-database cyrenza_restore_drill_ci
+          --confirm cyrenza_restore_drill_ci
+
   vault-infrastructure:
-    name: Vault transaction (Postgres, MinIO, ClamAV)
+    name: Platform transaction (Postgres, Redis, Weaviate, MinIO, ClamAV)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -187,6 +245,15 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/cyrenza_test
       CYRENZA_TEST_DB_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/cyrenza_test
@@ -195,9 +262,14 @@ jobs:
       CYRENZA_TEST_S3_SECRET_KEY: cyrenza-ci-vault-secret
       CYRENZA_TEST_CLAMAV_HOST: 127.0.0.1
       CYRENZA_TEST_CLAMAV_PORT: "3310"
+      CYRENZA_TEST_REDIS_URL: redis://127.0.0.1:6379/14
+      CYRENZA_TEST_WEAVIATE_URL: http://127.0.0.1:8080
+      CYRENZA_TEST_WEAVIATE_API_KEY: cyrenza-platform-stack-key
+      CYRENZA_TEST_WEAVIATE_GRPC_PORT: "50051"
       CYRENZA_TEST_PARSER_ISOLATION: bubblewrap
       CYRENZA_TEST_PARSER_SECCOMP: "1"
       CYRENZA_VAULT_INFRA: "1"
+      CYRENZA_PLATFORM_STACK: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -208,16 +280,36 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y bubblewrap libseccomp2 tesseract-ocr fonts-dejavu-core
-      - name: Start pinned MinIO and ClamAV
+      - name: Start pinned Weaviate, MinIO and ClamAV
         run: |
+          docker run --detach --name cyrenza-weaviate \
+            --publish 8080:8080 --publish 50051:50051 \
+            --env QUERY_DEFAULTS_LIMIT=25 \
+            --env AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED=false \
+            --env AUTHENTICATION_APIKEY_ENABLED=true \
+            --env AUTHENTICATION_APIKEY_ALLOWED_KEYS="$CYRENZA_TEST_WEAVIATE_API_KEY" \
+            --env AUTHENTICATION_APIKEY_USERS=platform-stack \
+            --env AUTHORIZATION_ADMINLIST_ENABLED=true \
+            --env AUTHORIZATION_ADMINLIST_USERS=platform-stack \
+            --env ENABLE_MODULES=backup-filesystem \
+            --env BACKUP_FILESYSTEM_PATH=/var/lib/weaviate/backups \
+            --env PERSISTENCE_DATA_PATH=/var/lib/weaviate \
+            --env DEFAULT_VECTORIZER_MODULE=none \
+            --env CLUSTER_HOSTNAME=node1 \
+            --env RAFT_BOOTSTRAP_EXPECT=1 \
+            cr.weaviate.io/semitechnologies/weaviate:1.27.6
           docker run --detach --name cyrenza-minio --publish 9000:9000 \
             --env MINIO_ROOT_USER="$CYRENZA_TEST_S3_ACCESS_KEY" \
             --env MINIO_ROOT_PASSWORD="$CYRENZA_TEST_S3_SECRET_KEY" \
             minio/minio:RELEASE.2025-07-23T15-54-02Z server /data
           docker run --detach --name cyrenza-clamav --publish 3310:3310 \
             clamav/clamav:1.4.5
-      - name: Wait for Vault dependencies
+      - name: Wait for platform dependencies
         run: |
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8080/v1/.well-known/ready >/dev/null; then break; fi
+            sleep 2
+          done
           for attempt in $(seq 1 60); do
             if curl --fail --silent http://127.0.0.1:9000/minio/health/ready >/dev/null; then break; fi
             sleep 2
@@ -226,7 +318,18 @@ jobs:
             if printf 'zPING\0' | nc -w 2 127.0.0.1 3310 | tr -d '\0' | grep -q PONG; then break; fi
             sleep 2
           done
+          # The image updates signatures during its first boot. Restart once
+          # so clamd loads the downloaded database rather than the image-layer
+          # copy it may have opened while freshclam was still finishing.
+          sleep 10
+          docker restart cyrenza-clamav >/dev/null
+          for attempt in $(seq 1 90); do
+            if printf 'zPING\0' | nc -w 2 127.0.0.1 3310 | tr -d '\0' | grep -q PONG; then break; fi
+            sleep 2
+          done
           curl --fail --silent http://127.0.0.1:9000/minio/health/ready >/dev/null
+          curl --fail --silent http://127.0.0.1:8080/v1/.well-known/ready >/dev/null
+          redis-cli -u "$CYRENZA_TEST_REDIS_URL" ping | grep -q PONG
           printf 'zPING\0' | nc -w 2 127.0.0.1 3310 | tr -d '\0' | grep -q PONG
       - name: Install application dependencies
         run: |
@@ -234,7 +337,7 @@ jobs:
           pip install -e ".[dev]"
       - name: Apply clean CRE baseline
         run: python -m alembic upgrade head
-      - name: Run complete live Vault transaction
+      - name: Run complete live platform transaction
         run: pytest tests/test_vault_infrastructure_e2e.py -m vault_infra -v --tb=short
 
   rate-limit-integration:

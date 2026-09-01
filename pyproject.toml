@@ -97,6 +97,7 @@ dev = [
     "pytest-asyncio>=0.24.0",
     "aiosqlite>=0.20.0",
     "pytest-cov>=6.0.0",
+    "pytest-xdist>=3.6.0",
     "ruff>=0.8.0",
     "mypy>=1.17.0",
     "bandit>=1.9.0",
@@ -133,6 +134,18 @@ markers = [
     "vault_infra: combined PostgreSQL, S3-compatible storage, ClamAV, and OCR Vault boundary tests.",
     "e2e: full-stack CRE transaction proof against a running app and real infrastructure",
 ]
+
+[tool.coverage.run]
+branch = true
+source = ["cyrenza"]
+
+[tool.coverage.report]
+# The measured mocked/in-process suite is currently 66% branch coverage.
+# Hold the floor just below that observed baseline so coverage can improve but
+# cannot silently regress while real-infrastructure depth remains separately
+# enforced by the dedicated PostgreSQL, Redis and platform transaction jobs.
+fail_under = 65
+precision = 1
 [tool.ruff]
 target-version = "py311"
 line-length = 120

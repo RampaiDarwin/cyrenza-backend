@@ -1,4 +1,4 @@
-"""Durable, source-linked Tabular Review execution for CRE Deals.
+"""Durable, source-linked Tabular execution with optional Deal context.
 
 This module owns domain behaviour only.  The router owns HTTP concerns and the
 existing native CRE tables remain the authoritative inputs to Analysis unless a
@@ -12,34 +12,33 @@ import calendar
 import hashlib
 import io
 import json
+import math
+import os
+import re
+import socket
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, DecimalException, InvalidOperation
 from typing import Any
 
+import structlog
 from openpyxl import Workbook
 from openpyxl.comments import Comment
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cyrenza.cre.tabular_terms import (
+    bind_admitted_field_sources,
+    evidence_binding,
+    result_fingerprint,
+)
 from cyrenza.models import (
     DealDocumentRelationshipRow,
     DealDocumentRow,
     DealReviewTableRow,
     DealRow,
-    DealTabularActivityRow,
-    DealTabularCellRevisionRow,
-    DealTabularCellRow,
-    DealTabularCellSourceRow,
-    DealTabularColumnRow,
-    DealTabularCommentRow,
-    DealTabularReviewRow,
-    DealTabularRowSourceRow,
-    DealTabularRunEventRow,
-    DealTabularRunRow,
-    DealTabularSubjectRow,
     DealVarianceRow,
     ExtractedFieldRow,
     ExtractedFieldSourceRow,
@@ -47,6 +46,17 @@ from cyrenza.models import (
     LeaseRecordRow,
     OperatingStatementLineRow,
     RentRollEntryRow,
+    TabularActivityRow,
+    TabularCellRevisionRow,
+    TabularCellRow,
+    TabularCellSourceRow,
+    TabularColumnRow,
+    TabularCommentRow,
+    TabularRunEventRow,
+    TabularRunRow,
+    TabularSubjectRow,
+    TabularSubjectSourceRow,
+    TabularTableRow,
     VaultDocumentStructureRow,
     VaultFileRow,
 )
@@ -83,6 +93,9 @@ TABULAR_DATA_TYPES = frozenset(
         "currency",
         "enum",
         "json",
+        "source_collection",
+        "finding",
+        "resource",
     }
 )
 TABULAR_ROW_SUBJECT_TYPES = frozenset(
@@ -95,8 +108,12 @@ TABULAR_ROW_SUBJECT_TYPES = frozenset(
         "financial_line",
         "period",
         "lender",
+        "loan_proposal",
         "bid",
         "draw",
+        "scenario",
+        "comparable_transaction",
+        "finding",
         "report",
         "custom",
         "deal",
@@ -129,6 +146,9 @@ TABULAR_CELL_REVIEW_STATUSES = frozenset(
     }
 )
 TABULAR_RUN_TERMINAL = frozenset({"completed", "partial", "failed", "cancelled"})
+TABULAR_RUN_LEASE_SECONDS = 900
+
+logger = structlog.get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -217,7 +237,7 @@ def referenced_columns(
 
 def record_activity(
     session: AsyncSession,
-    review: DealTabularReviewRow,
+    review: TabularTableRow,
     *,
     activity_type: str,
     actor_user_id: str | None,
@@ -225,13 +245,13 @@ def record_activity(
     target_type: str | None = None,
     target_id: str | None = None,
     metadata: dict[str, Any] | None = None,
-) -> DealTabularActivityRow:
+) -> TabularActivityRow:
     """Append one immutable, tenant-scoped Review activity record."""
-    activity = DealTabularActivityRow(
+    activity = TabularActivityRow(
         tenant_id=review.tenant_id,
         workspace_id=review.workspace_id,
         deal_id=review.deal_id,
-        review_id=review.id,
+        tabular_id=review.id,
         actor_user_id=actor_user_id,
         activity_type=activity_type,
         target_type=target_type,
@@ -244,10 +264,10 @@ def record_activity(
 
 
 def order_columns_by_dependencies(
-    columns: list[DealTabularColumnRow],
+    columns: list[TabularColumnRow],
     *,
     dependency_overrides: dict[str, list[str]] | None = None,
-) -> list[DealTabularColumnRow]:
+) -> list[TabularColumnRow]:
     """Stable topological order for deterministic and conditional columns."""
     by_id = {column.id: column for column in columns}
     dependencies = {
@@ -262,7 +282,7 @@ def order_columns_by_dependencies(
     for column_id, dependency_ids in dependencies.items():
         if column_id in dependency_ids or not set(dependency_ids).issubset(by_id):
             raise TabularDomainError("Tabular column dependencies are invalid")
-    ordered: list[DealTabularColumnRow] = []
+    ordered: list[TabularColumnRow] = []
     visiting: set[str] = set()
     visited: set[str] = set()
 
@@ -331,8 +351,19 @@ def validate_calculation(definition: dict[str, Any]) -> None:
         raise TabularDomainError(f"Unsupported deterministic operation: {operation}")
     if not isinstance(operands, list) or not operands:
         raise TabularDomainError("A deterministic calculation requires operands")
+    fixed_arity = {
+        "date_add_days": 2,
+        "date_add_months": 2,
+        "date_diff_months": 2,
+        "cap_rate": 2,
+        "dscr": 2,
+        "ltv": 2,
+        "debt_yield": 2,
+    }
+    if operation in fixed_arity and len(operands) != fixed_arity[operation]:
+        raise TabularDomainError(f"{operation} requires exactly {fixed_arity[operation]} operands")
     for operand in operands:
-        if not isinstance(operand, dict) or not ({"column_id", "column_key", "constant"} & set(operand)):
+        if not isinstance(operand, dict) or len({"column_id", "column_key", "constant"} & set(operand)) != 1:
             raise TabularDomainError("Each operand must reference a column_id, column_key, or constant")
 
 
@@ -340,9 +371,12 @@ def _decimal(value: Any) -> Decimal:
     if isinstance(value, bool) or value is None:
         raise TabularDomainError("Calculation operand is not numeric")
     try:
-        return Decimal(str(value))
+        number = Decimal(str(value))
     except (InvalidOperation, ValueError) as exc:
         raise TabularDomainError("Calculation operand is not numeric") from exc
+    if not number.is_finite():
+        raise TabularDomainError("Calculation operand must be finite")
+    return number
 
 
 def _operand_value(operand: dict[str, Any], values: dict[str, Any]) -> Any:
@@ -354,14 +388,31 @@ def _operand_value(operand: dict[str, Any], values: dict[str, Any]) -> Any:
     return values[column_id]
 
 
+def _whole_period(value: Any) -> int:
+    number = _decimal(value)
+    if number != number.to_integral_value():
+        raise TabularDomainError("Period counts must be whole numbers")
+    return int(number)
+
+
 def execute_calculation(definition: dict[str, Any], values: dict[str, Any]) -> Any:
+    try:
+        result = _execute_calculation(definition, values)
+        if isinstance(result, float) and not math.isfinite(result):
+            raise TabularDomainError("Calculation result must be finite")
+        return result
+    except (DecimalException, OverflowError, ZeroDivisionError) as exc:
+        raise TabularDomainError("Calculation is outside its supported numeric domain") from exc
+
+
+def _execute_calculation(definition: dict[str, Any], values: dict[str, Any]) -> Any:
     """Execute a closed, deterministic calculation definition; never eval text."""
     validate_calculation(definition)
     operation = str(definition["operation"])
     operands = [_operand_value(item, values) for item in definition["operands"]]
     if operation in {"date_add_days", "date_add_months"}:
         base = date.fromisoformat(str(operands[0]))
-        amount = int(operands[1])
+        amount = _whole_period(operands[1])
         if operation == "date_add_days":
             return (base + timedelta(days=amount)).isoformat()
         month_index = base.year * 12 + (base.month - 1) + amount
@@ -395,6 +446,9 @@ def execute_calculation(definition: dict[str, Any], values: dict[str, Any]) -> A
         flows = cash_flows(operands)
         if not any(item < 0 for item in flows) or not any(item > 0 for item in flows):
             raise TabularDomainError("IRR requires at least one negative and one positive cash flow")
+        signs = [item > 0 for item in flows if item != 0]
+        if sum(left != right for left, right in zip(signs, signs[1:], strict=False)) != 1:
+            raise TabularDomainError("IRR is ambiguous for cash flows with multiple sign changes")
 
         def npv_at(rate: Decimal) -> Decimal:
             return sum(
@@ -421,6 +475,8 @@ def execute_calculation(definition: dict[str, Any], values: dict[str, Any]) -> A
             raise TabularDomainError("Weighted average requires value and weight series")
         weighted_values = [_decimal(item) for item in operands[0]]
         weights = [_decimal(item) for item in operands[1]]
+        if any(weight < 0 for weight in weights):
+            raise TabularDomainError("Weighted average requires non-negative weights")
         if not weighted_values or len(weighted_values) != len(weights) or sum(weights, Decimal(0)) == 0:
             raise TabularDomainError("Weighted average series must align with non-zero total weight")
         return float(
@@ -449,6 +505,8 @@ def execute_calculation(definition: dict[str, Any], values: dict[str, Any]) -> A
         dates = [date.fromisoformat(str(item)) for item in dates_raw]
         if not flows or len(flows) != len(dates):
             raise TabularDomainError(f"{operation.upper()} cash flows and dates must align")
+        if any(later <= earlier for earlier, later in zip(dates, dates[1:], strict=False)):
+            raise TabularDomainError("Dated cash flows require strictly increasing dates; combine same-day flows first")
         day_offsets = [Decimal((item - dates[0]).days) / Decimal(365) for item in dates]
 
         def xnpv_at(candidate_rate: Decimal) -> Decimal:
@@ -468,6 +526,9 @@ def execute_calculation(definition: dict[str, Any], values: dict[str, Any]) -> A
             return float(xnpv_at(xnpv_rate))
         if not any(item < 0 for item in flows) or not any(item > 0 for item in flows):
             raise TabularDomainError("XIRR requires negative and positive cash flows")
+        signs = [item > 0 for item in flows if item != 0]
+        if sum(left != right for left, right in zip(signs, signs[1:], strict=False)) != 1:
+            raise TabularDomainError("XIRR is ambiguous for cash flows with multiple sign changes")
         low, high = Decimal("-0.999999"), Decimal("10")
         low_value, high_value = xnpv_at(low), xnpv_at(high)
         if low_value * high_value > 0:
@@ -544,7 +605,9 @@ def execute_calculation(definition: dict[str, Any], values: dict[str, Any]) -> A
         if len(numbers) != 3 or numbers[0] < 0 or numbers[2] <= 0:
             raise TabularDomainError("Loan payment requires principal, annual rate, and positive amortization months")
         monthly_rate = numbers[1] / Decimal(12)
-        periods = int(numbers[2])
+        periods = _whole_period(numbers[2])
+        if monthly_rate < 0:
+            raise TabularDomainError("Loan payment does not support negative interest rates")
         if monthly_rate == 0:
             result = numbers[0] / Decimal(periods)
         else:
@@ -556,7 +619,9 @@ def execute_calculation(definition: dict[str, Any], values: dict[str, Any]) -> A
                 "Remaining balance requires principal, annual rate, amortization months, and elapsed months"
             )
         principal, annual_rate = numbers[0], numbers[1]
-        periods, elapsed = int(numbers[2]), int(numbers[3])
+        periods, elapsed = _whole_period(numbers[2]), _whole_period(numbers[3])
+        if annual_rate < 0:
+            raise TabularDomainError("Remaining balance does not support negative interest rates")
         if elapsed < 0 or elapsed > periods:
             raise TabularDomainError("Elapsed months must fall within the amortization term")
         monthly_rate = annual_rate / Decimal(12)
@@ -591,7 +656,7 @@ def execute_calculation(definition: dict[str, Any], values: dict[str, Any]) -> A
     elif operation == "lease_escalated_rent":
         if len(numbers) != 3 or numbers[2] < 0:
             raise TabularDomainError("Escalated rent requires base rent, escalation rate, and periods")
-        result = numbers[0] * ((Decimal(1) + numbers[1]) ** int(numbers[2]))
+        result = numbers[0] * ((Decimal(1) + numbers[1]) ** _whole_period(numbers[2]))
     elif operation in {"return_on_cost", "debt_constant"}:
         if len(numbers) != 2 or numbers[1] == 0:
             raise TabularDomainError(f"{operation} requires a non-zero cost or principal")
@@ -636,16 +701,16 @@ def conditions_match(conditions: list[dict[str, Any]], values: dict[str, Any]) -
 
 async def append_run_event(
     session: AsyncSession,
-    run: DealTabularRunRow,
+    run: TabularRunRow,
     event_type: str,
     payload: dict[str, Any],
-) -> DealTabularRunEventRow:
+) -> TabularRunEventRow:
     sequence = (
         int(
             (
                 await session.scalar(
-                    select(func.coalesce(func.max(DealTabularRunEventRow.sequence), 0)).where(
-                        DealTabularRunEventRow.run_id == run.id,
+                    select(func.coalesce(func.max(TabularRunEventRow.sequence), 0)).where(
+                        TabularRunEventRow.run_id == run.id,
                     )
                 )
             )
@@ -653,11 +718,11 @@ async def append_run_event(
         )
         + 1
     )
-    event = DealTabularRunEventRow(
+    event = TabularRunEventRow(
         tenant_id=run.tenant_id,
         workspace_id=run.workspace_id,
         deal_id=run.deal_id,
-        review_id=run.review_id,
+        tabular_id=run.tabular_id,
         run_id=run.id,
         sequence=sequence,
         event_type=event_type,
@@ -681,7 +746,149 @@ def _normalise_evidence_text(value: str) -> str:
     return " ".join(value.casefold().split())
 
 
-def _normalise_cell_value(column: DealTabularColumnRow, value: Any) -> Any:
+_EVIDENCE_NUMBER = re.compile(
+    r"(?<![\w.,])(?P<negative>\()?[-+]?\s*"
+    r"(?P<number>(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)"
+    r"(?![\d,]|\.\d)\s*(?P<percent>%?)\)?"
+)
+_MONTH_NAMES = (
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+)
+
+
+def _numeric_values_in_evidence(value: str) -> list[tuple[Decimal, bool]]:
+    """Return normalized numbers and whether the source expressed a percentage."""
+    results: list[tuple[Decimal, bool]] = []
+    for match in _EVIDENCE_NUMBER.finditer(value.replace("\u2212", "-")):
+        raw = match.group("number").replace(",", "").replace(" ", "")
+        try:
+            number = Decimal(raw)
+        except InvalidOperation:
+            continue
+        prefix = match.group(0).lstrip()
+        if prefix.startswith("-") or match.group("negative"):
+            number = -number
+        results.append((number, bool(match.group("percent"))))
+    return results
+
+
+def _evidence_support(
+    column: TabularColumnRow,
+    value: Any,
+    quote: str,
+) -> tuple[str, str]:
+    """Classify how an exact quotation supports a typed Tabular value.
+
+    Exact quotation membership proves location, not entailment. Extraction
+    columns therefore receive an additional deterministic value check. More
+    interpretive column modes retain the narrower ``quoted_context`` state and
+    must still pass professional review before schedule acceptance.
+    """
+    configured = str((column.format_config or {}).get("evidence_support") or "auto")
+    if configured == "quoted_context" or column.mode in {"analysis", "classification", "conditional"}:
+        return "quoted_context", "exact_quote"
+    if column.mode in {"manual", "native", "deterministic_calculation"}:
+        return "not_required", column.mode
+    if value is None:
+        return "not_required", "empty_value"
+
+    normalized_quote = _normalise_evidence_text(quote)
+    normalized_value = _normalise_evidence_text(str(value))
+    if column.data_type in {"text", "long_text", "enum", "currency"}:
+        if normalized_value and normalized_value in normalized_quote:
+            return "deterministic", "literal_value"
+        return "unsupported", "literal_value_absent"
+
+    if column.data_type == "boolean":
+        # Narrative negation is not a boolean parser. Only a quoted literal
+        # boolean is mechanically provable; clauses use interpretive review.
+        expected = {"true", "yes", "1"} if value else {"false", "no", "0"}
+        if normalized_quote in expected:
+            return "deterministic", "boolean_literal"
+        return "unsupported", "boolean_literal_absent"
+
+    if column.data_type == "date":
+        try:
+            parsed = date.fromisoformat(str(value))
+        except ValueError:
+            return "unsupported", "invalid_date"
+        month = _MONTH_NAMES[parsed.month - 1]
+        variants = {
+            parsed.isoformat(),
+            f"{parsed.day} {month} {parsed.year}",
+            f"{month} {parsed.day} {parsed.year}",
+        }
+        date_order = (column.format_config or {}).get("date_order")
+        if date_order == "DMY" or parsed.day > 12 or parsed.day == parsed.month:
+            variants.add(f"{parsed.day:02d}/{parsed.month:02d}/{parsed.year}")
+        if date_order == "MDY" or parsed.day > 12 or parsed.day == parsed.month:
+            variants.add(f"{parsed.month:02d}/{parsed.day:02d}/{parsed.year}")
+        if any(_normalise_evidence_text(item) in normalized_quote.replace(",", "") for item in variants):
+            return "deterministic", "date_value"
+        return "unsupported", "date_value_absent"
+
+    if column.data_type == "datetime":
+        try:
+            parsed_datetime = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError:
+            return "unsupported", "invalid_datetime"
+        # A date alone cannot establish a time or timezone.
+        for token in re.findall(
+            r"\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}:\d{2})?", quote
+        ):
+            try:
+                if datetime.fromisoformat(token.replace("Z", "+00:00").replace("z", "+00:00")) == parsed_datetime:
+                    return "deterministic", "datetime_value"
+            except ValueError:
+                continue
+        return "unsupported", "datetime_value_absent"
+
+    if column.data_type in {
+        "integer",
+        "number",
+        "money",
+        "percent",
+        "area",
+        "rent_per_area",
+        "cap_rate",
+        "ltv",
+        "dscr",
+        "debt_yield",
+        "duration",
+    }:
+        target = _decimal(value)
+        percentage_type = column.data_type in {"percent", "cap_rate", "ltv", "debt_yield"}
+        for candidate, expressed_as_percent in _numeric_values_in_evidence(quote):
+            if expressed_as_percent and not percentage_type:
+                continue
+            normalized_candidate = candidate / Decimal(100) if percentage_type and expressed_as_percent else candidate
+            if normalized_candidate == target:
+                return "deterministic", "numeric_value"
+        return "unsupported", "numeric_value_absent"
+
+    if column.data_type in {"json", "source_collection", "finding", "resource"}:
+        try:
+            if json.loads(quote) == value:
+                return "deterministic", "json_literal"
+        except (TypeError, ValueError):
+            pass
+        return "unsupported", "json_literal_absent"
+
+    return "quoted_context", "exact_quote"
+
+
+def _normalise_cell_value(column: TabularColumnRow, value: Any) -> Any:
     """Coerce one candidate into the column's declared, JSON-safe type."""
     if value is None:
         return None
@@ -724,22 +931,39 @@ def _normalise_cell_value(column: DealTabularColumnRow, value: Any) -> Any:
         "debt_yield",
         "duration",
     }:
-        return float(_decimal(value))
+        numeric_value = float(_decimal(value))
+        if not math.isfinite(numeric_value):
+            raise TabularDomainError("Cell value is outside the finite numeric range")
+        return numeric_value
     if data_type == "date":
         return date.fromisoformat(str(value)).isoformat()
     if data_type == "datetime":
         return datetime.fromisoformat(str(value).replace("Z", "+00:00")).isoformat()
-    if data_type == "json":
+    if data_type in {"json", "source_collection", "finding", "resource"}:
         try:
-            json.dumps(value)
+            json.dumps(value, allow_nan=False)
         except (TypeError, ValueError) as exc:
             raise TabularDomainError("Cell value is not JSON serializable") from exc
+        if data_type == "source_collection" and not (
+            isinstance(value, list) and all(isinstance(item, dict) for item in value)
+        ):
+            raise TabularDomainError("Source collection cells require a list of source references")
+        if data_type == "finding" and not (isinstance(value, dict) and str(value.get("title") or "").strip()):
+            raise TabularDomainError("Finding cells require a titled finding object")
+        if data_type == "resource":
+            if not isinstance(value, dict):
+                raise TabularDomainError("Resource cells require a resource reference")
+            kind = str(value.get("kind") or "")
+            if kind not in {"schedule", "table", "document", "model"}:
+                raise TabularDomainError("Resource cells support schedules, tables, documents, and models")
+            if not str(value.get("id") or "").strip() or not str(value.get("title") or "").strip():
+                raise TabularDomainError("Resource cells require id and title")
         return value
     raise TabularDomainError(f"Unsupported Tabular data type: {data_type}")
 
 
 def validate_cell_result(
-    column: DealTabularColumnRow,
+    column: TabularColumnRow,
     result: dict[str, Any],
     sources: list[dict[str, Any]],
 ) -> dict[str, Any]:
@@ -747,20 +971,18 @@ def validate_cell_result(
     if not isinstance(result, dict):
         raise TabularDomainError("Tabular executor returned a non-object result")
     value = _normalise_cell_value(column, result.get("value"))
+    try:
+        binding = evidence_binding(column) if column.mode == "extraction" else None
+    except ValueError as exc:
+        raise TabularDomainError(str(exc)) from exc
     if result.get("not_applicable"):
-        return {
-            "value": None,
-            "display_value": None,
-            "confidence": 1.0,
-            "basis": str(result.get("basis") or "Condition did not apply")[:4000],
-            "sources": [],
-            "not_applicable": True,
-        }
+        raise TabularDomainError("Only the deterministic condition gate may mark a cell not applicable")
 
     allowed = {
         str(source.get("source_key") or f"deal_document:{source.get('deal_document_id')}"): source for source in sources
     }
     verified_sources: list[dict[str, Any]] = []
+    deterministically_supported = False
     for candidate in result.get("sources") or []:
         if not isinstance(candidate, dict):
             continue
@@ -775,7 +997,7 @@ def validate_cell_result(
         if _normalise_evidence_text(quote) not in _normalise_evidence_text(str(source.get("content") or "")):
             continue
         locator = dict(source.get("source_locator") or {})
-        page_number = locator.get("page", candidate.get("page_number"))
+        page_number = locator.get("page", source.get("page_number"))
         if page_number is not None:
             try:
                 page_number = int(page_number)
@@ -790,7 +1012,7 @@ def validate_cell_result(
                         continue
                 except (TypeError, ValueError):
                     continue
-        canonical_sheet = locator.get("sheet")
+        canonical_sheet = locator.get("sheet") or source.get("sheet_name")
         if (
             candidate.get("sheet_name") is not None
             and canonical_sheet is not None
@@ -798,6 +1020,22 @@ def validate_cell_result(
         ):
             continue
         bounding_box = locator.get("bounding_box")
+        support_status, support_method = _evidence_support(column, value, quote)
+        if binding:
+            fact = dict(source.get("semantic_field") or {})
+            receipt = dict(fact.get("receipt") or {})
+            if (
+                receipt.get("canonical_key") != binding["canonical_key"]
+                or not receipt.get("field_id")
+                or not receipt.get("chain")
+                or _normalise_cell_value(column, fact.get("value")) != value
+                or _normalise_evidence_text(quote) != _normalise_evidence_text(str(fact.get("quoted_text") or ""))
+            ):
+                continue
+            support_status, support_method = "deterministic", "admitted_field_contract"
+        if support_status == "unsupported":
+            continue
+        deterministically_supported = deterministically_supported or support_status == "deterministic"
         verified_sources.append(
             {
                 **candidate,
@@ -807,23 +1045,30 @@ def validate_cell_result(
                 "citation_marker": source.get("citation_marker"),
                 "deal_document_id": (str(source.get("deal_document_id")) if source.get("deal_document_id") else None),
                 "page_number": page_number,
-                "sheet_name": canonical_sheet or candidate.get("sheet_name"),
+                "sheet_name": canonical_sheet,
                 "table_name": (
-                    str(locator.get("table")) if locator.get("table") is not None else candidate.get("table_name")
+                    str(locator.get("table")) if locator.get("table") is not None else source.get("table_name")
                 ),
-                "row_label": (
-                    str(locator.get("row")) if locator.get("row") is not None else candidate.get("row_label")
-                ),
-                "column_label": locator.get("column_label") or candidate.get("column_label"),
-                "cell_range": locator.get("cell_range") or candidate.get("cell_range"),
+                "row_label": (str(locator.get("row")) if locator.get("row") is not None else source.get("row_label")),
+                "column_label": locator.get("column_label") or source.get("column_label"),
+                "cell_range": locator.get("cell_range") or source.get("cell_range"),
                 "bounding_box": (
                     {"coordinates": bounding_box}
                     if isinstance(bounding_box, list)
-                    else bounding_box or candidate.get("bounding_box")
+                    else bounding_box or source.get("bounding_box")
                 ),
-                "source_locator": locator,
+                "source_locator": {
+                    **locator,
+                    "evidence_support_status": support_status,
+                    "evidence_support_method": support_method,
+                    "source_role": source.get("source_role") or "context",
+                    "authority": dict(source.get("authority") or {}),
+                },
                 "quoted_text": quote[:4000],
                 "source_hash": source.get("source_hash"),
+                "source_role": source.get("source_role") or "context",
+                "evidence_support_status": support_status,
+                "evidence_support_method": support_method,
             }
         )
 
@@ -833,13 +1078,18 @@ def validate_cell_result(
         and not verified_sources
     ):
         raise TabularDomainError("No returned source quotation could be verified against the admitted row evidence")
+    if value is not None and column.mode == "extraction" and not deterministically_supported:
+        raise TabularDomainError("No admitted quotation deterministically supports the extracted cell value")
     confidence = result.get("confidence")
     if confidence is not None:
         try:
-            confidence = max(0.0, min(1.0, float(confidence)))
+            confidence = float(confidence)
+            if not math.isfinite(confidence):
+                raise ValueError("Non-finite confidence")
+            confidence = max(0.0, min(1.0, confidence))
         except (TypeError, ValueError) as exc:
             raise TabularDomainError("Tabular confidence must be numeric") from exc
-    display_value = result.get("display_value")
+    display_value = None if binding else result.get("display_value")
     return {
         "value": value,
         "display_value": str(display_value)
@@ -851,34 +1101,152 @@ def validate_cell_result(
     }
 
 
+def _candidate_replaces_conflicts(
+    candidate: dict[str, Any],
+    conflicts: list[dict[str, Any]],
+    admitted_sources: list[dict[str, Any]],
+) -> bool:
+    """Only database-resolved full replacements can displace other evidence.
+
+    A source_role, an amendment, or merely citing the newest document grants
+    no field authority. Candidates have already passed evidence validation.
+    """
+    by_key = {str(source.get("source_key") or ""): source for source in admitted_sources}
+    competing_documents: set[str] = set()
+    for conflict in conflicts:
+        for evidence in conflict.get("sources") or []:
+            source = by_key.get(str(evidence.get("source_key") or ""), {})
+            document_id = source.get("deal_document_id")
+            if not document_id:
+                return False
+            competing_documents.add(str(document_id))
+    if not competing_documents:
+        return False
+    for evidence in candidate.get("sources") or []:
+        source = by_key.get(str(evidence.get("source_key") or ""), {})
+        replaced = set((source.get("authority") or {}).get("replaces_document_ids") or [])
+        if competing_documents <= replaced:
+            return True
+    return False
+
+
+def _replacement_authority(
+    relationships: list[DealDocumentRelationshipRow],
+    document_ids: set[str],
+    *,
+    as_of: date,
+) -> dict[str, set[str]]:
+    """Resolve explicit, effective full replacements; partial amendments stay separate."""
+    edges: dict[str, set[str]] = {}
+    for relationship in relationships:
+        if (
+            relationship.status == "confirmed"
+            and relationship.confirmed_by_user_id
+            and relationship.confirmed_at is not None
+            and relationship.relationship_type in {"supersedes", "restates"}
+            and relationship.effective_date is not None
+            and relationship.effective_date <= as_of
+            and {relationship.from_document_id, relationship.to_document_id} <= document_ids
+        ):
+            edges.setdefault(relationship.from_document_id, set()).add(relationship.to_document_id)
+    resolved: dict[str, set[str]] = {}
+    for document_id in edges:
+        seen: set[str] = set()
+        pending = list(edges[document_id])
+        while pending:
+            predecessor = pending.pop()
+            if predecessor == document_id:
+                raise TabularDomainError("Document replacement authority contains a cycle")
+            if predecessor in seen:
+                continue
+            seen.add(predecessor)
+            pending.extend(edges.get(predecessor, set()))
+        resolved[document_id] = seen
+    return resolved
+
+
+def _values_within_reconciliation_tolerance(
+    column: TabularColumnRow,
+    left: Any,
+    right: Any,
+) -> bool:
+    if left == right:
+        return True
+    reconciliation = dict((column.format_config or {}).get("reconciliation") or {})
+    if reconciliation.get("case_insensitive") and isinstance(left, str) and isinstance(right, str):
+        return _normalise_evidence_text(left) == _normalise_evidence_text(right)
+    absolute = reconciliation.get("absolute_tolerance")
+    relative = reconciliation.get("relative_tolerance")
+    if absolute is None and relative is None:
+        return False
+    try:
+        left_number = _decimal(left)
+        right_number = _decimal(right)
+    except TabularDomainError:
+        return False
+    difference = abs(left_number - right_number)
+    if absolute is not None and difference <= abs(_decimal(absolute)):
+        return True
+    denominator = max(abs(left_number), abs(right_number))
+    return bool(relative is not None and denominator and difference / denominator <= abs(_decimal(relative)))
+
+
 async def default_cell_executor(
-    column: DealTabularColumnRow,
-    row: DealTabularSubjectRow,
+    column: TabularColumnRow,
+    row: TabularSubjectRow,
     sources: list[dict[str, Any]],
     dependency_values: dict[str, Any],
 ) -> dict[str, Any]:
     """Execute one cell across the complete admitted source set without truncation."""
+    if column.mode == "extraction" and evidence_binding(column):
+        facts = [source for source in sources if source.get("semantic_field")]
+        if not facts:
+            raise TabularDomainError("The field has no admitted semantic evidence")
+        field_ids = {source["semantic_field"]["receipt"]["field_id"] for source in facts}
+        if len(field_ids) != 1:
+            raise TabularDomainError("The semantic field has unresolved alternatives")
+        return validate_cell_result(
+            column,
+            {
+                "value": facts[0]["semantic_field"]["value"],
+                "basis": "Versioned CRE evidence contract and field-specific effective-term authority.",
+                "sources": [
+                    {"source_key": source["source_key"], "quoted_text": source["semantic_field"]["quoted_text"]}
+                    for source in facts
+                ],
+            },
+            facts,
+        )
     batches: list[list[dict[str, Any]]] = []
     current: list[dict[str, Any]] = []
     current_size = 0
+    current_document: str | None = None
     for source in sources:
+        document_id = str(source.get("deal_document_id") or "") or None
         encoded_size = len(json.dumps(source, default=str, ensure_ascii=False))
-        if current and (len(current) >= 200 or current_size + encoded_size > 80_000):
+        # Compare each Deal document independently even when both fit in one
+        # prompt. A model must not hide an amendment conflict inside a batch.
+        if current and (len(current) >= 200 or current_size + encoded_size > 80_000 or document_id != current_document):
             batches.append(current)
             current = []
             current_size = 0
         current.append(source)
+        current_document = document_id
         current_size += encoded_size
     if current:
         batches.append(current)
     candidates = [
-        await _execute_default_cell_batch(
+        validate_cell_result(
             column,
-            row,
+            await _execute_default_cell_batch(
+                column,
+                row,
+                batch,
+                dependency_values,
+                batch_number=index,
+                batch_count=len(batches),
+            ),
             batch,
-            dependency_values,
-            batch_number=index,
-            batch_count=len(batches),
         )
         for index, batch in enumerate(batches, start=1)
     ]
@@ -891,15 +1259,52 @@ async def default_cell_executor(
             "basis": "The requested value was not established across the complete admitted source set.",
             "sources": [],
         }
-    canonical_values: dict[str, list[dict[str, Any]]] = {}
+    canonical_values: list[tuple[Any, list[dict[str, Any]]]] = []
+    tolerance_reconciled = False
     for candidate in established:
         normalized = _normalise_cell_value(column, candidate.get("value"))
-        key = json.dumps(normalized, sort_keys=True, default=str, ensure_ascii=False)
-        canonical_values.setdefault(key, []).append(candidate)
+        matched = next(
+            (
+                grouped
+                for reference, grouped in canonical_values
+                if _values_within_reconciliation_tolerance(column, reference, normalized)
+            ),
+            None,
+        )
+        if matched is None:
+            canonical_values.append((normalized, [candidate]))
+        else:
+            tolerance_reconciled = tolerance_reconciled or normalized != _normalise_cell_value(
+                column,
+                matched[0].get("value"),
+            )
+            matched.append(candidate)
+    authority_resolved = False
     if len(canonical_values) > 1:
-        conflicting = list(canonical_values.values())
-        raise TabularConflictError(conflicting[0][0], conflicting[1][0])
-    agreeing = next(iter(canonical_values.values()))
+        controlling_values = [
+            candidates
+            for _, candidates in canonical_values
+            if any(
+                _candidate_replaces_conflicts(
+                    candidate,
+                    [other for _, group in canonical_values if group is not candidates for other in group],
+                    sources,
+                )
+                for candidate in candidates
+            )
+        ]
+        if len(controlling_values) == 1:
+            canonical_values = [
+                (
+                    _normalise_cell_value(column, controlling_values[0][0].get("value")),
+                    controlling_values[0],
+                )
+            ]
+            authority_resolved = True
+        else:
+            conflicting = [candidates for _, candidates in canonical_values]
+            raise TabularConflictError(conflicting[0][0], conflicting[1][0])
+    agreeing = canonical_values[0][1]
     first = agreeing[0]
     evidence: list[dict[str, Any]] = []
     seen_evidence: set[tuple[str, str]] = set()
@@ -925,14 +1330,33 @@ async def default_cell_executor(
         "value": first.get("value"),
         "display_value": first.get("display_value"),
         "confidence": min(confidences) if confidences else None,
-        "basis": " ".join(bases)[:4000] or None,
+        "basis": (
+            " ".join(
+                [
+                    *bases,
+                    *(
+                        [
+                            "Conflicting historical evidence was resolved through a confirmed, effective full-document replacement."
+                        ]
+                        if authority_resolved
+                        else []
+                    ),
+                    *(
+                        ["Source values reconciled within the column's approved materiality tolerance."]
+                        if tolerance_reconciled
+                        else []
+                    ),
+                ]
+            )[:4000]
+            or None
+        ),
         "sources": evidence,
     }
 
 
 async def _execute_default_cell_batch(
-    column: DealTabularColumnRow,
-    row: DealTabularSubjectRow,
+    column: TabularColumnRow,
+    row: TabularSubjectRow,
     sources: list[dict[str, Any]],
     dependency_values: dict[str, Any],
     *,
@@ -960,13 +1384,14 @@ async def _execute_default_cell_batch(
         f"Source batch: {batch_number} of {batch_count}\n\n"
         f"{source_text}\n\n"
         "Return JSON only with keys value, display_value, confidence, basis, sources. "
+        "confidence is optional: use a number between 0 and 1, or null, never a label. "
         "sources must be a list of {source_key,page_number,sheet_name,table_name,"
         "row_label,column_label,cell_range,quoted_text}. basis must be a concise professional "
         "explanation, never hidden reasoning. If evidence is absent, return null value and an empty sources list."
     )
     events, _, _ = await stream_with_fallback(
         resolve_model("standard"),
-        "You perform evidence-bound commercial real estate Tabular Review. Do not guess.",
+        "You perform evidence-bound commercial real estate Tabular work. Do not guess.",
         [{"role": "user", "content": prompt}],
         None,
         0,
@@ -986,7 +1411,15 @@ async def _execute_default_cell_batch(
             evidence.append(source)
     confidence = parsed.get("confidence")
     if confidence is not None:
-        confidence = max(0.0, min(1.0, float(confidence)))
+        # Model self-confidence is optional metadata, never an admission gate.
+        # Discard malformed metadata without discarding a provable typed value;
+        # validate_cell_result still verifies the value and every source quote.
+        try:
+            confidence = float(confidence) if not isinstance(confidence, bool) else None
+        except (TypeError, ValueError):
+            confidence = None
+        if confidence is not None and (not math.isfinite(confidence) or not 0 <= confidence <= 1):
+            confidence = None
     return {
         "value": parsed.get("value"),
         "display_value": parsed.get("display_value"),
@@ -997,10 +1430,11 @@ async def _execute_default_cell_batch(
 
 
 CellExecutor = Callable[
-    [DealTabularColumnRow, DealTabularSubjectRow, list[dict[str, Any]], dict[str, Any]],
+    [TabularColumnRow, TabularSubjectRow, list[dict[str, Any]], dict[str, Any]],
     Awaitable[dict[str, Any]],
 ]
 RunEventCallback = Callable[[str, dict[str, Any]], Awaitable[None]]
+_PROGRESS_DELIVERY_TIMEOUT_SECONDS = 1.0
 
 
 async def _notify_run_event(
@@ -1012,7 +1446,8 @@ async def _notify_run_event(
     if callback is None:
         return
     try:
-        await callback(event_type, payload)
+        async with asyncio.timeout(_PROGRESS_DELIVERY_TIMEOUT_SECONDS):
+            await callback(event_type, payload)
     # rationale: progress callbacks are advisory adapters; durable run events
     # remain the replayable source of truth when an adapter fails.
     except Exception:
@@ -1022,16 +1457,16 @@ async def _notify_run_event(
 async def load_cell_evidence_rows(
     session: AsyncSession,
     cell_ids: list[str],
-) -> list[tuple[DealTabularCellSourceRow, DealDocumentRow, VaultFileRow]]:
+) -> list[tuple[TabularCellSourceRow, DealDocumentRow, VaultFileRow]]:
     """Load the typed evidence projection used by the Tabular grid."""
     if not cell_ids:
         return []
     records = (
         await session.execute(
-            select(DealTabularCellSourceRow, DealDocumentRow, VaultFileRow)
-            .join(DealDocumentRow, DealDocumentRow.id == DealTabularCellSourceRow.deal_document_id)
+            select(TabularCellSourceRow, DealDocumentRow, VaultFileRow)
+            .join(DealDocumentRow, DealDocumentRow.id == TabularCellSourceRow.deal_document_id)
             .join(VaultFileRow, VaultFileRow.id == DealDocumentRow.vault_file_id)
-            .where(DealTabularCellSourceRow.cell_id.in_(cell_ids))
+            .where(TabularCellSourceRow.cell_id.in_(cell_ids))
         )
     ).all()
     return [(source, document, vault_file) for source, document, vault_file in records]
@@ -1040,17 +1475,17 @@ async def load_cell_evidence_rows(
 async def load_row_source_rows(
     session: AsyncSession,
     row_ids: list[str],
-) -> list[tuple[DealTabularRowSourceRow, DealDocumentRow, VaultFileRow]]:
+) -> list[tuple[TabularSubjectSourceRow, DealDocumentRow, VaultFileRow]]:
     """Load ordered Deal-document sources for the visible Tabular rows."""
     if not row_ids:
         return []
     records = (
         await session.execute(
-            select(DealTabularRowSourceRow, DealDocumentRow, VaultFileRow)
-            .join(DealDocumentRow, DealDocumentRow.id == DealTabularRowSourceRow.deal_document_id)
+            select(TabularSubjectSourceRow, DealDocumentRow, VaultFileRow)
+            .join(DealDocumentRow, DealDocumentRow.id == TabularSubjectSourceRow.deal_document_id)
             .join(VaultFileRow, VaultFileRow.id == DealDocumentRow.vault_file_id)
-            .where(DealTabularRowSourceRow.row_id.in_(row_ids))
-            .order_by(DealTabularRowSourceRow.position)
+            .where(TabularSubjectSourceRow.row_id.in_(row_ids))
+            .order_by(TabularSubjectSourceRow.position)
         )
     ).all()
     return [(source, document, vault_file) for source, document, vault_file in records]
@@ -1058,7 +1493,7 @@ async def load_row_source_rows(
 
 async def compose_review_rows(
     session: AsyncSession,
-    review: DealTabularReviewRow,
+    review: TabularTableRow,
     *,
     user_id: str,
     source_document_ids: list[str] | None = None,
@@ -1098,15 +1533,28 @@ async def compose_review_rows(
         subject_id: str | None,
         document_ids: list[str],
         context_id: str | None = None,
+        context_ids: list[str] | None = None,
+        document_roles: dict[str, str] | None = None,
+        authority_relationship_ids: list[str] | None = None,
     ) -> None:
         admitted = [document_id for document_id in document_ids if document_id in documents]
+        bound_context_ids = list(
+            dict.fromkeys(
+                [
+                    *list(context_ids or []),
+                    *([context_id] if context_id else []),
+                ]
+            )
+        )
         specifications.append(
             {
                 "record_key": record_key[:160],
                 "label": label[:255],
                 "subject_id": subject_id,
                 "document_ids": list(dict.fromkeys(admitted)),
-                "context_id": context_id,
+                "context_ids": bound_context_ids,
+                "document_roles": dict(document_roles or {}),
+                "authority_relationship_ids": list(authority_relationship_ids or []),
             }
         )
 
@@ -1130,7 +1578,7 @@ async def compose_review_rows(
                 label=str(source.get("label") or source.get("source_id") or "Context source"),
                 subject_id=str(source.get("source_id") or "") or None,
                 document_ids=[],
-                context_id=str(source.get("context_id") or "") or None,
+                context_ids=[str(source.get("context_id") or "")],
             )
 
     if review.row_subject_type in {"document", "report"}:
@@ -1141,6 +1589,33 @@ async def compose_review_rows(
                 label=vault_file.filename,
                 subject_id=document_id,
                 document_ids=[document_id],
+            )
+        vault_context: dict[str, list[dict[str, Any]]] = {}
+        for source in list(review.context_sources or []):
+            if source.get("row_id") or source.get("source_type") != "vault":
+                continue
+            detail = dict(source.get("detail") or {})
+            vault_file_id = str(detail.get("file_id") or str(source.get("source_id") or "").split(":", 1)[0])
+            if vault_file_id:
+                vault_context.setdefault(vault_file_id, []).append(source)
+        for vault_file_id, sources in sorted(vault_context.items()):
+            linked_document_id = next(
+                (document_id for document_id, file in files.items() if file.id == vault_file_id), None
+            )
+            if linked_document_id is not None:
+                # A Vault file linked to this Deal is the same evidence, not
+                # another professional subject. Enrich its existing row.
+                specification = next(
+                    item for item in specifications if item["record_key"] == f"document:{linked_document_id}"
+                )
+                specification["context_ids"].extend(str(source.get("context_id") or "") for source in sources)
+                continue
+            add_specification(
+                record_key=f"vault:{vault_file_id}",
+                label=str(sources[0].get("label") or vault_file_id),
+                subject_id=vault_file_id,
+                document_ids=[],
+                context_ids=[str(source.get("context_id") or "") for source in sources],
             )
     elif review.row_subject_type == "document_group":
         relationships = list(
@@ -1185,18 +1660,52 @@ async def compose_review_rows(
                     item,
                 ),
             )
+            component_relationships = [
+                relationship
+                for relationship in relationships
+                if relationship.from_document_id in component and relationship.to_document_id in component
+            ]
+            replacement_authority = _replacement_authority(
+                component_relationships,
+                component,
+                as_of=utcnow().date(),
+            )
+            superseded_ids = {document_id for ids in replacement_authority.values() for document_id in ids}
+            controlling_ids = {
+                document_id
+                for document_id, replaced in replacement_authority.items()
+                if component - {document_id} <= replaced
+            }
+            document_roles: dict[str, str] = dict.fromkeys(component, "primary")
+            if len(controlling_ids) == 1:
+                controlling_id = next(iter(controlling_ids))
+                for document_id in component:
+                    if document_id == controlling_id:
+                        document_roles[document_id] = "controlling"
+                    elif document_id in superseded_ids:
+                        document_roles[document_id] = "historical"
+                    else:
+                        document_roles[document_id] = "amendment"
+            else:
+                for relationship in component_relationships:
+                    if relationship.relationship_type == "amends":
+                        document_roles[relationship.from_document_id] = "amendment"
             if len(ordered_ids) == 1:
                 unresolved_documents += 1
                 label = files[ordered_ids[0]].filename
             else:
-                label = f"{files[ordered_ids[0]].filename} + {len(ordered_ids) - 1} controlling document(s)"
+                label = f"{files[ordered_ids[0]].filename} + {len(ordered_ids) - 1} related document(s)"
             add_specification(
                 record_key=("document_group:" + hashlib.sha256(":".join(sorted(component)).encode()).hexdigest()),
                 label=label,
                 subject_id=ordered_ids[-1],
                 document_ids=ordered_ids,
+                document_roles=document_roles,
+                authority_relationship_ids=[relationship.id for relationship in component_relationships],
             )
     elif review.row_subject_type == "lease":
+        from cyrenza.cre.reconciliation import tenancy_record_key
+
         lease_records = list(
             (
                 await session.scalars(
@@ -1221,12 +1730,19 @@ async def compose_review_rows(
                 cursor = leases_by_id.get(cursor.supersedes_record_id or "")
             label = current.tenant_name + (f" · {current.suite}" if current.suite else "")
             add_specification(
-                record_key=f"lease:{current.id}",
+                record_key=tenancy_record_key(
+                    "lease",
+                    tenant_name=current.tenant_name,
+                    premises=current.suite,
+                    unresolved_basis=current.id,
+                ),
                 label=label,
                 subject_id=current.id,
                 document_ids=[item.deal_document_id for item in reversed(chain)],
             )
     elif review.row_subject_type in {"tenant", "unit"}:
+        from cyrenza.cre.reconciliation import tenancy_record_key
+
         rent_rows = list(
             (
                 await session.scalars(
@@ -1241,22 +1757,21 @@ async def compose_review_rows(
         )
         grouped: dict[str, list[RentRollEntryRow]] = {}
         for rent_item in rent_rows:
-            identity = "|".join(
-                (
-                    (rent_item.tenant_name or "vacant").strip().casefold(),
-                    (rent_item.suite or rent_item.record_key).strip().casefold(),
-                )
+            identity = tenancy_record_key(
+                review.row_subject_type,
+                tenant_name=rent_item.tenant_name,
+                premises=rent_item.suite,
+                unresolved_basis=rent_item.record_key,
             )
             grouped.setdefault(identity, []).append(rent_item)
         for identity, rent_entries in sorted(grouped.items()):
             current_rent = rent_entries[-1]
-            label = (
-                current_rent.tenant_name or "Vacant"
-                if review.row_subject_type == "tenant"
-                else (current_rent.suite or current_rent.tenant_name or current_rent.record_key)
-            )
+            if review.row_subject_type == "tenant":
+                label = " · ".join(part for part in (current_rent.tenant_name or "Vacant", current_rent.suite) if part)
+            else:
+                label = current_rent.suite or current_rent.tenant_name or current_rent.record_key
             add_specification(
-                record_key=f"{review.row_subject_type}:{identity}",
+                record_key=identity,
                 label=label,
                 subject_id=current_rent.id,
                 document_ids=[rent_item.deal_document_id for rent_item in rent_entries],
@@ -1352,49 +1867,43 @@ async def compose_review_rows(
                 document_ids=([native_item.deal_document_id] if native_item.deal_document_id else []),
             )
 
-    existing_keys = set(
-        (
-            await session.scalars(
-                select(DealTabularSubjectRow.record_key).where(
-                    DealTabularSubjectRow.review_id == review.id,
-                )
-            )
+    existing_rows = {
+        row.record_key: row
+        for row in (
+            await session.scalars(select(TabularSubjectRow).where(TabularSubjectRow.tabular_id == review.id))
         ).all()
-    )
+    }
+    existing_keys = set(existing_rows)
     columns = list(
         (
             await session.scalars(
-                select(DealTabularColumnRow).where(
-                    DealTabularColumnRow.review_id == review.id,
+                select(TabularColumnRow).where(
+                    TabularColumnRow.tabular_id == review.id,
                 )
             )
         ).all()
     )
     created_rows = linked_sources = created_cells = 0
-    next_position = (
-        int(
-            (
-                await session.scalar(
-                    select(
-                        func.coalesce(
-                            func.max(DealTabularSubjectRow.position),
-                            -1,
-                        )
-                    ).where(DealTabularSubjectRow.review_id == review.id)
-                )
-            )
-            or -1
-        )
-        + 1
+    last_position = await session.scalar(
+        select(func.max(TabularSubjectRow.position)).where(TabularSubjectRow.tabular_id == review.id)
     )
+    next_position = int(last_position) + 1 if last_position is not None else 0
     for specification in specifications:
         if specification["record_key"] in existing_keys:
+            if specification["context_ids"]:
+                bound_ids = set(specification["context_ids"])
+                review.context_sources = [
+                    {**source, "row_id": existing_rows[specification["record_key"]].id}
+                    if source.get("context_id") in bound_ids
+                    else source
+                    for source in review.context_sources or []
+                ]
             continue
-        row = DealTabularSubjectRow(
+        row = TabularSubjectRow(
             tenant_id=review.tenant_id,
             workspace_id=review.workspace_id,
             deal_id=review.deal_id,
-            review_id=review.id,
+            tabular_id=review.id,
             record_key=specification["record_key"],
             label=specification["label"],
             subject_type=review.row_subject_type,
@@ -1407,15 +1916,21 @@ async def compose_review_rows(
         next_position += 1
         created_rows += 1
         for position, document_id in enumerate(specification["document_ids"]):
+            source_role = specification["document_roles"].get(document_id)
             session.add(
-                DealTabularRowSourceRow(
+                TabularSubjectSourceRow(
                     tenant_id=review.tenant_id,
                     workspace_id=review.workspace_id,
                     deal_id=review.deal_id,
-                    review_id=review.id,
+                    tabular_id=review.id,
                     row_id=row.id,
                     deal_document_id=document_id,
-                    source_role="primary" if position == 0 else "amendment",
+                    source_role=source_role or ("primary" if position == 0 else "amendment"),
+                    source_locator={
+                        "authority_relationship_ids": specification["authority_relationship_ids"],
+                    }
+                    if specification["authority_relationship_ids"]
+                    else {},
                     source_hash=files[document_id].content_hash,
                     position=position,
                 )
@@ -1423,27 +1938,29 @@ async def compose_review_rows(
             linked_sources += 1
         for column in columns:
             session.add(
-                DealTabularCellRow(
+                TabularCellRow(
                     tenant_id=review.tenant_id,
                     workspace_id=review.workspace_id,
                     deal_id=review.deal_id,
-                    review_id=review.id,
+                    tabular_id=review.id,
                     row_id=row.id,
                     column_id=column.id,
                 )
             )
             created_cells += 1
-        if specification.get("context_id"):
+        if specification.get("context_ids"):
+            bound_context_ids = set(specification["context_ids"])
             review.context_sources = [
                 {
                     **source,
                     "row_id": row.id,
                 }
-                if source.get("context_id") == specification["context_id"]
+                if source.get("context_id") in bound_context_ids
                 else source
                 for source in list(review.context_sources or [])
             ]
         existing_keys.add(specification["record_key"])
+        existing_rows[specification["record_key"]] = row
 
     if created_rows:
         review.version += 1
@@ -1473,36 +1990,36 @@ async def compose_review_rows(
 
 async def build_tabular_output_context(
     session: AsyncSession,
-    review: DealTabularReviewRow,
+    review: TabularTableRow,
 ) -> dict[str, Any]:
     """Create the governed schedule snapshot consumed by professional production."""
     columns = list(
         (
             await session.scalars(
-                select(DealTabularColumnRow)
+                select(TabularColumnRow)
                 .where(
-                    DealTabularColumnRow.review_id == review.id,
+                    TabularColumnRow.tabular_id == review.id,
                 )
-                .order_by(DealTabularColumnRow.position)
+                .order_by(TabularColumnRow.position)
             )
         ).all()
     )
     rows = list(
         (
             await session.scalars(
-                select(DealTabularSubjectRow)
+                select(TabularSubjectRow)
                 .where(
-                    DealTabularSubjectRow.review_id == review.id,
+                    TabularSubjectRow.tabular_id == review.id,
                 )
-                .order_by(DealTabularSubjectRow.position)
+                .order_by(TabularSubjectRow.position)
             )
         ).all()
     )
     cells = list(
         (
             await session.scalars(
-                select(DealTabularCellRow).where(
-                    DealTabularCellRow.review_id == review.id,
+                select(TabularCellRow).where(
+                    TabularCellRow.tabular_id == review.id,
                 )
             )
         ).all()
@@ -1532,6 +2049,35 @@ async def build_tabular_output_context(
             }
         )
     cells_by_position = {(cell.row_id, cell.column_id): cell for cell in cells}
+    # Re-evaluate typed field identity and field-specific authority, including
+    # later amendments and revoked evidence, before acceptance or production.
+    semantic_exceptions: list[dict[str, Any]] = []
+    columns_by_id = {column.id: column for column in columns}
+    for semantic_cell in cells:
+        column = columns_by_id.get(semantic_cell.column_id)
+        if column is None or column.mode != "extraction" or semantic_cell.execution_status != "completed":
+            continue
+        try:
+            if not evidence_binding(column):
+                continue
+            current_sources = await _source_payloads(session, semantic_cell.row_id, column)
+            current_receipts = [source["semantic_field"]["receipt"] for source in current_sources]
+            captured_receipts = [
+                (source.get("source_locator") or {}).get("semantic_field")
+                for source in evidence_by_cell.get(semantic_cell.id, [])
+            ]
+            if not captured_receipts or any(receipt not in current_receipts for receipt in captured_receipts):
+                raise TabularDomainError("Effective field evidence changed; rerun and review the affected work")
+        except ValueError as exc:
+            semantic_exceptions.append(
+                {
+                    "type": "semantic_evidence_changed",
+                    "cell_id": semantic_cell.id,
+                    "row_id": semantic_cell.row_id,
+                    "column_id": semantic_cell.column_id,
+                    "message": str(exc),
+                }
+            )
     standard_evaluations = await evaluate_tabular_standards(
         session,
         review=review,
@@ -1540,45 +2086,146 @@ async def build_tabular_output_context(
         cells=cells,
     )
     exceptions: list[dict[str, Any]] = [
-        {
-            "type": "firm_standard",
-            "row_id": evaluation["row_id"],
-            "column_id": evaluation["column_id"],
-            "cell_id": evaluation["cell_id"],
-            "policy_version_id": evaluation["policy_version_id"],
-            "rule_id": evaluation["rule_id"],
-            "message": evaluation["message"],
-        }
-        for evaluation in standard_evaluations
-        if evaluation["severity"] == "blocking"
-        and evaluation["status"] in {"failed", "requires_exception_approval", "not_evaluated"}
+        *semantic_exceptions,
+        *[
+            {
+                "type": "firm_standard",
+                "row_id": evaluation["row_id"],
+                "column_id": evaluation["column_id"],
+                "cell_id": evaluation["cell_id"],
+                "policy_version_id": evaluation["policy_version_id"],
+                "rule_id": evaluation["rule_id"],
+                "message": evaluation["message"],
+            }
+            for evaluation in standard_evaluations
+            if evaluation["severity"] == "blocking"
+            and evaluation["status"] in {"failed", "requires_exception_approval", "not_evaluated"}
+        ],
     ]
+    if not rows or not columns:
+        exceptions.append({"type": "empty_schedule", "message": "A schedule requires subjects and columns"})
+    # Acceptance is not permission to use evidence deleted, reprocessed, or
+    # replaced since the run. Check row links independently of cell citations.
+    source_records = (
+        await session.execute(
+            select(TabularSubjectSourceRow, VaultFileRow)
+            .join(DealDocumentRow, DealDocumentRow.id == TabularSubjectSourceRow.deal_document_id)
+            .outerjoin(VaultFileRow, VaultFileRow.id == DealDocumentRow.vault_file_id)
+            .where(TabularSubjectSourceRow.tabular_id == review.id)
+        )
+    ).all()
+    for source, vault_file in source_records:
+        if (
+            vault_file is None
+            or vault_file.deleted_at is not None
+            or vault_file.status != "ready"
+            or (source.source_hash and source.source_hash != vault_file.content_hash)
+        ):
+            exceptions.append(
+                {
+                    "type": "source_unavailable_or_changed",
+                    "row_id": source.row_id,
+                    "message": "Linked evidence is unavailable or its version changed; rerun against current evidence",
+                }
+            )
+    from cyrenza.cre.tabular_structure import work_schedule_source_exceptions
+
+    exceptions.extend(await work_schedule_source_exceptions(session, review=review, rows=rows))
+    for source in review.context_sources or []:
+        error = await _context_snapshot_error(session, source, review)
+        if error:
+            exceptions.append({"type": "context_changed", "row_id": source.get("row_id"), "message": error})
+    relationships = list(
+        (
+            await session.scalars(
+                select(DealDocumentRelationshipRow).where(
+                    DealDocumentRelationshipRow.tenant_id == review.tenant_id,
+                    DealDocumentRelationshipRow.workspace_id == review.workspace_id,
+                    DealDocumentRelationshipRow.deal_id == review.deal_id,
+                )
+            )
+        ).all()
+    )
+    document_ids = set(
+        (
+            await session.scalars(
+                select(DealDocumentRow.id).where(
+                    DealDocumentRow.tenant_id == review.tenant_id,
+                    DealDocumentRow.deal_id == review.deal_id,
+                )
+            )
+        ).all()
+    )
+    try:
+        current_authority = _replacement_authority(relationships, document_ids, as_of=utcnow().date())
+        replaced_ids = {document_id for ids in current_authority.values() for document_id in ids}
+        for source, document, _ in evidence_records:
+            receipt = (source.source_locator or {}).get("authority") or {}
+            expected_replacements = set(receipt.get("replaces_document_ids") or [])
+            if expected_replacements - current_authority.get(document.id, set()) or (
+                expected_replacements and document.id in replaced_ids
+            ):
+                exceptions.append(
+                    {
+                        "type": "document_authority_changed",
+                        "cell_id": source.cell_id,
+                        "message": "Document authority changed; rerun and review the affected value before production",
+                    }
+                )
+    except TabularDomainError as exc:
+        exceptions.append({"type": "document_authority_invalid", "message": str(exc)})
+    if review.status == "accepted":
+        accepted_policies = set((review.acceptance_snapshot or {}).get("firm_policy_version_ids") or [])
+        current_policies = {evaluation["policy_version_id"] for evaluation in standard_evaluations}
+        if accepted_policies != current_policies:
+            exceptions.append({"type": "standard_changed", "message": "Firm Standards changed since acceptance"})
     schedule_rows = []
     for row in rows:
         values: dict[str, Any] = {}
+        cell_snapshots: dict[str, dict[str, Any]] = {}
         row_sources: dict[str, list[dict[str, Any]]] = {}
         for column in columns:
             cell = cells_by_position.get((row.id, column.id))
             if cell is None:
-                if column.is_required:
-                    exceptions.append(
-                        {
-                            "type": "missing_required_cell",
-                            "row_id": row.id,
-                            "column_id": column.id,
-                            "message": f"{column.label} is required for {row.label}",
-                        }
-                    )
+                exceptions.append(
+                    {
+                        "type": "missing_cell",
+                        "row_id": row.id,
+                        "column_id": column.id,
+                        "message": f"{column.label} has not been executed for {row.label}",
+                    }
+                )
                 values[column.key] = None
                 continue
             values[column.key] = cell.value
+            cell_snapshots[column.key] = {
+                "cell_id": cell.id,
+                "revision_number": cell.revision_number,
+                "review_status": cell.review_status,
+                "basis": cell.basis,
+                "execution_status": cell.execution_status,
+            }
             cell_sources = [
                 *evidence_by_cell.get(cell.id, []),
                 *list(cell.provenance_sources or []),
             ]
             if cell_sources:
                 row_sources[column.key] = cell_sources
-            if cell.execution_status in {"failed", "stale"} or cell.is_stale:
+            if (
+                cell.value is not None
+                and not cell_sources
+                and column.mode not in {"manual", "deterministic_calculation"}
+            ):
+                exceptions.append(
+                    {
+                        "type": "missing_source",
+                        "row_id": row.id,
+                        "column_id": column.id,
+                        "cell_id": cell.id,
+                        "message": f"{column.label} has no retained supporting evidence",
+                    }
+                )
+            if cell.execution_status not in {"completed", "not_applicable"} or cell.is_stale or cell.error:
                 exceptions.append(
                     {
                         "type": cell.execution_status,
@@ -1609,7 +2256,7 @@ async def build_tabular_output_context(
                         "message": f"{column.label} was rejected",
                     }
                 )
-            if column.is_required and cell.value is None:
+            if column.is_required and cell.value is None and cell.execution_status != "not_applicable":
                 exceptions.append(
                     {
                         "type": "missing_required_value",
@@ -1636,18 +2283,19 @@ async def build_tabular_output_context(
                 "subject_type": row.subject_type,
                 "subject_id": row.subject_id,
                 "values": values,
+                "cells": cell_snapshots,
                 "sources": row_sources,
             }
         )
     open_comments = list(
         (
             await session.scalars(
-                select(DealTabularCommentRow)
+                select(TabularCommentRow)
                 .where(
-                    DealTabularCommentRow.review_id == review.id,
-                    DealTabularCommentRow.status == "open",
+                    TabularCommentRow.tabular_id == review.id,
+                    TabularCommentRow.status == "open",
                 )
-                .order_by(DealTabularCommentRow.created_at)
+                .order_by(TabularCommentRow.created_at)
             )
         ).all()
     )
@@ -1671,7 +2319,16 @@ async def build_tabular_output_context(
         ranked: list[dict[str, Any]] = []
         for row in rows:
             cell = cells_by_position.get((row.id, column.id))
-            if cell is None or cell.value is None:
+            if (
+                cell is None
+                or cell.value is None
+                or cell.execution_status != "completed"
+                or cell.is_stale
+                or cell.flag
+                or cell.review_status == "rejected"
+                or row.flag
+                or row.review_status == "rejected"
+            ):
                 continue
             try:
                 numeric_value = float(_decimal(cell.value))
@@ -1694,16 +2351,17 @@ async def build_tabular_output_context(
     accepted_snapshot_current = bool(
         review.status == "accepted"
         and review.accepted_at is not None
-        and int((review.acceptance_snapshot or {}).get("review_version") or -1) == review.version
+        and int((review.acceptance_snapshot or {}).get("tabular_version") or -1) == review.version
     )
     return {
         "type": "tabular_schedule",
-        "review_id": review.id,
+        "tabular_id": review.id,
+        "professional_work_id": review.professional_work_id,
         "deal_id": review.deal_id,
         "title": review.title,
         "purpose": review.purpose,
         "instructions": review.instructions,
-        "review_version": review.version,
+        "tabular_version": review.version,
         "row_subject_type": review.row_subject_type,
         "columns": [
             {
@@ -1712,6 +2370,8 @@ async def build_tabular_output_context(
                 "label": column.label,
                 "data_type": column.data_type,
                 "mode": column.mode,
+                "calculation": column.calculation or {},
+                "dependency_column_ids": column.dependency_column_ids or [],
                 "is_required": column.is_required,
                 "format": column.format_config or {},
             }
@@ -1736,10 +2396,10 @@ async def build_tabular_output_context(
 async def evaluate_tabular_standards(
     session: AsyncSession,
     *,
-    review: DealTabularReviewRow,
-    rows: list[DealTabularSubjectRow] | None = None,
-    columns: list[DealTabularColumnRow] | None = None,
-    cells: list[DealTabularCellRow] | None = None,
+    review: TabularTableRow,
+    rows: list[TabularSubjectRow] | None = None,
+    columns: list[TabularColumnRow] | None = None,
+    cells: list[TabularCellRow] | None = None,
 ) -> list[dict[str, Any]]:
     """Apply active versioned Firm Standards to explicitly mapped columns."""
     from cyrenza.cre.firm_policy import (
@@ -1747,7 +2407,7 @@ async def evaluate_tabular_standards(
         evaluate_policy_value,
     )
 
-    deal = await session.get(DealRow, review.deal_id)
+    deal = await session.get(DealRow, review.deal_id) if review.deal_id else None
     if deal is None:
         return []
     versions = await active_policy_versions_for_deal(session, deal=deal)
@@ -1778,29 +2438,23 @@ async def evaluate_tabular_standards(
         rows
         if rows is not None
         else list(
-            (
-                await session.scalars(select(DealTabularSubjectRow).where(DealTabularSubjectRow.review_id == review.id))
-            ).all()
+            (await session.scalars(select(TabularSubjectRow).where(TabularSubjectRow.tabular_id == review.id))).all()
         )
     )
     columns = (
         columns
         if columns is not None
         else list(
-            (
-                await session.scalars(select(DealTabularColumnRow).where(DealTabularColumnRow.review_id == review.id))
-            ).all()
+            (await session.scalars(select(TabularColumnRow).where(TabularColumnRow.tabular_id == review.id))).all()
         )
     )
     cells = (
         cells
         if cells is not None
-        else list(
-            (await session.scalars(select(DealTabularCellRow).where(DealTabularCellRow.review_id == review.id))).all()
-        )
+        else list((await session.scalars(select(TabularCellRow).where(TabularCellRow.tabular_id == review.id))).all())
     )
     row_by_id = {row.id: row for row in rows}
-    mapped_columns: dict[str, tuple[DealTabularColumnRow, set[str]]] = {}
+    mapped_columns: dict[str, tuple[TabularColumnRow, set[str]]] = {}
     for column in columns:
         config = column.format_config or {}
         paths = set(str(item) for item in config.get("firm_policy_paths") or [])
@@ -1820,7 +2474,7 @@ async def evaluate_tabular_standards(
             definition = rule.definition or {}
             if str(definition.get("path") or "") not in paths:
                 continue
-            if cell.execution_status not in {"completed", "not_applicable"} or cell.is_stale:
+            if cell.execution_status != "completed" or cell.is_stale or cell.value is None:
                 status = "not_evaluated"
                 matched = False
             else:
@@ -1873,7 +2527,7 @@ async def evaluate_tabular_standards(
 
 async def attach_review_context_source(
     session: AsyncSession,
-    review: DealTabularReviewRow,
+    review: TabularTableRow,
     *,
     user_id: str,
     source_type: str,
@@ -1898,9 +2552,9 @@ async def attach_review_context_source(
         raise TabularDomainError("Unsupported Tabular context source type")
     if row_id is not None:
         target_row = await session.scalar(
-            select(DealTabularSubjectRow).where(
-                DealTabularSubjectRow.id == row_id,
-                DealTabularSubjectRow.review_id == review.id,
+            select(TabularSubjectRow).where(
+                TabularSubjectRow.id == row_id,
+                TabularSubjectRow.tabular_id == review.id,
             )
         )
         if target_row is None:
@@ -1912,21 +2566,27 @@ async def attach_review_context_source(
             for item in sources
             if item.get("source_type") == source_type
             and item.get("source_id") == source_id
-            and item.get("row_id") == row_id
+            and (row_id is None or item.get("row_id") == row_id)
         ),
         None,
     )
-    if existing is not None:
+    if existing is not None and (
+        existing.get("excerpt") == excerpt
+        and existing.get("detail") == (detail or {})
+        and existing.get("citation_marker") == citation_marker
+    ):
         return existing
-    if len(sources) >= 500:
-        raise TabularDomainError("A Tabular Review cannot exceed 500 context sources")
+    if existing is None and len(sources) >= 500:
+        raise TabularDomainError("A Tabular table cannot exceed 500 context sources")
     if len(excerpt) > 50_000:
         raise TabularDomainError(
             "Tabular context exceeds the governed source limit; attach exact "
             "passages or split the source instead of silently truncating it"
         )
+    if existing is not None and row_id is None:
+        row_id = existing.get("row_id")
     source = {
-        "context_id": str(uuid.uuid4()),
+        "context_id": existing["context_id"] if existing else str(uuid.uuid4()),
         "source_type": source_type,
         "source_id": source_id[:500],
         "row_id": row_id,
@@ -1937,7 +2597,10 @@ async def attach_review_context_source(
         "attached_by_user_id": user_id,
         "attached_at": utcnow().isoformat(),
     }
-    sources.append(source)
+    if existing is not None:
+        sources[sources.index(existing)] = source
+    else:
+        sources.append(source)
     review.context_sources = sources
     review.version += 1
     review.status = "needs_review" if review.status == "accepted" else review.status
@@ -1948,8 +2611,8 @@ async def attach_review_context_source(
     columns = list(
         (
             await session.scalars(
-                select(DealTabularColumnRow).where(
-                    DealTabularColumnRow.review_id == review.id,
+                select(TabularColumnRow).where(
+                    TabularColumnRow.tabular_id == review.id,
                 )
             )
         ).all()
@@ -1960,14 +2623,26 @@ async def attach_review_context_source(
         if source_type in set((column.format_config or {}).get("context_source_types") or [])
     ]
     if affected_columns:
-        statement = update(DealTabularCellRow).where(
-            DealTabularCellRow.review_id == review.id,
-            DealTabularCellRow.column_id.in_(affected_columns),
-            DealTabularCellRow.is_locked.is_(False),
+        statement = update(TabularCellRow).where(
+            TabularCellRow.tabular_id == review.id,
+            TabularCellRow.column_id.in_(affected_columns),
         )
         if row_id:
-            statement = statement.where(DealTabularCellRow.row_id == row_id)
+            statement = statement.where(TabularCellRow.row_id == row_id)
         await session.execute(statement.values(is_stale=True, execution_status="stale"))
+        targets = select(TabularCellRow).where(
+            TabularCellRow.tabular_id == review.id,
+            TabularCellRow.column_id.in_(affected_columns),
+        )
+        if row_id:
+            targets = targets.where(TabularCellRow.row_id == row_id)
+        for cell in (await session.scalars(targets)).all():
+            await mark_dependents_stale(
+                session,
+                tabular_id=review.id,
+                source_column_id=cell.column_id,
+                row_id=cell.row_id,
+            )
     record_activity(
         session,
         review,
@@ -1986,11 +2661,76 @@ async def attach_review_context_source(
     return source
 
 
+async def _context_snapshot_error(
+    session: AsyncSession,
+    source: dict[str, Any],
+    review: TabularTableRow,
+) -> str | None:
+    """Never execute or publish a retained snapshot as though it were current."""
+    from cyrenza.models import (
+        DealUnderwritingPrecedentRow,
+        FirmIntelligenceRecordRow,
+        PropertyPerformancePeriodRow,
+        PropertyRow,
+    )
+
+    source_type = source.get("source_type")
+    detail = source.get("detail") or {}
+    if source_type == "vault":
+        file_id = detail.get("file_id") or source.get("source_id")
+        vault_file = await session.get(VaultFileRow, str(file_id), populate_existing=True)
+        if (
+            vault_file is None
+            or vault_file.tenant_id != review.tenant_id
+            or vault_file.workspace_id != review.workspace_id
+            or vault_file.deleted_at is not None
+            or vault_file.status != "ready"
+            or (detail.get("content_hash") and detail["content_hash"] != vault_file.content_hash)
+        ):
+            return "Vault context is unavailable or changed; attach its current evidence before running or producing"
+    models = {
+        "deal": DealRow,
+        "property": PropertyRow,
+        "firm_intelligence": FirmIntelligenceRecordRow,
+        "precedent": DealUnderwritingPrecedentRow,
+        "performance_learning": PropertyPerformancePeriodRow,
+    }
+    model = models.get(str(source_type))
+    if model is not None:
+        record = await session.get(model, str(source.get("source_id") or ""), populate_existing=True)
+        if (
+            record is None
+            or getattr(record, "tenant_id", None) != review.tenant_id
+            or (source_type in {"deal", "property"} and getattr(record, "workspace_id", None) != review.workspace_id)
+            or (source_type == "performance_learning" and getattr(record, "status", None) != "approved")
+        ):
+            return "Institutional context is no longer available in the authorized scope"
+        recorded_at = detail.get("record_updated_at")
+        current = getattr(record, "updated_at", None)
+        if recorded_at and (current is None or current.isoformat() != recorded_at):
+            return "Institutional context changed; refresh it before running or producing"
+    return None
+
+
 async def _source_payloads(
     session: AsyncSession,
     row_id: str,
-    column: DealTabularColumnRow,
+    column: TabularColumnRow,
 ) -> list[dict[str, Any]]:
+    subject = await session.get(TabularSubjectRow, row_id)
+    review = await session.get(TabularTableRow, column.tabular_id)
+    if subject is not None and review is not None and review.professional_work_id:
+        from cyrenza.cre.tabular_structure import bound_work_evidence_ids, work_row_sources
+
+        if review is None or subject.tabular_id != review.id:
+            raise TabularDomainError("Schedule subject does not belong to this Work")
+        if bound_work_evidence_ids(row=subject, review=review):
+            if evidence_binding(column):
+                raise TabularDomainError(
+                    "Canonical Deal-field bindings require admitted Deal evidence; "
+                    "use exact Work evidence extraction for independent Tabular work"
+                )
+            return await work_row_sources(session, row=subject, review=review)
     from cyrenza.cre.document_structure import (
         REPRESENTATION_VERSION,
         canonical_from_row,
@@ -2000,19 +2740,46 @@ async def _source_payloads(
 
     records = (
         await session.execute(
-            select(DealTabularRowSourceRow, DealDocumentRow, VaultFileRow)
-            .join(DealDocumentRow, DealDocumentRow.id == DealTabularRowSourceRow.deal_document_id)
+            select(TabularSubjectSourceRow, DealDocumentRow, VaultFileRow)
+            .join(DealDocumentRow, DealDocumentRow.id == TabularSubjectSourceRow.deal_document_id)
             .join(VaultFileRow, VaultFileRow.id == DealDocumentRow.vault_file_id)
-            .where(
-                DealTabularRowSourceRow.row_id == row_id,
-                VaultFileRow.deleted_at.is_(None),
-                VaultFileRow.status == "ready",
-            )
-            .order_by(DealTabularRowSourceRow.position)
+            .where(TabularSubjectSourceRow.row_id == row_id)
+            .order_by(TabularSubjectSourceRow.position)
         )
     ).all()
+    relationships = list(
+        (
+            await session.scalars(
+                select(DealDocumentRelationshipRow).where(
+                    DealDocumentRelationshipRow.tenant_id == column.tenant_id,
+                    DealDocumentRelationshipRow.workspace_id == column.workspace_id,
+                    DealDocumentRelationshipRow.deal_id == column.deal_id,
+                    DealDocumentRelationshipRow.status == "confirmed",
+                )
+            )
+        ).all()
+    )
+    binding = evidence_binding(column) if column.mode == "extraction" else None
+    as_of = date.fromisoformat(
+        str((binding or {}).get("as_of") or (column.format_config or {}).get("authority_as_of") or utcnow().date())
+    )
+    replacement_authority = _replacement_authority(
+        relationships,
+        {document.id for _, document, _ in records},
+        as_of=as_of,
+    )
     payloads = []
     for source, document, vault_file in records:
+        if (
+            document.tenant_id != column.tenant_id
+            or document.workspace_id != column.workspace_id
+            or document.deal_id != column.deal_id
+            or vault_file.tenant_id != column.tenant_id
+            or vault_file.workspace_id != column.workspace_id
+        ):
+            raise TabularDomainError("Row evidence is outside the authorized workspace or Deal")
+        if vault_file.deleted_at is not None or vault_file.status != "ready":
+            raise TabularDomainError(f"Source {vault_file.filename} is unavailable or not fully processed")
         if source.source_hash and vault_file.content_hash and source.source_hash != vault_file.content_hash:
             raise TabularDomainError(
                 f"Source version changed for {vault_file.filename}; relink or confirm the current version"
@@ -2055,23 +2822,35 @@ async def _source_payloads(
                     "source_hash": canonical.source_hash,
                     "citation_marker": None,
                     "source_locator": {
+                        **dict(source.source_locator or {}),
                         **dict(node.get("locator") or {}),
                         "node_id": node["node_id"],
                         "node_kind": node["kind"],
                         "node_hash": node.get("source_hash"),
                     },
-                    "source_role": source.source_role,
+                    # Stored/user-supplied labels are not authority. Recompute
+                    # the receipt from current confirmed relationships on every run.
+                    "source_role": "controlling" if document.id in replacement_authority else "context",
+                    "authority": {
+                        "as_of": as_of.isoformat(),
+                        "replaces_document_ids": sorted(replacement_authority.get(document.id, set())),
+                    },
                 }
             )
     requested_context_types = set((column.format_config or {}).get("context_source_types") or [])
     if requested_context_types:
-        row = await session.get(DealTabularSubjectRow, row_id)
-        review = await session.get(DealTabularReviewRow, row.review_id) if row is not None else None
-        for source in list(review.context_sources or []) if review is not None else []:
+        row = await session.get(TabularSubjectRow, row_id)
+        review = await session.get(TabularTableRow, row.tabular_id) if row is not None else None
+        if review is None:
+            raise TabularDomainError("Tabular context has no authoritative Review")
+        for source in list(review.context_sources or []):
             if source.get("source_type") not in requested_context_types:
                 continue
             if source.get("row_id") not in {None, row_id}:
                 continue
+            error = await _context_snapshot_error(session, source, review)
+            if error:
+                raise TabularDomainError(error)
             excerpt = str(source.get("excerpt") or "")
             if not excerpt:
                 continue
@@ -2094,14 +2873,28 @@ async def _source_payloads(
                             "part_count": len(chunks),
                         },
                         "detail": source.get("detail") or {},
+                        "source_role": "context",
                     }
                 )
+    row = await session.get(TabularSubjectRow, row_id)
+    if binding and row is not None:
+        try:
+            return await bind_admitted_field_sources(
+                session,
+                column=column,
+                row=row,
+                sources=payloads,
+                relationships=relationships,
+                as_of=as_of,
+            )
+        except ValueError as exc:
+            raise TabularDomainError(str(exc)) from exc
     return payloads
 
 
 async def _dependency_source_payloads(
     session: AsyncSession,
-    dependency_cells: list[DealTabularCellRow],
+    dependency_cells: list[TabularCellRow],
 ) -> list[dict[str, Any]]:
     evidence_rows = await load_cell_evidence_rows(
         session,
@@ -2157,7 +2950,7 @@ async def _dependency_source_payloads(
 
 async def _record_revision(
     session: AsyncSession,
-    cell: DealTabularCellRow,
+    cell: TabularCellRow,
     *,
     value: Any,
     reason: str,
@@ -2165,11 +2958,11 @@ async def _record_revision(
 ) -> None:
     next_revision = cell.revision_number + 1
     session.add(
-        DealTabularCellRevisionRow(
+        TabularCellRevisionRow(
             tenant_id=cell.tenant_id,
             workspace_id=cell.workspace_id,
             deal_id=cell.deal_id,
-            review_id=cell.review_id,
+            tabular_id=cell.tabular_id,
             cell_id=cell.id,
             revision_number=next_revision,
             previous_value=cell.value,
@@ -2184,12 +2977,12 @@ async def _record_revision(
 async def mark_dependents_stale(
     session: AsyncSession,
     *,
-    review_id: str,
+    tabular_id: str,
     source_column_id: str,
     row_id: str,
 ) -> int:
     columns = list(
-        (await session.scalars(select(DealTabularColumnRow).where(DealTabularColumnRow.review_id == review_id))).all()
+        (await session.scalars(select(TabularColumnRow).where(TabularColumnRow.tabular_id == tabular_id))).all()
     )
     children: dict[str, set[str]] = {}
     for column in columns:
@@ -2207,11 +3000,10 @@ async def mark_dependents_stale(
     if not dependent_ids:
         return 0
     result = await session.execute(
-        update(DealTabularCellRow)
+        update(TabularCellRow)
         .where(
-            DealTabularCellRow.row_id == row_id,
-            DealTabularCellRow.column_id.in_(sorted(dependent_ids)),
-            DealTabularCellRow.is_locked.is_(False),
+            TabularCellRow.row_id == row_id,
+            TabularCellRow.column_id.in_(sorted(dependent_ids)),
         )
         .values(is_stale=True, execution_status="stale")
     )
@@ -2225,33 +3017,70 @@ async def execute_run(
     executor: CellExecutor = default_cell_executor,
     concurrency: int = 4,
     event_callback: RunEventCallback | None = None,
-) -> DealTabularRunRow:
+    worker_id: str | None = None,
+    lease_seconds: int = TABULAR_RUN_LEASE_SECONDS,
+) -> TabularRunRow:
     """Execute a queued run, preserving locked cells and replayable progress."""
-    run = await session.scalar(select(DealTabularRunRow).where(DealTabularRunRow.id == run_id).with_for_update())
+    worker_id = worker_id or _tabular_worker_id()
+    run = await session.scalar(select(TabularRunRow).where(TabularRunRow.id == run_id).with_for_update())
     if run is None:
         raise TabularDomainError("Tabular run not found")
     if run.status in TABULAR_RUN_TERMINAL:
         return run
-    if run.status == "running":
+    now = utcnow()
+    lease_expires_at = _aware(run.lease_expires_at)
+    if (
+        run.status == "running"
+        and run.lease_owner_id != worker_id
+        and lease_expires_at is not None
+        and lease_expires_at > now
+    ):
         return run
-    review = await session.get(DealTabularReviewRow, run.review_id)
+    recovering = run.status == "running"
+    if recovering and run.attempt_count >= run.max_attempts:
+        await fail_run(
+            session,
+            run.id,
+            RuntimeError("Tabular execution stopped after the maximum recovery attempts"),
+        )
+        await session.refresh(run)
+        return run
+    review = await session.get(TabularTableRow, run.tabular_id)
     if review is None:
-        raise TabularDomainError("Tabular Review not found")
-    previous_review_status = review.status
+        raise TabularDomainError("Tabular table not found")
+    from cyrenza.cre.professional_work import require_mutable_tabular_work
+
+    await require_mutable_tabular_work(session, review=review)
+    previous_review_status = review.status if review.status != "running" else "ready"
     run.status = "running"
-    run.started_at = utcnow()
+    run.started_at = run.started_at or now
+    run.lease_owner_id = worker_id
+    run.lease_generation += 1
+    lease_generation = run.lease_generation
+    run.lease_expires_at = now + timedelta(seconds=max(60, lease_seconds))
+    run.heartbeat_at = now
+    run.attempt_count += 1
     review.status = "running"
-    started_payload = {"total_cells": run.total_cells}
-    await append_run_event(session, run, "run_started", started_payload)
+    started_payload = {
+        "total_cells": run.total_cells,
+        "tabular_version": review.version,
+        "attempt": run.attempt_count,
+    }
+    await append_run_event(
+        session,
+        run,
+        "run_recovered" if recovering else "run_started",
+        started_payload,
+    )
     await session.commit()
     await _notify_run_event(event_callback, "run_started", started_payload)
 
     columns = list(
         (
             await session.scalars(
-                select(DealTabularColumnRow)
-                .where(DealTabularColumnRow.review_id == run.review_id)
-                .order_by(DealTabularColumnRow.position)
+                select(TabularColumnRow)
+                .where(TabularColumnRow.tabular_id == run.tabular_id)
+                .order_by(TabularColumnRow.position)
             )
         ).all()
     )
@@ -2259,9 +3088,9 @@ async def execute_run(
     rows = list(
         (
             await session.scalars(
-                select(DealTabularSubjectRow)
-                .where(DealTabularSubjectRow.review_id == run.review_id)
-                .order_by(DealTabularSubjectRow.position)
+                select(TabularSubjectRow)
+                .where(TabularSubjectRow.tabular_id == run.tabular_id)
+                .order_by(TabularSubjectRow.position)
             )
         ).all()
     )
@@ -2273,22 +3102,50 @@ async def execute_run(
         rows = [row for row in rows if row.id in wanted_rows]
     rows_by_id = {row.id: row for row in rows}
 
+    # A reclaimed worker resumes from this run's durable events. Cell state
+    # alone is insufficient because another run may have populated the same
+    # cell before or after this attempt.
+    resolved_events = list(
+        (
+            await session.scalars(
+                select(TabularRunEventRow).where(
+                    TabularRunEventRow.run_id == run.id,
+                    TabularRunEventRow.event_type.in_(("cell_completed", "cell_failed")),
+                )
+            )
+        ).all()
+    )
+    completed_cell_ids = {
+        str(event.payload.get("cell_id"))
+        for event in resolved_events
+        if event.event_type == "cell_completed" and event.payload.get("cell_id")
+    }
+    failed_cell_ids = {
+        str(event.payload.get("cell_id"))
+        for event in resolved_events
+        if event.event_type == "cell_failed" and event.payload.get("cell_id")
+    }
+    resolved_cell_ids = completed_cell_ids | failed_cell_ids
+    run.completed_cells = len(completed_cell_ids)
+    run.failed_cells = len(failed_cell_ids)
+    run.skipped_cells = 0
+
     semaphore = asyncio.Semaphore(max(1, min(concurrency, 16)))
-    work: list[tuple[DealTabularSubjectRow, DealTabularColumnRow, DealTabularCellRow]] = []
+    work: list[tuple[TabularSubjectRow, TabularColumnRow, TabularCellRow]] = []
     for row in rows:
         for column in columns:
             cell = await session.scalar(
-                select(DealTabularCellRow).where(
-                    DealTabularCellRow.row_id == row.id,
-                    DealTabularCellRow.column_id == column.id,
+                select(TabularCellRow).where(
+                    TabularCellRow.row_id == row.id,
+                    TabularCellRow.column_id == column.id,
                 )
             )
             if cell is None:
-                cell = DealTabularCellRow(
+                cell = TabularCellRow(
                     tenant_id=run.tenant_id,
                     workspace_id=run.workspace_id,
                     deal_id=run.deal_id,
-                    review_id=run.review_id,
+                    tabular_id=run.tabular_id,
                     row_id=row.id,
                     column_id=column.id,
                 )
@@ -2297,16 +3154,18 @@ async def execute_run(
             if cell.is_locked or column.mode == "manual":
                 run.skipped_cells += 1
                 continue
+            if cell.id in resolved_cell_ids:
+                continue
             cell.execution_status = "queued"
             cell.error = None
             work.append((row, column, cell))
-    run.total_cells = len(work) + run.skipped_cells
+    run.total_cells = len(work) + len(resolved_cell_ids) + run.skipped_cells
     await session.commit()
 
     async def perform(
-        row: DealTabularSubjectRow,
-        column: DealTabularColumnRow,
-        cell: DealTabularCellRow,
+        row: TabularSubjectRow,
+        column: TabularColumnRow,
+        cell: TabularCellRow,
         sources: list[dict[str, Any]],
         dependency_values: dict[str, Any],
         dependency_sources: list[dict[str, Any]],
@@ -2372,6 +3231,18 @@ async def execute_run(
     # safe, then parallelise only the expensive provider calls. Columns remain ordered so
     # chained calculations always observe the preceding column's committed result.
     for column in columns:
+        if not await renew_tabular_run_lease(
+            session,
+            run_id=run.id,
+            worker_id=worker_id,
+            lease_generation=lease_generation,
+            lease_seconds=lease_seconds,
+        ):
+            await session.rollback()
+            current = await session.get(TabularRunRow, run.id)
+            if current is None:
+                raise TabularDomainError("Tabular run disappeared during execution")
+            return current
         batch = [item for item in work if item[1].id == column.id]
         if not batch:
             continue
@@ -2383,9 +3254,9 @@ async def execute_run(
             dependency_cells = list(
                 (
                     await session.scalars(
-                        select(DealTabularCellRow).where(
-                            DealTabularCellRow.row_id == row.id,
-                            DealTabularCellRow.column_id.in_(
+                        select(TabularCellRow).where(
+                            TabularCellRow.row_id == row.id,
+                            TabularCellRow.column_id.in_(
                                 batch_column.dependency_column_ids or ["-"],
                             ),
                         )
@@ -2421,12 +3292,15 @@ async def execute_run(
         batch_notifications: list[tuple[str, dict[str, Any]]] = []
         for cell_id, result in results:
             await session.refresh(run)
+            if run.lease_owner_id != worker_id or run.lease_generation != lease_generation:
+                await session.rollback()
+                return run
             if run.status == "cancelled":
                 await append_run_event(session, run, "run_cancelled", {})
                 await session.commit()
                 await _notify_run_event(event_callback, "run_cancelled", {})
                 return run
-            cell = await session.get(DealTabularCellRow, cell_id)
+            cell = await session.get(TabularCellRow, cell_id)
             if cell is None or cell.is_locked:
                 run.skipped_cells += 1
                 continue
@@ -2480,19 +3354,19 @@ async def execute_run(
             cell.execution_status = "not_applicable" if result.get("not_applicable") else "completed"
             cell.review_status = "unreviewed"
             await session.execute(
-                delete(DealTabularCellSourceRow).where(
-                    DealTabularCellSourceRow.cell_id == cell.id,
+                delete(TabularCellSourceRow).where(
+                    TabularCellSourceRow.cell_id == cell.id,
                 )
             )
             for evidence in result.get("sources") or []:
                 if not evidence.get("deal_document_id"):
                     continue
                 session.add(
-                    DealTabularCellSourceRow(
+                    TabularCellSourceRow(
                         tenant_id=cell.tenant_id,
                         workspace_id=cell.workspace_id,
                         deal_id=cell.deal_id,
-                        review_id=cell.review_id,
+                        tabular_id=cell.tabular_id,
                         cell_id=cell.id,
                         deal_document_id=str(evidence["deal_document_id"]),
                         page_number=evidence.get("page_number"),
@@ -2509,7 +3383,7 @@ async def execute_run(
                 )
             await mark_dependents_stale(
                 session,
-                review_id=run.review_id,
+                tabular_id=run.tabular_id,
                 source_column_id=cell.column_id,
                 row_id=cell.row_id,
             )
@@ -2518,6 +3392,8 @@ async def execute_run(
                 "cell_id": cell.id,
                 "row_id": cell.row_id,
                 "column_id": cell.column_id,
+                "revision_number": cell.revision_number,
+                "result_fingerprint": result_fingerprint(cell.value, result.get("sources") or []),
                 "completed_cells": run.completed_cells,
                 "failed_cells": run.failed_cells,
                 "total_cells": run.total_cells,
@@ -2525,25 +3401,17 @@ async def execute_run(
             await append_run_event(session, run, "cell_completed", completed_payload)
             batch_notifications.append(("cell_completed", completed_payload))
         await session.commit()
+        await renew_tabular_run_lease(
+            session,
+            run_id=run.id,
+            worker_id=worker_id,
+            lease_generation=lease_generation,
+            lease_seconds=lease_seconds,
+        )
         for event_type, payload in batch_notifications:
             await _notify_run_event(event_callback, event_type, payload)
 
-    run.status = "partial" if run.failed_cells else "completed"
-    run.completed_at = utcnow()
-    if run.completed_cells:
-        review.status = "needs_review"
-    elif run.failed_cells:
-        review.status = "failed"
-    else:
-        review.status = previous_review_status
-    completed_run_payload = {
-        "status": run.status,
-        "completed_cells": run.completed_cells,
-        "failed_cells": run.failed_cells,
-        "skipped_cells": run.skipped_cells,
-        "total_cells": run.total_cells,
-    }
-    deal = await session.get(DealRow, run.deal_id)
+    deal = await session.get(DealRow, run.deal_id) if run.deal_id else None
     if deal is not None:
         from cyrenza.cre.diligence import sync_material_variance_issues
 
@@ -2551,31 +3419,295 @@ async def execute_run(
             session,
             deal=deal,
             created_by_user_id=run.created_by_user_id,
+            professional_work_id=review.professional_work_id,
         )
+    run, completed_run_payload = await finalize_run_if_exhausted(
+        session,
+        run,
+        previous_review_status=previous_review_status,
+    )
+    if completed_run_payload is not None:
+        await _notify_run_event(event_callback, "run_completed", completed_run_payload)
+    return run
+
+
+async def finalize_run_if_exhausted(
+    session: AsyncSession,
+    run: TabularRunRow,
+    *,
+    previous_review_status: str | None = None,
+) -> tuple[TabularRunRow, dict[str, Any] | None]:
+    """Durably terminalize a run after every planned cell has resolved.
+
+    Cell results are committed in batches so streaming readers can observe real
+    progress. A worker interruption in the narrow interval after the final cell
+    commit must not leave a fully resolved run permanently marked ``running``.
+    This idempotent boundary is therefore safe for both the worker and run-read
+    recovery paths.
+    """
+    run_id = run.id
+    await session.refresh(run, with_for_update=True)
+    if run.status in TABULAR_RUN_TERMINAL:
+        # Repair the companion Review state if a process stopped after the
+        # durable run reached terminal state but before its presentation state
+        # was updated. This also closes the narrow observation window in the
+        # single-connection SQLite acceptance runtime; PostgreSQL commits both
+        # rows atomically, but recovery should be explicit in every runtime.
+        review = await session.get(TabularTableRow, run.tabular_id)
+        if review is not None and review.status == "running":
+            if run.completed_cells:
+                review.status = "needs_review"
+            elif run.failed_cells or run.status in {"partial", "failed"}:
+                review.status = "failed"
+            elif previous_review_status is not None:
+                review.status = previous_review_status
+            else:
+                review.status = "ready"
+            await session.commit()
+        return run, None
+    resolved_cells = run.completed_cells + run.failed_cells + run.skipped_cells
+    if run.status != "running" or resolved_cells < run.total_cells:
+        return run, None
+
+    review = await session.get(TabularTableRow, run.tabular_id)
+    terminal_status = "partial" if run.failed_cells else "completed"
+    completed_at = utcnow()
+    # Claim terminalization with a compare-and-set. A worker and a recovery
+    # reader may both observe the final committed cell batch before either has
+    # appended the terminal event. Row locking alone is not sufficient on the
+    # SQLite acceptance database and conditional ownership is clearer on
+    # PostgreSQL too: exactly one caller may move running -> terminal.
+    claimed = await session.execute(
+        update(TabularRunRow)
+        .where(
+            TabularRunRow.id == run.id,
+            TabularRunRow.status == "running",
+        )
+        .values(status=terminal_status, completed_at=completed_at)
+        .execution_options(synchronize_session="fetch")
+    )
+    if int(getattr(claimed, "rowcount", 0) or 0) != 1:
+        await session.rollback()
+        current = await session.scalar(
+            select(TabularRunRow).where(TabularRunRow.id == run_id).execution_options(populate_existing=True)
+        )
+        if current is None:
+            raise TabularDomainError("Tabular run disappeared during finalization")
+        # Rollback expires the identity map. Fully reload the row here so the
+        # API serializer never triggers implicit async IO through an expired
+        # ORM attribute when a concurrent worker won terminalization.
+        await session.refresh(current)
+        return current, None
+    run.status = terminal_status
+    run.completed_at = completed_at
+    run.lease_owner_id = None
+    run.lease_expires_at = None
+    run.heartbeat_at = completed_at
+    if review is not None:
+        if run.completed_cells:
+            review.status = "needs_review"
+        elif run.failed_cells:
+            review.status = "failed"
+        elif previous_review_status is not None:
+            review.status = previous_review_status
+        else:
+            review.status = "ready"
+    completed_run_payload = {
+        "status": run.status,
+        "completed_cells": run.completed_cells,
+        "failed_cells": run.failed_cells,
+        "skipped_cells": run.skipped_cells,
+        "total_cells": run.total_cells,
+    }
     await append_run_event(session, run, "run_completed", completed_run_payload)
     await session.commit()
-    await _notify_run_event(event_callback, "run_completed", completed_run_payload)
-    return run
+    return run, completed_run_payload
 
 
 async def fail_run(
     session: AsyncSession,
     run_id: str,
     error: BaseException,
-) -> DealTabularRunRow | None:
+    *,
+    expected_lease_owner_id: str | None = None,
+    expected_lease_generation: int | None = None,
+) -> TabularRunRow | None:
     """Move an unexpected background failure into a durable terminal state."""
-    run = await session.get(DealTabularRunRow, run_id)
+    run = await session.get(TabularRunRow, run_id)
     if run is None or run.status in TABULAR_RUN_TERMINAL:
+        return run
+    if expected_lease_owner_id is not None and run.lease_owner_id != expected_lease_owner_id:
+        return run
+    if expected_lease_generation is not None and run.lease_generation != expected_lease_generation:
         return run
     run.status = "failed"
     run.error = str(error)[:4000]
     run.completed_at = utcnow()
-    review = await session.get(DealTabularReviewRow, run.review_id)
+    run.lease_owner_id = None
+    run.lease_expires_at = None
+    run.heartbeat_at = run.completed_at
+    review = await session.get(TabularTableRow, run.tabular_id)
     if review is not None:
         review.status = "failed"
     await append_run_event(session, run, "run_failed", {"error": run.error})
     await session.commit()
     return run
+
+
+def _aware(value: datetime | None) -> datetime | None:
+    if value is None or value.tzinfo is not None:
+        return value
+    return value.replace(tzinfo=UTC)
+
+
+def _tabular_worker_id() -> str:
+    return f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4()}"
+
+
+async def renew_tabular_run_lease(
+    session: AsyncSession,
+    *,
+    run_id: str,
+    worker_id: str,
+    lease_generation: int,
+    lease_seconds: int = TABULAR_RUN_LEASE_SECONDS,
+) -> bool:
+    """Heartbeat one owned run without allowing an expired worker to revive it."""
+    now = utcnow()
+    renewed = await session.execute(
+        update(TabularRunRow)
+        .where(
+            TabularRunRow.id == run_id,
+            TabularRunRow.status == "running",
+            TabularRunRow.lease_owner_id == worker_id,
+            TabularRunRow.lease_generation == lease_generation,
+        )
+        .values(
+            heartbeat_at=now,
+            lease_expires_at=now + timedelta(seconds=max(60, lease_seconds)),
+        )
+        .execution_options(synchronize_session="fetch")
+    )
+    await session.commit()
+    return int(getattr(renewed, "rowcount", 0) or 0) == 1
+
+
+async def process_tabular_run(
+    run_id: str,
+    tenant_id: str,
+    *,
+    session_factory=None,
+) -> None:
+    """Worker boundary for one durable Tabular queue row."""
+    from cyrenza.db import get_worker_session_factory, set_current_tenant
+
+    set_current_tenant(tenant_id)
+    factory = session_factory or get_worker_session_factory()
+    worker_id = _tabular_worker_id()
+    async with factory() as worker_session:
+        try:
+            await execute_run(worker_session, run_id, worker_id=worker_id)
+        # rationale: the durable worker boundary must convert any executor/provider/database failure into a persisted failed run
+        except Exception as exc:
+            await worker_session.rollback()
+            run = await worker_session.get(TabularRunRow, run_id)
+            generation = run.lease_generation if run is not None else None
+            await fail_run(
+                worker_session,
+                run_id,
+                exc,
+                expected_lease_owner_id=worker_id,
+                expected_lease_generation=generation,
+            )
+            raise
+
+
+def schedule_tabular_run(
+    run_id: str,
+    tenant_id: str,
+    *,
+    session_factory=None,
+) -> None:
+    from cyrenza.observability.task_manager import spawn
+
+    spawn(
+        f"tabular_run:{run_id}",
+        process_tabular_run(
+            run_id,
+            tenant_id,
+            session_factory=session_factory,
+        ),
+    )
+
+
+async def recover_tabular_runs(
+    *,
+    session_factory=None,
+    batch_size: int = 25,
+) -> int:
+    """Reclaim queued and lease-expired runs after process interruption."""
+    if session_factory is None:
+        from cyrenza.db import get_worker_session_factory
+
+        session_factory = get_worker_session_factory()
+    now = utcnow()
+    async with session_factory() as session:
+        exhausted = list(
+            (
+                await session.scalars(
+                    select(TabularRunRow).where(
+                        TabularRunRow.status == "running",
+                        or_(
+                            TabularRunRow.lease_expires_at.is_(None),
+                            TabularRunRow.lease_expires_at <= now,
+                        ),
+                        TabularRunRow.attempt_count >= TabularRunRow.max_attempts,
+                    )
+                )
+            ).all()
+        )
+        for run in exhausted:
+            await fail_run(
+                session,
+                run.id,
+                RuntimeError("Tabular execution stopped after the maximum recovery attempts"),
+            )
+
+        due = list(
+            (
+                await session.scalars(
+                    select(TabularRunRow)
+                    .where(
+                        TabularRunRow.status.in_(("queued", "running")),
+                        TabularRunRow.attempt_count < TabularRunRow.max_attempts,
+                        or_(
+                            TabularRunRow.status == "queued",
+                            and_(
+                                TabularRunRow.status == "running",
+                                or_(
+                                    TabularRunRow.lease_expires_at.is_(None),
+                                    TabularRunRow.lease_expires_at <= now,
+                                ),
+                            ),
+                        ),
+                    )
+                    .order_by(TabularRunRow.created_at)
+                    .limit(batch_size)
+                )
+            ).all()
+        )
+        run_refs = [(str(run.id), str(run.tenant_id)) for run in due]
+        await session.commit()
+
+    for run_id, tenant_id in run_refs:
+        schedule_tabular_run(
+            run_id,
+            tenant_id,
+            session_factory=session_factory,
+        )
+    if run_refs:
+        logger.info("tabular_runs_recovered", count=len(run_refs))
+    return len(run_refs)
 
 
 def _candidate_source_label(candidate: dict[str, Any]) -> str:
@@ -2590,11 +3722,34 @@ def _candidate_source_label(candidate: dict[str, Any]) -> str:
 async def _upsert_tabular_conflict(
     session: AsyncSession,
     *,
-    run: DealTabularRunRow,
-    row: DealTabularSubjectRow,
-    column: DealTabularColumnRow,
+    run: TabularRunRow,
+    row: TabularSubjectRow,
+    column: TabularColumnRow,
     conflict: TabularConflictError,
-) -> DealVarianceRow:
+) -> DealVarianceRow | None:
+    if run.deal_id is None:
+        from cyrenza.cre.work_authority import upsert_work_exception
+        from cyrenza.models import ProfessionalWorkRow
+
+        review = await session.get(TabularTableRow, run.tabular_id)
+        if review is None:
+            return None
+        work = await session.get(ProfessionalWorkRow, review.professional_work_id)
+        if work is None:
+            return None
+        await upsert_work_exception(
+            session,
+            work=work,
+            exception_key=f"tabular:{row.id}:{column.key}",
+            category="client_evidence",
+            title=f"Resolve conflicting evidence for {row.label}: {column.label}",
+            detail=str(conflict),
+            blocking=True,
+            severity="high",
+            responsibility="client_evidence",
+            context={"row_id": row.id, "column_id": column.id},
+        )
+        return None
     canonical_key = f"tabular:{row.id}:{column.key}"[:160]
     variance = await session.scalar(
         select(DealVarianceRow).where(
@@ -2658,10 +3813,38 @@ async def _upsert_tabular_conflict(
 async def _resolve_tabular_conflict(
     session: AsyncSession,
     *,
-    deal_id: str,
-    row: DealTabularSubjectRow,
-    column: DealTabularColumnRow,
+    deal_id: str | None,
+    row: TabularSubjectRow,
+    column: TabularColumnRow,
 ) -> None:
+    if deal_id is None:
+        from cyrenza.cre.work_authority import resolve_work_exception
+        from cyrenza.models import ProfessionalWorkExceptionRow, ProfessionalWorkRow
+
+        review = await session.get(TabularTableRow, row.tabular_id)
+        if review is None:
+            return
+        work = await session.get(ProfessionalWorkRow, review.professional_work_id)
+        if work is None:
+            return
+        exception = await session.scalar(
+            select(ProfessionalWorkExceptionRow).where(
+                ProfessionalWorkExceptionRow.professional_work_id == work.id,
+                ProfessionalWorkExceptionRow.exception_key == f"tabular:{row.id}:{column.key}",
+                ProfessionalWorkExceptionRow.status == "open",
+            )
+        )
+        if exception is not None:
+            await resolve_work_exception(
+                session,
+                work=work,
+                exception=exception,
+                user_id=None,
+                decision="resolved",
+                resolution="The latest complete-source schedule execution reconciled the value.",
+                system_resolution=True,
+            )
+        return
     variance = await session.scalar(
         select(DealVarianceRow).where(
             DealVarianceRow.deal_id == deal_id,
@@ -2678,7 +3861,7 @@ async def _resolve_tabular_conflict(
 
 async def promote_cell(
     session: AsyncSession,
-    cell: DealTabularCellRow,
+    cell: TabularCellRow,
     *,
     canonical_key: str,
     scope_type: str,
@@ -2689,8 +3872,39 @@ async def promote_cell(
     user_id: str,
 ) -> ExtractedFieldRow:
     """Promote only a verified, locked cell into authoritative Deal data."""
+    if cell.deal_id is None:
+        raise TabularDomainError("No-Deal schedule values must be admitted through Work evidence, not Deal fields")
     if cell.review_status != "verified" or not cell.is_locked:
         raise TabularDomainError("Only a verified and locked cell can be promoted")
+    if cell.is_stale or cell.execution_status != "completed" or cell.error or cell.value is None:
+        raise TabularDomainError("An incomplete or stale cell cannot be promoted")
+    column = await session.get(TabularColumnRow, cell.column_id)
+    if column is not None and column.mode in {"analysis", "classification", "conditional"}:
+        raise TabularDomainError("An interpretation cannot be relabeled as a source fact")
+    if column is not None and column.mode == "extraction" and evidence_binding(column):
+        current_sources = await _source_payloads(session, cell.row_id, column)
+        receipts = [source["semantic_field"]["receipt"] for source in current_sources]
+        if any(
+            receipt.get("canonical_key") != canonical_key
+            or receipt.get("scope_type") != scope_type
+            or receipt.get("scope_id") != scope_id
+            or receipt.get("unit") != unit
+            or receipt.get("currency") != currency
+            for receipt in receipts
+        ):
+            raise TabularDomainError("Promotion must preserve the admitted field's identity, subject and units")
+        if any(
+            _normalise_cell_value(column, source["semantic_field"]["value"]) != cell.value for source in current_sources
+        ):
+            raise TabularDomainError("The effective field changed since the cell was reviewed")
+        established = await session.get(ExtractedFieldRow, receipts[0]["field_id"])
+        if established is None:
+            raise TabularDomainError("The admitted field is no longer available")
+        # This value already is authoritative evidence. Link the approved
+        # workpaper to it; do not create a spurious undated amendment version.
+        cell.promoted_field_id = established.id
+        await session.flush()
+        return established
     non_admissible_provenance = [
         source
         for source in list(cell.provenance_sources or [])
@@ -2738,7 +3952,7 @@ async def promote_cell(
         unit=unit,
         currency=currency,
         confidence=cell.confidence,
-        extraction_method="tabular_review",
+        extraction_method="tabular",
         review_status="approved",
         supersedes_field_id=current[0].id if current else None,
         is_current=True,
@@ -2750,8 +3964,8 @@ async def promote_cell(
     sources = list(
         (
             await session.scalars(
-                select(DealTabularCellSourceRow).where(
-                    DealTabularCellSourceRow.cell_id == cell.id,
+                select(TabularCellSourceRow).where(
+                    TabularCellSourceRow.cell_id == cell.id,
                 )
             )
         ).all()
@@ -2780,53 +3994,47 @@ async def promote_cell(
     return field
 
 
-async def export_review_xlsx(session: AsyncSession, review: DealTabularReviewRow) -> bytes:
+async def export_review_xlsx(session: AsyncSession, review: TabularTableRow) -> bytes:
     """Export the visible grid with professional state, comments, and evidence."""
     columns = list(
         (
             await session.scalars(
-                select(DealTabularColumnRow)
-                .where(DealTabularColumnRow.review_id == review.id)
-                .order_by(DealTabularColumnRow.position)
+                select(TabularColumnRow)
+                .where(TabularColumnRow.tabular_id == review.id)
+                .order_by(TabularColumnRow.position)
             )
         ).all()
     )
     rows = list(
         (
             await session.scalars(
-                select(DealTabularSubjectRow)
-                .where(DealTabularSubjectRow.review_id == review.id)
-                .order_by(DealTabularSubjectRow.position)
+                select(TabularSubjectRow)
+                .where(TabularSubjectRow.tabular_id == review.id)
+                .order_by(TabularSubjectRow.position)
             )
         ).all()
     )
-    cells = list(
-        (await session.scalars(select(DealTabularCellRow).where(DealTabularCellRow.review_id == review.id))).all()
-    )
+    cells = list((await session.scalars(select(TabularCellRow).where(TabularCellRow.tabular_id == review.id))).all())
     by_pair = {(cell.row_id, cell.column_id): cell for cell in cells}
     sources = list(
-        (
-            await session.scalars(
-                select(DealTabularCellSourceRow).where(DealTabularCellSourceRow.review_id == review.id)
-            )
-        ).all()
+        (await session.scalars(select(TabularCellSourceRow).where(TabularCellSourceRow.tabular_id == review.id))).all()
     )
-    by_cell: dict[str, list[DealTabularCellSourceRow]] = {}
+    by_cell: dict[str, list[TabularCellSourceRow]] = {}
     for source in sources:
         by_cell.setdefault(source.cell_id, []).append(source)
     comments = list(
-        (await session.scalars(select(DealTabularCommentRow).where(DealTabularCommentRow.review_id == review.id))).all()
+        (await session.scalars(select(TabularCommentRow).where(TabularCommentRow.tabular_id == review.id))).all()
     )
     revisions = list(
         (
             await session.scalars(
-                select(DealTabularCellRevisionRow)
+                select(TabularCellRevisionRow)
                 .where(
-                    DealTabularCellRevisionRow.review_id == review.id,
+                    TabularCellRevisionRow.tabular_id == review.id,
                 )
                 .order_by(
-                    DealTabularCellRevisionRow.cell_id,
-                    DealTabularCellRevisionRow.revision_number,
+                    TabularCellRevisionRow.cell_id,
+                    TabularCellRevisionRow.revision_number,
                 )
             )
         ).all()
@@ -2834,11 +4042,11 @@ async def export_review_xlsx(session: AsyncSession, review: DealTabularReviewRow
     activities = list(
         (
             await session.scalars(
-                select(DealTabularActivityRow)
+                select(TabularActivityRow)
                 .where(
-                    DealTabularActivityRow.review_id == review.id,
+                    TabularActivityRow.tabular_id == review.id,
                 )
-                .order_by(DealTabularActivityRow.created_at)
+                .order_by(TabularActivityRow.created_at)
             )
         ).all()
     )
@@ -3014,6 +4222,7 @@ async def export_review_xlsx(session: AsyncSession, review: DealTabularReviewRow
     metadata = workbook.create_sheet("Review metadata")
     for key, value in (
         ("Review ID", review.id),
+        ("Professional Work ID", review.professional_work_id),
         ("Deal ID", review.deal_id),
         ("Title", review.title),
         ("Purpose", review.purpose),

@@ -41,14 +41,11 @@ def _validate_anthropic_tool_schema(tool: BaseTool) -> None:
         schema = tool.to_anthropic_tool()
     # rationale: tool authors may raise arbitrary errors from to_anthropic_tool(); we wrap into ToolSchemaError so registry boot fails with a typed signal naming the offending tool
     except Exception as e:
-        raise ToolSchemaError(
-            f"{type(tool).__name__}.to_anthropic_tool() raised: {e}"
-        ) from e
+        raise ToolSchemaError(f"{type(tool).__name__}.to_anthropic_tool() raised: {e}") from e
 
     if not isinstance(schema, dict):
         raise ToolSchemaError(
-            f"{type(tool).__name__}.to_anthropic_tool() must return a dict, "
-            f"got {type(schema).__name__}"
+            f"{type(tool).__name__}.to_anthropic_tool() must return a dict, got {type(schema).__name__}"
         )
 
     for field, expected_type in (("name", str), ("description", str)):
@@ -68,21 +65,12 @@ def _validate_anthropic_tool_schema(tool: BaseTool) -> None:
         )
     if input_schema.get("type") != "object":
         raise ToolSchemaError(
-            f"{type(tool).__name__} 'input_schema.type' must be 'object', "
-            f"got {input_schema.get('type')!r}"
+            f"{type(tool).__name__} 'input_schema.type' must be 'object', got {input_schema.get('type')!r}"
         )
-    if "properties" in input_schema and not isinstance(
-        input_schema["properties"], dict
-    ):
-        raise ToolSchemaError(
-            f"{type(tool).__name__} 'input_schema.properties' must be a dict"
-        )
-    if "required" in input_schema and not isinstance(
-        input_schema["required"], list
-    ):
-        raise ToolSchemaError(
-            f"{type(tool).__name__} 'input_schema.required' must be a list"
-        )
+    if "properties" in input_schema and not isinstance(input_schema["properties"], dict):
+        raise ToolSchemaError(f"{type(tool).__name__} 'input_schema.properties' must be a dict")
+    if "required" in input_schema and not isinstance(input_schema["required"], list):
+        raise ToolSchemaError(f"{type(tool).__name__} 'input_schema.required' must be a list")
 
 
 class ToolRegistry:
@@ -128,6 +116,7 @@ class ToolRegistry:
         message_id: str | None = None,
         deal_id: str | None = None,
         professional_work_id: str | None = None,
+        vault_file_ids: list[str] | tuple[str, ...] | None = None,
         active_surface: str | None = None,
         active_component_id: str | None = None,
         active_selection: dict[str, Any] | None = None,
@@ -175,6 +164,7 @@ class ToolRegistry:
             message_id=message_id,
             deal_id=deal_id,
             professional_work_id=professional_work_id,
+            vault_file_ids=tuple(dict.fromkeys(vault_file_ids or ())),
             active_surface=active_surface,
             active_component_id=active_component_id,
             active_selection=active_selection,
@@ -189,11 +179,15 @@ class ToolRegistry:
             _tool_name_hint=tool_id,
         )
         from cyrenza.observability.tracing import span as _span
-        with _span("tool.execute", {
-            "cyrenza.tool_name": tool_id,
-            "cyrenza.tenant_id": tenant_id,
-            "cyrenza.workspace_id": workspace_id,
-        }):
+
+        with _span(
+            "tool.execute",
+            {
+                "cyrenza.tool_name": tool_id,
+                "cyrenza.tenant_id": tenant_id,
+                "cyrenza.workspace_id": workspace_id,
+            },
+        ):
             return await tool.safe_execute(args, ctx)
 
     def get_anthropic_tools(self, tool_ids: list[str]) -> list[dict[str, Any]]:
@@ -224,9 +218,8 @@ def init_tool_registry() -> ToolRegistry:
     from cyrenza.tools.firm_intelligence import FirmIntelligenceTool
     from cyrenza.tools.market_data import MarketDataTool
     from cyrenza.tools.professional_production import ProfessionalProductionTool
-    from cyrenza.tools.professional_work import ProfessionalWorkTool
     from cyrenza.tools.property_surveillance import PropertySurveillanceTool
-    from cyrenza.tools.review_tools import EvidenceReviewTool, TabularReviewTool
+    from cyrenza.tools.review_tools import EvidenceReviewTool, TabularAssistantTool
     from cyrenza.tools.vault_evidence import VaultEvidenceTool
 
     _registry = ToolRegistry()
@@ -237,11 +230,10 @@ def init_tool_registry() -> ToolRegistry:
         VaultEvidenceTool,
         DocumentIntelligenceTool,
         EvidenceReviewTool,
-        TabularReviewTool,
+        TabularAssistantTool,
         DealAnalysisTool,
         DealValuationTool,
         DealDecisionTool,
-        ProfessionalWorkTool,
         ProfessionalProductionTool,
         PropertySurveillanceTool,
         FirmIntelligenceTool,

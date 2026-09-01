@@ -7,10 +7,11 @@ from cyrenza.models import (
     DealDocumentRelationshipRow,
     DealDocumentRow,
     DealProductionExceptionRow,
-    DealProfessionalWorkComponentRow,
-    DealProfessionalWorkRow,
     DealRow,
+    ProfessionalWorkComponentRow,
+    ProfessionalWorkRow,
     VaultFileRow,
+    WorkspaceRow,
 )
 from cyrenza.tools.base import ToolContext
 from cyrenza.tools.document_intelligence import DocumentIntelligenceTool
@@ -30,17 +31,30 @@ async def test_interpretation_run_binds_to_professional_assignment(
         currency="USD",
         created_by_user_id="document-tool-user",
     )
-    work = DealProfessionalWorkRow(
-        id="document-tool-work",
+    workspace = WorkspaceRow(
+        id=deal.workspace_id,
+        tenant_id=deal.tenant_id,
+        name="Document tool workspace",
+        slug="document-tool-workspace",
+        owner_id="document-tool-user",
+        is_personal=True,
+        is_active=True,
+    )
+    authority_work = ProfessionalWorkRow(
+        id="document-tool-authority-work",
         tenant_id=deal.tenant_id,
         workspace_id=deal.workspace_id,
-        deal_id=deal.id,
+        deal_context_id=deal.id,
         assignment_type="structured_evidence_review",
-        subject_type="deal",
         title="Interpret acquisition evidence",
         purpose="Admit contract-conforming evidence and surface exceptions.",
         status="scoped",
         scope={}, exclusions=[], expected_outputs=["document interpretation"],
+        responsibility_manifest={
+            "cyrenza_produces": ["source-connected evidence review"],
+            "client_provides": ["complete evidence"],
+            "client_retains": ["professional judgment and authority"],
+        },
         owner_user_id="document-tool-user",
         created_by_user_id="document-tool-user",
     )
@@ -68,7 +82,7 @@ async def test_interpretation_run_binds_to_professional_assignment(
         review_status="pending",
         is_primary=True,
     )
-    db_session.add_all([deal, work, file_row, document])
+    db_session.add_all([workspace, deal, authority_work, file_row, document])
     await db_session.commit()
 
     def _capture_spawn(_name, coroutine):
@@ -82,29 +96,29 @@ async def test_interpretation_run_binds_to_professional_assignment(
         db=db_session,
         redis=mock_redis,
         deal_id=deal.id,
+        professional_work_id=authority_work.id,
         enforce_authorization=False,
     )
     result = await DocumentIntelligenceTool().safe_execute({
         "action": "interpret",
         "document_id": document.id,
-        "professional_work_id": work.id,
     }, ctx)
     assert result.is_error is False, result.error_message
-    assert result.data["professional_work_id"] == work.id
+    assert "professional_work_id" not in result.data
 
-    component = await db_session.scalar(select(DealProfessionalWorkComponentRow).where(
-        DealProfessionalWorkComponentRow.professional_work_id == work.id,
-        DealProfessionalWorkComponentRow.document_interpretation_run_id
+    component = await db_session.scalar(select(ProfessionalWorkComponentRow).where(
+        ProfessionalWorkComponentRow.professional_work_id == authority_work.id,
+        ProfessionalWorkComponentRow.document_interpretation_run_id
         == result.data["interpretation_run_id"],
     ))
     assert component is not None
-    await db_session.refresh(work)
-    assert work.status == "in_progress"
+    await db_session.refresh(authority_work)
+    assert authority_work.status == "in_progress"
 
 
 @pytest.mark.asyncio
-async def test_interpretation_refuses_unbound_production(
-    db_session, mock_redis,
+async def test_interpretation_establishes_internal_authority_automatically(
+    db_session, mock_redis, monkeypatch,
 ) -> None:
     deal = DealRow(
         id="unbound-document-deal",
@@ -115,6 +129,15 @@ async def test_interpretation_refuses_unbound_production(
         stage="diligence",
         currency="USD",
         created_by_user_id="unbound-document-user",
+    )
+    workspace = WorkspaceRow(
+        id=deal.workspace_id,
+        tenant_id=deal.tenant_id,
+        name="Unbound document workspace",
+        slug="unbound-document-workspace",
+        owner_id="unbound-document-user",
+        is_personal=True,
+        is_active=True,
     )
     file_row = VaultFileRow(
         id="unbound-document-file",
@@ -140,8 +163,13 @@ async def test_interpretation_refuses_unbound_production(
         review_status="pending",
         is_primary=True,
     )
-    db_session.add_all([deal, file_row, document])
+    db_session.add_all([workspace, deal, file_row, document])
     await db_session.commit()
+
+    def _capture_spawn(_name, coroutine):
+        coroutine.close()
+
+    monkeypatch.setattr("cyrenza.observability.task_manager.spawn", _capture_spawn)
     ctx = ToolContext(
         tenant_id=deal.tenant_id,
         workspace_id=deal.workspace_id,
@@ -154,8 +182,11 @@ async def test_interpretation_refuses_unbound_production(
     result = await DocumentIntelligenceTool().safe_execute({
         "action": "interpret", "document_id": document.id,
     }, ctx)
-    assert result.is_error is True
-    assert "professional_work_id" in result.error_message
+    assert result.is_error is False, result.error_message
+    assert "professional_work_id" not in result.data
+    created = list((await db_session.scalars(select(ProfessionalWorkRow))).all())
+    assert len(created) == 1
+    assert created[0].deal_context_id == deal.id
 
 
 @pytest.mark.asyncio

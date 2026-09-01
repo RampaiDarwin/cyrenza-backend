@@ -32,14 +32,13 @@ from cyrenza.cre.production_readiness import (
 )
 from cyrenza.cre.professional_work import (
     create_professional_work,
+    resolve_deal_work_projection,
     transition_professional_work,
 )
+from cyrenza.cre.queries import fetch_deliverable_work_ids
 from cyrenza.models import (
     ArtifactRow,
     DealProductionDeliverableRow,
-    DealProfessionalWorkComponentRow,
-    DealProfessionalWorkRow,
-    DealRow,
     DeliverableAcceptanceRow,
     DeliverableEvaluationRow,
     EvaluationFindingRow,
@@ -47,8 +46,10 @@ from cyrenza.models import (
     ProductionCorrectionRow,
     ProductionDeliverableVersionRow,
     ProductionRoleCostRateRow,
+    ProfessionalWorkComponentRow,
     UserRole,
 )
+from cyrenza.security.deal_access import require_deal_access
 
 router = APIRouter(tags=["cre-production"])
 
@@ -462,8 +463,10 @@ async def create_production_deliverable(
     payload = body.model_dump()
     professional_work_id = payload.pop("professional_work_id", None)
     if professional_work_id:
-        work = await session.get(DealProfessionalWorkRow, professional_work_id)
-        if work is None or work.tenant_id != auth.tenant_id or work.deal_id != deal.id:
+        work = await resolve_deal_work_projection(
+            session, deal=deal, professional_work_id=professional_work_id,
+        )
+        if work is None:
             raise HTTPException(404, "Professional work not found")
         if work.status in {"completed", "cancelled"}:
             raise HTTPException(
@@ -506,7 +509,10 @@ async def create_production_deliverable(
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     await session.commit()
-    return _serialize_deliverable(row, professional_work_id=work.id)
+    return _serialize_deliverable(
+        row,
+        professional_work_id=work.id,
+    )
 
 
 @router.get(
@@ -542,11 +548,17 @@ async def list_production_deliverables(
     if created_to:
         query = query.where(func.date(DealProductionDeliverableRow.created_at) <= created_to)
     if professional_work_id:
-        query = query.where(select(DealProfessionalWorkComponentRow.id).where(
-            DealProfessionalWorkComponentRow.professional_work_id == professional_work_id,
-            DealProfessionalWorkComponentRow.deliverable_id == DealProductionDeliverableRow.id,
-            DealProfessionalWorkComponentRow.role == "output",
-        ).correlate(DealProductionDeliverableRow).exists())
+        query = query.where(
+            select(ProfessionalWorkComponentRow.id)
+            .where(
+                ProfessionalWorkComponentRow.professional_work_id == professional_work_id,
+                ProfessionalWorkComponentRow.deliverable_id
+                == DealProductionDeliverableRow.id,
+                ProfessionalWorkComponentRow.role == "output",
+            )
+            .correlate(DealProductionDeliverableRow)
+            .exists()
+        )
     version_exists = select(ProductionDeliverableVersionRow.id).where(
         ProductionDeliverableVersionRow.deliverable_id == DealProductionDeliverableRow.id,
     )
@@ -1046,11 +1058,12 @@ async def _load_scope(deal_id, deliverable_id, version_id, auth, session, *, min
 
 
 async def _load_deal(deal_id, auth, session, *, min_role="viewer"):
-    row = await session.get(DealRow, deal_id)
-    if row is None or row.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Deal not found")
-    await require_workspace_member(row.workspace_id, auth, session, min_role=min_role)
-    return row
+    return await require_deal_access(
+        deal_id=deal_id,
+        auth=auth,
+        session=session,
+        min_role=min_role,
+    )
 
 
 async def _load_deliverable(deliverable_id, deal, auth, session):
@@ -1203,18 +1216,7 @@ def _serialize_deliverable(row, *, professional_work_id=None):
 
 
 async def _deliverable_work_ids(session, deliverable_ids: list[str]) -> dict[str, str]:
-    if not deliverable_ids:
-        return {}
-    rows = list((await session.scalars(select(
-        DealProfessionalWorkComponentRow,
-    ).where(
-        DealProfessionalWorkComponentRow.deliverable_id.in_(deliverable_ids),
-        DealProfessionalWorkComponentRow.role == "output",
-    ))).all())
-    return {
-        str(row.deliverable_id): str(row.professional_work_id)
-        for row in rows if row.deliverable_id and row.professional_work_id
-    }
+    return await fetch_deliverable_work_ids(session, deliverable_ids)
 
 
 async def _deliverable_list_positions(

@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 
 from cyrenza.models import (
+    DealDiligenceIssueRow,
     DealDocumentRow,
     DealVarianceRow,
     LeaseRecordRow,
@@ -139,6 +140,27 @@ async def test_manual_diligence_issue_lifecycle(test_client) -> None:
 @pytest.mark.asyncio
 async def test_material_variance_promotes_to_diligence_issue(test_client) -> None:
     deal_id = await _create_deal(test_client)
+    created_work = await test_client.post(
+        "/v1/professional-work",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "deal_context_id": deal_id,
+            "assignment_type": "acquisition_analysis",
+            "title": "Diligence ownership test",
+            "purpose": "Keep generated findings inside the Work that requested reconciliation.",
+            "subjects": [{"subject_type": "deal", "subject_id": deal_id, "role": "primary"}],
+            "expected_outputs": ["material diligence findings"],
+            "responsibility_manifest": {
+                "cyrenza_produces": ["source-connected diligence findings"],
+                "client_provides": ["complete Deal evidence"],
+                "client_retains": ["professional judgment and final authority"],
+            },
+            "owner_user_id": "test-user-123",
+        },
+    )
+    assert created_work.status_code == 201, created_work.text
+    professional_work_id = created_work.json()["professional_work"]["professional_work_id"]
     factory = test_client._transport.app.state.session_factory_test
     async with factory() as session:
         lease_file = VaultFileRow(
@@ -232,6 +254,7 @@ async def test_material_variance_promotes_to_diligence_issue(test_client) -> Non
     synced = await test_client.post(
         f"/v1/deals/{deal_id}/diligence/issues/sync",
         headers=auth_headers(),
+        params={"professional_work_id": professional_work_id},
     )
     assert synced.status_code == 200
     assert synced.json()["changed"] == 1
@@ -241,6 +264,10 @@ async def test_material_variance_promotes_to_diligence_issue(test_client) -> Non
         headers=auth_headers(),
     )
     issue = listed.json()["issues"][0]
+    async with factory() as session:
+        issue_row = await session.get(DealDiligenceIssueRow, issue["issue_id"])
+        assert issue_row is not None
+        assert issue_row.professional_work_id == professional_work_id
     assert issue["source_variance_id"] == "material-variance"
     assert issue["category"] == "financial_reconciliation"
     assert issue["severity"] == "high"

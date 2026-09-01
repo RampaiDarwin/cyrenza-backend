@@ -10,7 +10,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.config import get_settings
@@ -18,6 +19,65 @@ from cyrenza.llm.registry import get_pricing as _get_model_pricing
 from cyrenza.models import TenantQuotaRow, UsageEventRow, UsageSummaryResponse
 
 logger = structlog.get_logger(__name__)
+
+
+def _billing_period(now: datetime | None = None) -> tuple[datetime, datetime]:
+    """Return the half-open UTC calendar-month billing period."""
+
+    current = now or datetime.now(UTC)
+    start = current.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    if start.month == 12:
+        end = start.replace(year=start.year + 1, month=1)
+    else:
+        end = start.replace(month=start.month + 1)
+    return start, end
+
+
+async def _ensure_current_quota_period(
+    tenant_id: str,
+    db: AsyncSession,
+) -> TenantQuotaRow | None:
+    """Atomically roll a tenant quota into the current UTC month.
+
+    The reset predicate is evaluated by the database while updating the row,
+    so concurrent first-of-month requests cannot reset usage after another
+    request has already incremented the new period.
+    """
+
+    now = datetime.now(UTC)
+    period_start, period_end = _billing_period(now)
+    await db.execute(
+        update(TenantQuotaRow)
+        .where(
+            TenantQuotaRow.tenant_id == tenant_id,
+            or_(
+                TenantQuotaRow.period_start < period_start,
+                TenantQuotaRow.period_end <= now,
+            ),
+        )
+        .values(
+            current_usage=0,
+            period_start=period_start,
+            period_end=period_end,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    # Older/current-period rows may not have an explicit end boundary. Add it
+    # without resetting their already-recorded usage.
+    await db.execute(
+        update(TenantQuotaRow)
+        .where(
+            TenantQuotaRow.tenant_id == tenant_id,
+            TenantQuotaRow.period_end.is_(None),
+        )
+        .values(period_start=period_start, period_end=period_end)
+        .execution_options(synchronize_session=False)
+    )
+    return (await db.execute(
+        select(TenantQuotaRow)
+        .where(TenantQuotaRow.tenant_id == tenant_id)
+        .execution_options(populate_existing=True)
+    )).scalar_one_or_none()
 
 async def check_tenant_quota(tenant_id: str, db: AsyncSession) -> None:
     """Pre-flight check: raise 429 if tenant has exceeded monthly token
@@ -34,9 +94,7 @@ async def check_tenant_quota(tenant_id: str, db: AsyncSession) -> None:
     """
     from fastapi import HTTPException
 
-    stmt = select(TenantQuotaRow).where(TenantQuotaRow.tenant_id == tenant_id)
-    result = await db.execute(stmt)
-    quota = result.scalar_one_or_none()
+    quota = await _ensure_current_quota_period(tenant_id, db)
 
     # Monthly token budget (legacy path; unchanged).
     if quota and quota.current_usage >= quota.monthly_token_limit:
@@ -215,7 +273,7 @@ async def record_usage(
     }]
 
     total_tokens_all = 0
-    total_cost_all = 0.0
+    inserted_idempotency_keys: list[str] = []
 
     for i, ru in enumerate(rounds):
         r_model = ru.get("model_id", model_id)
@@ -254,19 +312,28 @@ async def record_usage(
         )
 
         try:
-            db.add(event)
-            await db.flush()
-        # rationale: usage recording best-effort; missing usage event logged + retried via scheduler
-        except Exception as e:
-            logger.debug(f"Usage event not recorded (likely duplicate): {e}")
+            # A unique-key collision must not poison the caller's transaction.
+            # The nested transaction is a database savepoint; only this insert
+            # rolls back and subsequent quota/work persistence remains usable.
+            async with db.begin_nested():
+                db.add(event)
+                await db.flush()
+        except SQLAlchemyError as exc:
+            logger.info(
+                "usage_event_not_recorded",
+                tenant_id=tenant_id,
+                idempotency_key=idem_key,
+                error=type(exc).__name__,
+            )
+            continue
 
         total_tokens_all += r_total
-        total_cost_all += cost
+        inserted_idempotency_keys.append(idem_key)
 
     # Increment tenant quota usage (aggregate across all rounds)
     if total_tokens_all > 0:
         try:
-            from sqlalchemy import update
+            await _ensure_current_quota_period(tenant_id, db)
             await db.execute(
                 update(TenantQuotaRow)
                 .where(TenantQuotaRow.tenant_id == tenant_id)
@@ -279,15 +346,32 @@ async def record_usage(
     # Report to Stripe metering (async, non-blocking)
     settings = get_settings()
     if settings.stripe_api_key and total_tokens_all > 0:
-        try:
-            await _report_to_stripe(
+        stripe_customer_id = await _resolve_stripe_customer_id(tenant_id, db)
+        if stripe_customer_id is None:
+            logger.warning(
+                "stripe_metering_skipped_customer_unmapped",
                 tenant_id=tenant_id,
-                total_tokens=total_tokens_all,
-                settings=settings,
             )
-        # rationale: usage recording best-effort; missing usage event logged + retried via scheduler
-        except Exception as e:
-            logger.warning(f"Stripe metering failed: {e}")
+        else:
+            identifier_source = ":".join(inserted_idempotency_keys)
+            identifier = "cyrenza_" + hashlib.sha256(
+                identifier_source.encode(),
+            ).hexdigest()[:32]
+            try:
+                await _report_to_stripe(
+                    stripe_customer_id=stripe_customer_id,
+                    total_tokens=total_tokens_all,
+                    identifier=identifier,
+                    settings=settings,
+                )
+            # rationale: usage recording remains available while Stripe is
+            # unavailable; the non-2xx response is now detected and logged.
+            except Exception as exc:
+                logger.warning(
+                    "stripe_metering_failed",
+                    tenant_id=tenant_id,
+                    error=type(exc).__name__,
+                )
 
 
 async def get_usage_summary(
@@ -297,7 +381,7 @@ async def get_usage_summary(
 ) -> UsageSummaryResponse:
     """Get usage summary for the current billing period (this month)."""
     now = datetime.now(UTC)
-    period_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    period_start, _ = _billing_period(now)
     period_end = now
 
     base_filter = [
@@ -381,20 +465,50 @@ async def get_usage_summary(
 
 
 async def _report_to_stripe(
-    tenant_id: str,
+    stripe_customer_id: str,
     total_tokens: int,
+    identifier: str,
     settings: Any,
 ) -> None:
     """Report usage to Stripe metering API."""
     import httpx
 
     async with httpx.AsyncClient() as client:
-        await client.post(
+        response = await client.post(
             "https://api.stripe.com/v1/billing/meter_events",
-            headers={"Authorization": f"Bearer {settings.stripe_api_key}"},
+            headers={
+                "Authorization": f"Bearer {settings.stripe_api_key}",
+                "Idempotency-Key": identifier,
+            },
             data={
                 "event_name": settings.stripe_meter_event_name,
-                "payload[stripe_customer_id]": tenant_id,
+                "identifier": identifier,
+                "payload[stripe_customer_id]": stripe_customer_id,
                 "payload[value]": str(total_tokens),
             },
         )
+        response.raise_for_status()
+
+
+async def _resolve_stripe_customer_id(
+    tenant_id: str,
+    db: AsyncSession,
+) -> str | None:
+    """Resolve the explicit Stripe Customer bound to a Cyrenza firm.
+
+    A Cyrenza tenant UUID is not a Stripe customer identifier. Billing setup
+    stores the mapping in ``tenant.settings.billing.stripe_customer_id``; an
+    absent or malformed mapping fails closed by skipping external metering.
+    """
+
+    from cyrenza.models import TenantRow
+
+    tenant = await db.get(TenantRow, tenant_id)
+    if tenant is None:
+        return None
+    tenant_settings = tenant.settings or {}
+    billing = tenant_settings.get("billing") or {}
+    customer_id = billing.get("stripe_customer_id")
+    if not isinstance(customer_id, str) or not customer_id.startswith("cus_"):
+        return None
+    return customer_id

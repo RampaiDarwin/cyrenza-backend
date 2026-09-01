@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from fastapi import HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
 
 from cyrenza.auth.middleware import AuthContext
 from cyrenza.routers.api_keys import (
@@ -59,7 +62,7 @@ def test_empty_wildcard_and_unknown_scopes_are_rejected(scopes):
         ("POST", "/v1/chat/completions", "home:write"),
         (
             "GET",
-            "/v1/firm-intelligence/records",
+            "/v1/firm-intelligence/standards",
             "firm_intelligence:read",
         ),
     ],
@@ -115,6 +118,40 @@ def test_scope_for_one_product_cannot_access_another():
             method="GET",
             path="/v1/deals",
         )
+
+
+@pytest.mark.asyncio
+async def test_service_keys_use_normal_request_rate_limits(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from cyrenza.auth import middleware
+
+    auth = AuthContext(
+        user_id="service-owner",
+        tenant_id="service-tenant",
+        scopes=["vault:write"],
+        principal_type="service",
+    )
+    authenticate = AsyncMock(return_value=auth)
+    apply_limits = AsyncMock()
+    monkeypatch.setattr(middleware, "_auth_via_api_key", authenticate)
+    monkeypatch.setattr(middleware, "_apply_request_rate_limits", apply_limits)
+    request = SimpleNamespace(
+        method="POST",
+        url=SimpleNamespace(path="/v1/vault/upload"),
+        state=SimpleNamespace(request_id="request-1"),
+    )
+
+    resolved = await middleware.get_current_user(
+        request,
+        HTTPAuthorizationCredentials(
+            scheme="Bearer",
+            credentials="cyrenza_sk_rate-limit-test",
+        ),
+    )
+
+    assert resolved is auth
+    apply_limits.assert_awaited_once_with(auth, request)
 
 
 @pytest.mark.asyncio

@@ -342,9 +342,8 @@ async def _resolve_agent(
     """
     Resolve which agent handles this request.
 
-    Resolution priority (each step validates tenant membership):
-      1. Explicit `request.agent_id` -- tenant-validated before return
-      2. Route the current request by the capability it needs.
+    Cyrenza routes the current request by the capability it needs. Skills are
+    internal production machinery and are never selected by the client.
 
     A previous turn's skill is deliberately not a lock. One conversation may
     move from lease review to underwriting to a decision without carrying a
@@ -353,7 +352,7 @@ async def _resolve_agent(
     Returns (agent, routing_decision) so the pipeline can stream routing
     metadata to the frontend and persist it to the audit table.
     """
-    from cyrenza.agents.router import RouteDecision, route_to_agent
+    from cyrenza.agents.router import route_to_agent
 
     # Build the tenant context once -- the router will use it for filtering
     # and the decision handlers below use it for defense-in-depth validation.
@@ -370,27 +369,7 @@ async def _resolve_agent(
         )
         return any(a.agent_id == agent_id for a in allowed)
 
-    # 1. Explicit agent_id (tenant-validated)
-    if request.agent_id:
-        agent = registry.get(request.agent_id)
-        if not agent:
-            raise ValueError(f"Agent '{request.agent_id}' not found")
-        if not _agent_in_allowed_set(agent.agent_id):
-            raise ValueError(
-                f"Agent '{request.agent_id}' is not enabled for your tenant"
-            )
-        decision = RouteDecision(
-            agent_id=agent.agent_id,
-            agent_name=agent.name,
-            industry=agent.industry,
-            confidence=1.0,
-            reason="User selected agent",
-            source="explicit",
-            confidence_tier="high",
-        )
-        return agent, decision
-
-    # 2. Route this turn by current intent (tenant filter enforced inside).
+    # Route this turn by current intent (tenant filter enforced inside).
     agent, decision = await route_to_agent(
         request.message,
         registry,

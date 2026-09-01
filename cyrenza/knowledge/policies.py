@@ -167,12 +167,10 @@ async def get_tenant_settings(
 
     Resolution order:
 
-    1. If a ``TenantQuotaRow`` exists for this tenant: use its
-       ``firm_knowledge_auto_index`` value as the effective setting.
-       (This is the tenant's explicit-or-inherited override — once a
-       row exists, the column IS the source of truth.)
-    2. If no row exists: use the CRE product default, ``True``.
-    3. On any DB error: return the safe fallback (auto_index=False).
+    Artifact auto-indexing is retired. Completed Assistant work does not become
+    governed Firm Intelligence without an explicit publication action. Legacy
+    tenant columns remain readable during schema convergence, but cannot
+    enable ingestion.
 
     The ``resolved_default_reason`` field on the return value carries a
     string explaining why ``auto_index`` is what it is (tenant row vs
@@ -182,7 +180,7 @@ async def get_tenant_settings(
         tenant_id=tenant_id,
         auto_index=False,
         retention_days=DEFAULT_RETENTION_DAYS,
-        discoverable_by="tenant_wide",
+        discoverable_by="workspace_only",
         resolved_default_reason="fallback_lookup_error",
     )
     try:
@@ -196,21 +194,21 @@ async def get_tenant_settings(
         if row is not None:
             return FirmKnowledgeSettings(
                 tenant_id=tenant_id,
-                auto_index=bool(getattr(row, "firm_knowledge_auto_index", False)),
+                auto_index=False,
                 retention_days=int(getattr(
                     row, "firm_knowledge_retention_days", DEFAULT_RETENTION_DAYS,
                 )),
                 discoverable_by=str(getattr(
                     row, "firm_knowledge_discoverable_by", "tenant_wide",
                 )),
-                resolved_default_reason="tenant_quota_row",
+                resolved_default_reason="explicit_publication_required",
             )
         return FirmKnowledgeSettings(
             tenant_id=tenant_id,
-            auto_index=True,
+            auto_index=False,
             retention_days=DEFAULT_RETENTION_DAYS,
-            discoverable_by="tenant_wide",
-            resolved_default_reason="cre_product_default",
+            discoverable_by="workspace_only",
+            resolved_default_reason="explicit_publication_required",
         )
     # rationale: policy resolver best-effort; fall back to default on any lookup failure
     except Exception as e:

@@ -11,6 +11,7 @@ Covers:
 from __future__ import annotations
 
 import io
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -189,6 +190,18 @@ class TestFolderList:
 
 
 class TestFolderDelete:
+
+    @pytest.fixture(autouse=True)
+    def _use_in_memory_vector_store(
+        self,
+        monkeypatch,
+        mock_vector_store,
+    ) -> None:
+        """Folder semantics must not wait on a nonexistent unit-test Weaviate."""
+        monkeypatch.setattr(
+            "cyrenza.rag.vector_store.get_vector_store",
+            AsyncMock(return_value=mock_vector_store),
+        )
 
     @pytest.mark.asyncio
     async def test_delete_empty_folder(self, test_client):

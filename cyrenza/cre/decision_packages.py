@@ -1,4 +1,5 @@
 """Investment-committee package generation and decision transitions."""
+
 from __future__ import annotations
 
 import io
@@ -6,6 +7,7 @@ import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -31,6 +33,12 @@ from cyrenza.models import (
     DealRow,
     DealUnderwritingRunRow,
     DealUnderwritingScenarioRow,
+    DeliverableAcceptanceRow,
+    ProductionDeliverableVersionRow,
+    ProfessionalWorkAcceptanceRow,
+    ProfessionalWorkComponentRow,
+    ProfessionalWorkRevisionRow,
+    ProfessionalWorkRow,
     UserRow,
     WorkspaceMemberRow,
     WorkspaceRow,
@@ -70,12 +78,14 @@ async def create_decision_package(
     if not decision_gate_type:
         raise DecisionPackageConflictError("A Decision gate type is required")
     if underwriting_run is not None:
-        existing_package = await session.scalar(select(DealDecisionPackageRow.id).where(
-            DealDecisionPackageRow.tenant_id == deal.tenant_id,
-            DealDecisionPackageRow.deal_id == deal.id,
-            DealDecisionPackageRow.underwriting_run_id == underwriting_run.id,
-            DealDecisionPackageRow.decision_gate_type == decision_gate_type,
-        ))
+        existing_package = await session.scalar(
+            select(DealDecisionPackageRow.id).where(
+                DealDecisionPackageRow.tenant_id == deal.tenant_id,
+                DealDecisionPackageRow.deal_id == deal.id,
+                DealDecisionPackageRow.underwriting_run_id == underwriting_run.id,
+                DealDecisionPackageRow.decision_gate_type == decision_gate_type,
+            )
+        )
         if existing_package is not None:
             raise DecisionPackageConflictError(
                 "This approved analysis already supports this Decision gate",
@@ -103,11 +113,17 @@ async def create_decision_package(
             )
         assigned_user_id = str(checkpoint.get("assigned_user_id") or "")
         user = await session.get(UserRow, assigned_user_id) if assigned_user_id else None
-        membership = await session.scalar(select(WorkspaceMemberRow.id).where(
-            WorkspaceMemberRow.tenant_id == deal.tenant_id,
-            WorkspaceMemberRow.workspace_id == deal.workspace_id,
-            WorkspaceMemberRow.user_id == assigned_user_id,
-        )) if assigned_user_id else None
+        membership = (
+            await session.scalar(
+                select(WorkspaceMemberRow.id).where(
+                    WorkspaceMemberRow.tenant_id == deal.tenant_id,
+                    WorkspaceMemberRow.workspace_id == deal.workspace_id,
+                    WorkspaceMemberRow.user_id == assigned_user_id,
+                )
+            )
+            if assigned_user_id
+            else None
+        )
         if (
             user is None
             or user.tenant_id != deal.tenant_id
@@ -119,64 +135,84 @@ async def create_decision_package(
             raise DecisionPackageConflictError(
                 "Every checkpoint assignee must be active in the Deal workspace",
             )
-    supporting_document_ids = list(dict.fromkeys(
-        str(value) for value in payload.get("supporting_deal_document_ids") or []
-    ))
-    supporting_documents = list((await session.scalars(
-        select(DealDocumentRow).where(
-            DealDocumentRow.tenant_id == deal.tenant_id,
-            DealDocumentRow.deal_id == deal.id,
-            DealDocumentRow.id.in_(supporting_document_ids),
+    supporting_document_ids = list(
+        dict.fromkeys(str(value) for value in payload.get("supporting_deal_document_ids") or [])
+    )
+    supporting_documents = (
+        list(
+            (
+                await session.scalars(
+                    select(DealDocumentRow).where(
+                        DealDocumentRow.tenant_id == deal.tenant_id,
+                        DealDocumentRow.deal_id == deal.id,
+                        DealDocumentRow.id.in_(supporting_document_ids),
+                    )
+                )
+            ).all()
         )
-    )).all()) if supporting_document_ids else []
+        if supporting_document_ids
+        else []
+    )
     if len(supporting_documents) != len(supporting_document_ids):
         raise DecisionPackageConflictError(
             "Every supporting document must belong to this Deal",
         )
-    supporting_deliverable_ids = list(dict.fromkeys(
-        str(value) for value in payload.get("supporting_deliverable_ids") or []
-    ))
-    supporting_deliverables = list((await session.scalars(
-        select(DealProductionDeliverableRow).where(
-            DealProductionDeliverableRow.tenant_id == deal.tenant_id,
-            DealProductionDeliverableRow.deal_id == deal.id,
-            DealProductionDeliverableRow.id.in_(supporting_deliverable_ids),
+    supporting_deliverable_ids = list(
+        dict.fromkeys(str(value) for value in payload.get("supporting_deliverable_ids") or [])
+    )
+    supporting_deliverables = (
+        list(
+            (
+                await session.scalars(
+                    select(DealProductionDeliverableRow).where(
+                        DealProductionDeliverableRow.tenant_id == deal.tenant_id,
+                        DealProductionDeliverableRow.deal_id == deal.id,
+                        DealProductionDeliverableRow.id.in_(supporting_deliverable_ids),
+                    )
+                )
+            ).all()
         )
-    )).all()) if supporting_deliverable_ids else []
+        if supporting_deliverable_ids
+        else []
+    )
     if len(supporting_deliverables) != len(supporting_deliverable_ids):
         raise DecisionPackageConflictError(
             "Every supporting work product must belong to this Deal",
         )
-    if (
-        underwriting_run is None
-        and not supporting_documents
-        and not supporting_deliverables
-    ):
+    if underwriting_run is None and not supporting_documents and not supporting_deliverables:
         raise DecisionPackageConflictError(
             "A Decision gate requires selected Deal evidence, professional work, or approved Analysis",
         )
     scenarios = []
     if underwriting_run is not None:
-        scenarios = list((await session.scalars(
-            select(DealUnderwritingScenarioRow)
-            .where(DealUnderwritingScenarioRow.underwriting_run_id == underwriting_run.id)
-            .order_by(DealUnderwritingScenarioRow.scenario_name)
-        )).all())
+        scenarios = list(
+            (
+                await session.scalars(
+                    select(DealUnderwritingScenarioRow)
+                    .where(DealUnderwritingScenarioRow.underwriting_run_id == underwriting_run.id)
+                    .order_by(DealUnderwritingScenarioRow.scenario_name)
+                )
+            ).all()
+        )
         if not scenarios:
             raise DecisionPackageConflictError(
                 "The selected analysis run must contain at least one persisted scenario",
             )
-    diligence_issues = list((await session.scalars(
-        select(DealDiligenceIssueRow)
-        .where(
-            DealDiligenceIssueRow.tenant_id == deal.tenant_id,
-            DealDiligenceIssueRow.deal_id == deal.id,
-        )
-        .order_by(
-            DealDiligenceIssueRow.severity.desc(),
-            DealDiligenceIssueRow.created_at,
-        )
-    )).all())
+    diligence_issues = list(
+        (
+            await session.scalars(
+                select(DealDiligenceIssueRow)
+                .where(
+                    DealDiligenceIssueRow.tenant_id == deal.tenant_id,
+                    DealDiligenceIssueRow.deal_id == deal.id,
+                )
+                .order_by(
+                    DealDiligenceIssueRow.severity.desc(),
+                    DealDiligenceIssueRow.created_at,
+                )
+            )
+        ).all()
+    )
     payload = _complete_decision_payload(
         deal=deal,
         payload=payload,
@@ -262,9 +298,7 @@ async def create_decision_package(
         await session.commit()
         raise
     package.memo_artifact_id = artifact.id
-    package.underwriting_memo_artifact_id = (
-        underwriting_memo.id if underwriting_memo is not None else None
-    )
+    package.underwriting_memo_artifact_id = underwriting_memo.id if underwriting_memo is not None else None
     package.status = "pending_approval" if checkpoints else "ready_for_decision"
     package.submitted_at = datetime.now(UTC)
     await session.commit()
@@ -307,11 +341,7 @@ def update_package_approval_status(
     package: DealDecisionPackageRow,
     checkpoints: list[DealApprovalCheckpointRow],
 ) -> None:
-    package.status = (
-        "ready_for_decision"
-        if all(row.status != "pending" for row in checkpoints)
-        else "pending_approval"
-    )
+    package.status = "ready_for_decision" if all(row.status != "pending" for row in checkpoints) else "pending_approval"
 
 
 async def finalize_investment_decision(
@@ -332,11 +362,16 @@ async def finalize_investment_decision(
     )
     if existing is not None:
         raise DecisionPackageConflictError("This package already has a final decision")
-    checkpoints = list((await session.scalars(
-        select(DealApprovalCheckpointRow)
-        .where(DealApprovalCheckpointRow.decision_package_id == package.id)
-        .order_by(DealApprovalCheckpointRow.sequence)
-    )).all())
+    await require_accepted_decision_materials(session, package=package)
+    checkpoints = list(
+        (
+            await session.scalars(
+                select(DealApprovalCheckpointRow)
+                .where(DealApprovalCheckpointRow.decision_package_id == package.id)
+                .order_by(DealApprovalCheckpointRow.sequence)
+            )
+        ).all()
+    )
     try:
         authority_participants = validate_final_authority(
             package=package,
@@ -399,15 +434,132 @@ async def finalize_investment_decision(
     return row
 
 
+async def require_accepted_decision_materials(session, *, package) -> None:
+    position = await decision_materials_position(session, package=package)
+    if not position["ready_for_authority"]:
+        raise DecisionPackageConflictError(position["blocking_reasons"][0])
+
+
+async def decision_materials_position(
+    session,
+    *,
+    package: DealDecisionPackageRow,
+) -> dict[str, Any]:
+    """Prove that an accepted Work revision contains this exact accepted package."""
+    position: dict[str, Any] = {
+        "ready_for_authority": False,
+        "professional_work_id": None,
+        "professional_work_status": None,
+        "work_acceptance_id": None,
+        "work_revision_id": None,
+        "production_deliverable_id": package.production_deliverable_id,
+        "production_version_id": package.production_version_id,
+        "exact_output_accepted": False,
+        "blocking_reasons": [],
+    }
+    blockers = position["blocking_reasons"]
+    if not package.production_deliverable_id or not package.production_version_id:
+        blockers.append("Decision materials have not been produced")
+        return position
+    component = await session.scalar(
+        select(ProfessionalWorkComponentRow)
+        .where(
+            ProfessionalWorkComponentRow.tenant_id == package.tenant_id,
+            ProfessionalWorkComponentRow.workspace_id == package.workspace_id,
+            ProfessionalWorkComponentRow.deliverable_id == package.production_deliverable_id,
+            ProfessionalWorkComponentRow.role == "output",
+        )
+        .order_by(ProfessionalWorkComponentRow.created_at)
+        .limit(1),
+    )
+    work = (
+        await session.get(
+            ProfessionalWorkRow,
+            component.professional_work_id,
+        )
+        if component is not None
+        else None
+    )
+    if work is None or work.status != "accepted":
+        blockers.append("Decision-materials Professional Work must be accepted before Deal authority acts")
+    if work is not None:
+        position["professional_work_id"] = work.id
+        position["professional_work_status"] = work.status
+        acceptance = await session.scalar(
+            select(ProfessionalWorkAcceptanceRow).where(
+                ProfessionalWorkAcceptanceRow.professional_work_id == work.id,
+                ProfessionalWorkAcceptanceRow.work_version == work.version,
+                ProfessionalWorkAcceptanceRow.decision == "accepted",
+            )
+        )
+        revision = (
+            await session.get(
+                ProfessionalWorkRevisionRow,
+                acceptance.work_revision_id,
+            )
+            if acceptance is not None
+            else None
+        )
+        versions = (
+            ((revision.snapshot or {}).get("production_basis") or {}).get(
+                "deliverable_versions",
+                [],
+            )
+            if revision is not None
+            else []
+        )
+        if acceptance is None or revision is None:
+            blockers.append("The exact Work version has not been immutably accepted")
+        elif not any(
+            item.get("deliverable_id") == package.production_deliverable_id
+            and item.get("version_id") == package.production_version_id
+            and item.get("artifact_id") == package.memo_artifact_id
+            for item in versions
+        ):
+            blockers.append("An immutable Work acceptance must cover the exact decision-package version")
+        else:
+            position["work_acceptance_id"] = acceptance.id
+            position["work_revision_id"] = revision.id
+            from cyrenza.cre.work_authority import capture_work_production_basis
+
+            if revision.snapshot["production_basis"] != await capture_work_production_basis(session, work=work):
+                blockers.append(
+                    "Decision-materials production changed after Work acceptance; correction and renewed review are required"
+                )
+    deliverable = await session.get(DealProductionDeliverableRow, package.production_deliverable_id)
+    version = await session.get(ProductionDeliverableVersionRow, package.production_version_id)
+    output_acceptance = await session.scalar(
+        select(DeliverableAcceptanceRow)
+        .where(
+            DeliverableAcceptanceRow.deliverable_version_id == package.production_version_id,
+            DeliverableAcceptanceRow.decision.in_({"accepted", "accepted_with_exceptions"}),
+        )
+        .order_by(DeliverableAcceptanceRow.decided_at.desc())
+        .limit(1),
+    )
+    position["exact_output_accepted"] = bool(
+        deliverable is not None
+        and deliverable.tenant_id == package.tenant_id
+        and deliverable.workspace_id == package.workspace_id
+        and deliverable.deal_id == package.deal_id
+        and deliverable.status == "accepted"
+        and version is not None
+        and version.deliverable_id == deliverable.id
+        and version.artifact_id == package.memo_artifact_id
+        and version.status in {"accepted", "accepted_with_exceptions"}
+        and output_acceptance is not None
+    )
+    if not position["exact_output_accepted"]:
+        blockers.append("The exact decision-package output must be accepted before Deal authority acts")
+    position["ready_for_authority"] = not blockers
+    return position
+
+
 def _complete_decision_payload(*, deal, payload, scenarios, diligence_issues):
     completed = dict(payload)
     if not scenarios:
         summary = str(completed.get("executive_summary") or "").strip()
-        thesis = [
-            str(value).strip()
-            for value in completed.get("investment_thesis") or []
-            if str(value).strip()
-        ]
+        thesis = [str(value).strip() for value in completed.get("investment_thesis") or [] if str(value).strip()]
         if len(summary) < 50:
             raise DecisionPackageConflictError(
                 "A Decision gate without Analysis requires an explicit executive summary",
@@ -422,11 +574,18 @@ def _complete_decision_payload(*, deal, payload, scenarios, diligence_issues):
             completed["key_risks"] = [
                 {
                     "risk": issue.title,
-                    "severity": issue.severity if issue.severity in {
-                        "low", "moderate", "high", "critical",
-                    } else "moderate",
+                    "severity": issue.severity
+                    if issue.severity
+                    in {
+                        "low",
+                        "moderate",
+                        "high",
+                        "critical",
+                    }
+                    else "moderate",
                     "mitigant": (
-                        issue.recommendation or issue.resolution
+                        issue.recommendation
+                        or issue.resolution
                         or "Resolve or expressly accept the diligence issue before commitment."
                     ),
                 }
@@ -437,8 +596,7 @@ def _complete_decision_payload(*, deal, payload, scenarios, diligence_issues):
             completed["conditions"] = [
                 issue.recommendation or f"Resolve diligence issue: {issue.title}."
                 for issue in diligence_issues
-                if issue.status in {"open", "in_review"}
-                and issue.severity in {"high", "critical"}
+                if issue.status in {"open", "in_review"} and issue.severity in {"high", "critical"}
             ][:20]
         return completed
     scenario_by_name = {row.scenario_name: row for row in scenarios}
@@ -467,33 +625,39 @@ def _complete_decision_payload(*, deal, payload, scenarios, diligence_issues):
         issue_risks = [
             {
                 "risk": issue.title,
-                "severity": issue.severity if issue.severity in {
-                    "low", "moderate", "high", "critical",
-                } else "moderate",
+                "severity": issue.severity
+                if issue.severity
+                in {
+                    "low",
+                    "moderate",
+                    "high",
+                    "critical",
+                }
+                else "moderate",
                 "mitigant": (
-                    issue.recommendation or issue.resolution
+                    issue.recommendation
+                    or issue.resolution
                     or "Resolve or expressly accept the diligence issue before commitment."
                 ),
             }
             for issue in diligence_issues
             if issue.status in {"open", "in_review"}
         ]
-        completed["key_risks"] = issue_risks[:20] or [{
-            "risk": (
-                f"The {analysis_title.lower()} remains sensitive to the approved "
-                "downside assumptions and execution conditions."
-            ),
-            "severity": "moderate",
-            "mitigant": (
-                "Retain the approved downside case as the minimum decision stress case."
-            ),
-        }]
+        completed["key_risks"] = issue_risks[:20] or [
+            {
+                "risk": (
+                    f"The {analysis_title.lower()} remains sensitive to the approved "
+                    "downside assumptions and execution conditions."
+                ),
+                "severity": "moderate",
+                "mitigant": ("Retain the approved downside case as the minimum decision stress case."),
+            }
+        ]
     if not completed.get("conditions"):
         completed["conditions"] = [
             issue.recommendation or f"Resolve diligence issue: {issue.title}."
             for issue in diligence_issues
-            if issue.status in {"open", "in_review"}
-            and issue.severity in {"high", "critical"}
+            if issue.status in {"open", "in_review"} and issue.severity in {"high", "critical"}
         ][:20]
     return completed
 
@@ -520,7 +684,13 @@ def _multiple(value):
 
 
 def _default_executive_summary(
-    *, deal, recommendation, analysis_title, primary_name, primary, downside,
+    *,
+    deal,
+    recommendation,
+    analysis_title,
+    primary_name,
+    primary,
+    downside,
 ) -> str:
     metrics = _decision_metrics(deal.deal_type, primary)
     summary = (
@@ -529,25 +699,22 @@ def _default_executive_summary(
         f"case indicates {'; '.join(metrics)}."
     )
     if downside is not None and primary_name != "downside":
-        summary += (
-            " The downside case indicates "
-            f"{'; '.join(_decision_metrics(deal.deal_type, downside))}."
-        )
+        summary += f" The downside case indicates {'; '.join(_decision_metrics(deal.deal_type, downside))}."
     return summary
 
 
 def _default_decision_case(
-    *, deal, primary_name, primary, downside,
+    *,
+    deal,
+    primary_name,
+    primary,
+    downside,
 ) -> list[str]:
     statements = [
-        f"{primary_name.replace('_', ' ').title()} case: {item}."
-        for item in _decision_metrics(deal.deal_type, primary)
+        f"{primary_name.replace('_', ' ').title()} case: {item}." for item in _decision_metrics(deal.deal_type, primary)
     ][:2]
     if downside is not None and primary_name != "downside":
-        statements += [
-            f"Downside case: {item}."
-            for item in _decision_metrics(deal.deal_type, downside)[:1]
-        ]
+        statements += [f"Downside case: {item}." for item in _decision_metrics(deal.deal_type, downside)[:1]]
     return statements
 
 
@@ -662,9 +829,7 @@ async def _persist_ic_memo(
         metadata_={
             "decision_package_id": package.id,
             "underwriting_run_id": underwriting_run.id if underwriting_run else None,
-            "underwriting_model_artifact_id": (
-                underwriting_run.model_artifact_id if underwriting_run else None
-            ),
+            "underwriting_model_artifact_id": (underwriting_run.model_artifact_id if underwriting_run else None),
             "source_snapshot": source_snapshot,
             "supporting_deal_document_ids": package.supporting_deal_document_ids,
             "supporting_deliverable_ids": package.supporting_deliverable_ids,
@@ -811,7 +976,9 @@ def _build_ic_memo(
     risk_table = document.add_table(rows=1, cols=3)
     risk_table.style = "Table Grid"
     for cell, text in zip(
-        risk_table.rows[0].cells, ("Risk", "Severity", "Mitigant"), strict=True,
+        risk_table.rows[0].cells,
+        ("Risk", "Severity", "Mitigant"),
+        strict=True,
     ):
         cell.text = text
     for risk in package.key_risks:
@@ -835,10 +1002,7 @@ def _build_ic_memo(
         document.add_heading("Supporting Professional Work", level=1)
         _add_bullets(
             document,
-            [
-                f"{row.title} — {row.status.replace('_', ' ')}"
-                for row in supporting_deliverables
-            ],
+            [f"{row.title} — {row.status.replace('_', ' ')}" for row in supporting_deliverables],
         )
 
     document.add_heading("Approval Checkpoints", level=1)
@@ -882,7 +1046,12 @@ def _build_ic_memo(
 
 
 def _build_underwriting_memo(
-    *, title, deal, underwriting_run, scenarios, diligence_issues,
+    *,
+    title,
+    deal,
+    underwriting_run,
+    scenarios,
+    diligence_issues,
 ) -> bytes:
     from docx import Document
     from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -903,9 +1072,7 @@ def _build_underwriting_memo(
     scenario_by_name = {row.scenario_name: row for row in scenarios}
     document.add_heading("Analysis Summary", level=1)
     _add_scenario_table(document, scenario_by_name, deal.currency)
-    primary_scenario = scenario_by_name[
-        "base" if "base" in scenario_by_name else _scenario_names(scenario_by_name)[0]
-    ]
+    primary_scenario = scenario_by_name["base" if "base" in scenario_by_name else _scenario_names(scenario_by_name)[0]]
     cash_flow = primary_scenario.metrics.get("cash_flow") or []
     if cash_flow:
         document.add_heading("Base Case Annual Cash Flow", level=1)
@@ -921,12 +1088,15 @@ def _build_underwriting_memo(
     document.add_heading("Diligence Issue Summary", level=1)
     _add_diligence_table(document, diligence_issues)
     document.add_heading("Review Controls", level=1)
-    _add_bullets(document, [
-        f"Analysis review: {underwriting_run.review_status}.",
-        f"Reviewed by: {underwriting_run.reviewed_by_user_id or 'Not recorded'}.",
-        f"Review note: {underwriting_run.review_note or 'None'}.",
-        *(underwriting_run.warnings or []),
-    ])
+    _add_bullets(
+        document,
+        [
+            f"Analysis review: {underwriting_run.review_status}.",
+            f"Reviewed by: {underwriting_run.reviewed_by_user_id or 'Not recorded'}.",
+            f"Review note: {underwriting_run.review_note or 'None'}.",
+            *(underwriting_run.warnings or []),
+        ],
+    )
     document.add_heading("Sources And Audit Trail", level=1)
     _add_source_table(document, underwriting_run.source_snapshot)
     output = io.BytesIO()
@@ -974,10 +1144,7 @@ def _add_scenario_table(document, scenarios, currency):
         ("refinance_capacity", "Refinance Capacity", "money"),
     )
     for key, label, kind in metric_labels:
-        if not any(
-            scenarios[name].metrics.get(key) is not None
-            for name in names
-        ):
+        if not any(scenarios[name].metrics.get(key) is not None for name in names):
             continue
         cells = table.add_row().cells
         cells[0].text = label
@@ -1002,9 +1169,14 @@ def _add_cash_flow_table(document, rows, currency):
         cell.text = text
     for row in rows:
         cells = table.add_row().cells
-        costs = sum(float(row.get(key) or 0) for key in (
-            "tenant_improvements", "leasing_commissions", "recurring_capex",
-        ))
+        costs = sum(
+            float(row.get(key) or 0)
+            for key in (
+                "tenant_improvements",
+                "leasing_commissions",
+                "recurring_capex",
+            )
+        )
         values = (
             row.get("year"),
             _format_metric(row.get("net_operating_income"), "money", currency),
@@ -1108,56 +1280,72 @@ def _add_source_table(document, snapshot):
 def _underwriting_claims(scenarios, diligence_issues):
     claims = []
     keys = (
-        "net_operating_income", "max_loan", "levered_irr", "unlevered_irr",
-        "equity_multiple", "gross_sale_price", "ending_debt_balance",
+        "net_operating_income",
+        "max_loan",
+        "levered_irr",
+        "unlevered_irr",
+        "equity_multiple",
+        "gross_sale_price",
+        "ending_debt_balance",
     )
     for scenario in scenarios:
         for key in keys:
-            claims.append({
-                "claim_key": f"{scenario.scenario_name}.{key}",
-                "claim_type": "calculation",
-                "value": scenario.metrics.get(key),
-            })
+            claims.append(
+                {
+                    "claim_key": f"{scenario.scenario_name}.{key}",
+                    "claim_type": "calculation",
+                    "value": scenario.metrics.get(key),
+                }
+            )
     for issue in diligence_issues:
-        claims.append({
-            "claim_key": f"diligence.{issue.id}",
-            "claim_type": "diligence_issue",
-            "text": issue.title,
-            "value": issue.impact,
-            "sources": [
-                item for item in (issue.evidence or [])
-                if isinstance(item, dict) and item.get("vault_file_id")
-            ],
-        })
+        claims.append(
+            {
+                "claim_key": f"diligence.{issue.id}",
+                "claim_type": "diligence_issue",
+                "text": issue.title,
+                "value": issue.impact,
+                "sources": [
+                    item for item in (issue.evidence or []) if isinstance(item, dict) and item.get("vault_file_id")
+                ],
+            }
+        )
     return claims
 
 
 def _decision_claims(package, scenarios, diligence_issues):
     claims = _underwriting_claims(scenarios, diligence_issues)
-    claims.append({
-        "claim_key": "decision.executive_summary",
-        "claim_type": "analyst_claim",
-        "text": package.executive_summary,
-    })
-    for index, text in enumerate(package.investment_thesis, start=1):
-        claims.append({
-            "claim_key": f"decision.thesis.{index}",
+    claims.append(
+        {
+            "claim_key": "decision.executive_summary",
             "claim_type": "analyst_claim",
-            "text": text,
-        })
+            "text": package.executive_summary,
+        }
+    )
+    for index, text in enumerate(package.investment_thesis, start=1):
+        claims.append(
+            {
+                "claim_key": f"decision.thesis.{index}",
+                "claim_type": "analyst_claim",
+                "text": text,
+            }
+        )
     for index, risk in enumerate(package.key_risks, start=1):
-        claims.append({
-            "claim_key": f"decision.risk.{index}",
-            "claim_type": "risk",
-            "text": risk["risk"],
-            "value": risk.get("mitigant"),
-        })
+        claims.append(
+            {
+                "claim_key": f"decision.risk.{index}",
+                "claim_type": "risk",
+                "text": risk["risk"],
+                "value": risk.get("mitigant"),
+            }
+        )
     for index, text in enumerate(package.conditions, start=1):
-        claims.append({
-            "claim_key": f"decision.condition.{index}",
-            "claim_type": "approval_condition",
-            "text": text,
-        })
+        claims.append(
+            {
+                "claim_key": f"decision.condition.{index}",
+                "claim_type": "approval_condition",
+                "text": text,
+            }
+        )
     return claims
 
 
@@ -1186,25 +1374,27 @@ def _persist_claim_provenance(
             file_id = source.get("vault_file_id")
             if not file_id:
                 continue
-            session.add(ArtifactProvenanceRow(
-                artifact_id=artifact.id,
-                tenant_id=tenant_id,
-                marker_id=f"claim:{claim_index}:{source_index}",
-                source_file_id=file_id,
-                source_type="vault",
-                ordinal=ordinal,
-                resolution_status="resolved",
-                provenance_detail={
-                    "claim_key": claim["claim_key"],
-                    "claim_type": claim["claim_type"],
-                    "claim_text": claim.get("text"),
-                    "claim_value": claim.get("value"),
-                    "document_kind": source.get("document_kind"),
-                    "deal_document_id": source.get("deal_document_id"),
-                    "underwriting_run_id": underwriting_run_id,
-                    "decision_package_id": decision_package_id,
-                },
-            ))
+            session.add(
+                ArtifactProvenanceRow(
+                    artifact_id=artifact.id,
+                    tenant_id=tenant_id,
+                    marker_id=f"claim:{claim_index}:{source_index}",
+                    source_file_id=file_id,
+                    source_type="vault",
+                    ordinal=ordinal,
+                    resolution_status="resolved",
+                    provenance_detail={
+                        "claim_key": claim["claim_key"],
+                        "claim_type": claim["claim_type"],
+                        "claim_text": claim.get("text"),
+                        "claim_value": claim.get("value"),
+                        "document_kind": source.get("document_kind"),
+                        "deal_document_id": source.get("deal_document_id"),
+                        "underwriting_run_id": underwriting_run_id,
+                        "decision_package_id": decision_package_id,
+                    },
+                )
+            )
             ordinal += 1
 
 
@@ -1246,21 +1436,15 @@ def _snapshot_sources(snapshot):
 def _source_snapshot_from_documents(documents) -> dict:
     grouped: dict[str, list[dict]] = {}
     for document in documents:
-        grouped.setdefault(document.document_kind, []).append({
-            "deal_document_id": document.id,
-            "vault_file_id": document.vault_file_id,
-            "as_of_date": (
-                document.as_of_date.isoformat() if document.as_of_date else None
-            ),
-            "effective_date": (
-                document.effective_date.isoformat()
-                if document.effective_date else None
-            ),
-        })
-    return {
-        kind: values[0] if len(values) == 1 else values
-        for kind, values in grouped.items()
-    }
+        grouped.setdefault(document.document_kind, []).append(
+            {
+                "deal_document_id": document.id,
+                "vault_file_id": document.vault_file_id,
+                "as_of_date": (document.as_of_date.isoformat() if document.as_of_date else None),
+                "effective_date": (document.effective_date.isoformat() if document.effective_date else None),
+            }
+        )
+    return {kind: values[0] if len(values) == 1 else values for kind, values in grouped.items()}
 
 
 def _merge_source_snapshots(*snapshots) -> dict:
@@ -1277,10 +1461,7 @@ def _merge_source_snapshots(*snapshots) -> dict:
                 continue
             seen.add(key)
             merged.setdefault(str(kind), []).append(dict(source))
-    return {
-        kind: values[0] if len(values) == 1 else values
-        for kind, values in merged.items()
-    }
+    return {kind: values[0] if len(values) == 1 else values for kind, values in merged.items()}
 
 
 def _slugify(value):

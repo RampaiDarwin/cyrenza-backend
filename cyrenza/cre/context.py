@@ -14,21 +14,21 @@ from cyrenza.models import (
     DealPolicyEvaluationRow,
     DealProductionDeliverableRow,
     DealProductionExceptionRow,
-    DealProfessionalWorkComponentRow,
-    DealProfessionalWorkRow,
     DealPropertyLinkRow,
     DealRow,
-    DealTabularReviewRow,
     DealUnderwritingRunRow,
     DealVarianceRow,
     FirmIntelligenceRecordRow,
     LeaseRecordRow,
     OperatingStatementLineRow,
+    ProfessionalWorkComponentRow,
+    ProfessionalWorkRow,
     PropertyCovenantResultRow,
     PropertyPerformancePeriodRow,
     PropertyRow,
     PropertySurveillanceReviewRow,
     RentRollEntryRow,
+    TabularTableRow,
     TenantRow,
     WorkspaceRow,
 )
@@ -44,6 +44,7 @@ async def build_active_context_manifest(
     tenant_id: str,
     workspace_id: str,
     deal_id: str | None,
+    user_id: str,
     professional_context=None,
 ) -> dict:
     """Return the small, visible context stack for one Assistant turn."""
@@ -76,6 +77,16 @@ async def build_active_context_manifest(
         or deal.workspace_id != workspace_id
     ):
         return manifest
+    from cyrenza.security.walls import excluded_entity_ids_for_user
+
+    excluded = await excluded_entity_ids_for_user(
+        user_id=user_id,
+        tenant_id=tenant_id,
+        entity_type="deal",
+        db=session,
+    )
+    if deal.id in excluded:
+        return manifest
     manifest["deal"] = {
         "deal_id": deal.id,
         "name": deal.name,
@@ -88,13 +99,17 @@ async def build_active_context_manifest(
         if hasattr(professional_context, "model_dump")
         else dict(professional_context)
     )
-    work = await session.get(
-        DealProfessionalWorkRow, context.get("professional_work_id"),
+    from cyrenza.cre.professional_work import resolve_deal_work_projection
+
+    work = await resolve_deal_work_projection(
+        session,
+        deal=deal,
+        professional_work_id=str(context.get("professional_work_id") or ""),
     )
     if (
         work is None
         or work.tenant_id != tenant_id
-        or work.deal_id != deal.id
+        or work.deal_context_id != deal.id
     ):
         return manifest
     manifest["professional_work"] = {
@@ -134,6 +149,17 @@ async def build_deal_context(
         or deal.workspace_id != workspace_id
     ):
         raise DealContextNotFoundError(deal_id)
+    if user_id:
+        from cyrenza.security.walls import excluded_entity_ids_for_user
+
+        excluded = await excluded_entity_ids_for_user(
+            user_id=user_id,
+            tenant_id=tenant_id,
+            entity_type="deal",
+            db=session,
+        )
+        if deal.id in excluded:
+            raise DealContextNotFoundError(deal_id)
 
     property_row = (
         await session.get(PropertyRow, deal.property_id)
@@ -157,18 +183,19 @@ async def build_deal_context(
         )).all())
     } if property_links else {}
     professional_work = list((await session.scalars(
-        select(DealProfessionalWorkRow)
+        select(ProfessionalWorkRow)
         .where(
-            DealProfessionalWorkRow.tenant_id == tenant_id,
-            DealProfessionalWorkRow.deal_id == deal_id,
-            DealProfessionalWorkRow.status != "cancelled",
+            ProfessionalWorkRow.tenant_id == tenant_id,
+            ProfessionalWorkRow.workspace_id == workspace_id,
+            ProfessionalWorkRow.deal_context_id == deal_id,
+            ProfessionalWorkRow.status != "cancelled",
         )
-        .order_by(DealProfessionalWorkRow.updated_at.desc())
+        .order_by(ProfessionalWorkRow.updated_at.desc())
         .limit(50)
     )).all())
     work_components = list((await session.scalars(
-        select(DealProfessionalWorkComponentRow).where(
-            DealProfessionalWorkComponentRow.professional_work_id.in_(
+        select(ProfessionalWorkComponentRow).where(
+            ProfessionalWorkComponentRow.professional_work_id.in_(
                 [row.id for row in professional_work],
             )
         )
@@ -178,10 +205,14 @@ async def build_deal_context(
     }
     for component in work_components:
         component_id = (
-            component.tabular_review_id
+            component.tabular_id
             or component.analysis_run_id
+            or component.valuation_run_id
             or component.diligence_issue_id
             or component.deliverable_id
+            or component.work_output_id
+            or component.document_interpretation_run_id
+            or component.work_document_interpretation_run_id
         )
         if component_id:
             components_by_work[component.professional_work_id].append({
@@ -263,14 +294,14 @@ async def build_deal_context(
         .order_by(DealInvestmentDecisionRow.decided_at.desc())
         .limit(1)
     )
-    tabular_reviews = list((await session.scalars(
-        select(DealTabularReviewRow)
+    tabular_tables = list((await session.scalars(
+        select(TabularTableRow)
         .where(
-            DealTabularReviewRow.tenant_id == tenant_id,
-            DealTabularReviewRow.deal_id == deal_id,
-            DealTabularReviewRow.status != "archived",
+            TabularTableRow.tenant_id == tenant_id,
+            TabularTableRow.deal_id == deal_id,
+            TabularTableRow.status != "archived",
         )
-        .order_by(DealTabularReviewRow.updated_at.desc())
+        .order_by(TabularTableRow.updated_at.desc())
         .limit(20)
     )).all())
     policy_evaluations = list((await session.scalars(
@@ -456,22 +487,21 @@ async def build_deal_context(
             ],
         },
         "tables": table_counts,
-        "tabular_reviews": [
+        "tabular_tables": [
             {
-                "review_id": row.id,
+                "tabular_id": row.id,
                 "title": row.title,
-                "review_type": row.review_type,
-                "native_table_name": row.native_table_name,
+                "table_kind": row.table_kind,
+                "native_structure_name": row.native_structure_name,
                 "status": row.status,
                 "version": row.version,
             }
-            for row in tabular_reviews
+            for row in tabular_tables
         ],
         "professional_work": [
             {
                 "professional_work_id": row.id,
                 "assignment_type": row.assignment_type,
-                "subject_type": row.subject_type,
                 "title": row.title,
                 "purpose": row.purpose,
                 "status": row.status,
@@ -601,7 +631,7 @@ async def build_deal_context(
         ],
         "surveillance": (
             {
-                "review_id": latest_surveillance.id,
+                "surveillance_review_id": latest_surveillance.id,
                 "status": latest_surveillance.status,
                 "requires_reunderwriting": latest_surveillance.requires_reunderwriting,
                 "recommended_deal_type": latest_surveillance.recommended_deal_type,

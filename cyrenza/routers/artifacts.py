@@ -3,7 +3,6 @@
 import io
 from datetime import UTC, datetime
 from typing import Any, Literal
-from urllib.parse import quote
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from fastapi.responses import Response
@@ -13,6 +12,8 @@ from starlette.datastructures import Headers, UploadFile
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
+from cyrenza.security.deal_access import require_deal_access
+from cyrenza.vault.safename import content_disposition
 
 router = APIRouter(tags=["artifacts"])
 
@@ -155,32 +156,22 @@ class ArtifactSaveToVaultResponse(BaseModel):
     already_saved: bool
 
 
-class ArtifactContinueAsWorkRequest(BaseModel):
+class ArtifactConnectToDealRequest(BaseModel):
     deal_id: str = Field(..., min_length=1, max_length=36)
     instruction: str = Field(..., min_length=3, max_length=12000)
 
 
-class ArtifactContinueAsWorkResponse(BaseModel):
+class ArtifactConnectToDealResponse(BaseModel):
     artifact_id: str
     deal_id: str
-    professional_work_id: str
     deliverable_id: str
     deliverable_version_id: str
     already_promoted: bool
 
 
 def _content_disposition(disposition: str, filename: str) -> str:
-    """Build a header-safe ``Content-Disposition`` value.
-
-    HTTP headers are latin-1, but artifact titles routinely carry non-ASCII
-    characters (em dashes, smart quotes, currency symbols, CJK). Emit an
-    ASCII-sanitised ``filename`` for legacy clients plus an RFC 5987
-    ``filename*`` carrying the full UTF-8 name. Without this, a perfectly
-    good artifact titled e.g. "Credit Memo — $45M" 500s on download because
-    the raw title cannot be latin-1 encoded into the header.
-    """
-    ascii_name = filename.encode("ascii", "ignore").decode("ascii").strip() or "artifact"
-    return f"{disposition}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename)}"
+    """Compatibility wrapper for the shared Vault/work-product helper."""
+    return content_disposition(disposition, filename)
 
 
 # ---------------------------------------------------------------------------
@@ -229,6 +220,15 @@ def _require_conversation_working_material(artifact) -> None:
         )
 
 
+def _public_artifact_metadata(artifact) -> dict[str, Any]:
+    """Return document metadata without internal authority identifiers."""
+    return {
+        key: value
+        for key, value in dict(artifact.metadata_ or {}).items()
+        if key not in {"professional_work_promotion", "deal_connection"}
+    }
+
+
 @router.get(
     "/artifacts/{artifact_id}",
     response_model=ArtifactMetadataResponse,
@@ -273,7 +273,7 @@ async def get_artifact_metadata(
         "preview_url": artifact.preview_url,
         "has_preview": artifact.preview_url is not None,
         "created_at": artifact.created_at,
-        "metadata": artifact.metadata_ or {},
+        "metadata": _public_artifact_metadata(artifact),
         "review_status": artifact.review_status,
         "reviewed_at": artifact.reviewed_at,
         "review_issues": artifact.review_issues or [],
@@ -294,8 +294,8 @@ async def save_artifact_to_vault(
 ):
     """Deliberately retain conversation working material in the firm's Vault.
 
-    This does not create a Deal, start Professional Work, or treat the produced
-    document as authoritative Deal evidence. It creates an ordinary Vault file
+    This does not create a Deal or make the produced document authoritative
+    Deal evidence. It creates an ordinary Vault file
     and lets the normal security, ingestion, OCR and indexing pipeline run.
     """
     from cyrenza.models import PendingIngestionRow, VaultFileRow
@@ -404,30 +404,29 @@ async def save_artifact_to_vault(
 
 
 @router.post(
-    "/artifacts/{artifact_id}/continue-as-professional-work",
-    response_model=ArtifactContinueAsWorkResponse,
+    "/artifacts/{artifact_id}/connect-to-deal",
+    response_model=ArtifactConnectToDealResponse,
 )
-async def continue_artifact_as_professional_work(
+async def connect_artifact_to_deal(
     artifact_id: str,
-    body: ArtifactContinueAsWorkRequest,
+    body: ArtifactConnectToDealRequest,
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    """Promote working material into explicit, governed Deal work.
+    """Connect working material to a Deal through an explicit user action.
 
     The user selects the Deal and supplies the next instruction. The artifact
-    then becomes the first version of a Deal deliverable inside bounded
-    Professional Work. Nothing is promoted implicitly by the model.
+    then becomes the first version of a governed Deal output. Nothing is
+    connected implicitly by the model.
     """
     from cyrenza.cre.production import create_deliverable, create_deliverable_version
     from cyrenza.cre.professional_work import (
         create_professional_work,
+        resolve_deal_work_projection,
         transition_professional_work,
     )
     from cyrenza.models import (
         DealProductionDeliverableRow,
-        DealProfessionalWorkRow,
-        DealRow,
         ProductionDeliverableVersionRow,
     )
 
@@ -438,18 +437,22 @@ async def continue_artifact_as_professional_work(
         session,
         min_role="editor",
     )
-    deal = await session.get(DealRow, body.deal_id)
-    if (
-        deal is None
-        or deal.tenant_id != auth.tenant_id
-        or deal.workspace_id != workspace_id
-        or deal.status == "archived"
-    ):
-        raise HTTPException(404, "Deal not found")
+    deal = await require_deal_access(
+        deal_id=body.deal_id,
+        auth=auth,
+        session=session,
+        min_role="editor",
+        allow_archived=False,
+        expected_workspace_id=workspace_id,
+    )
 
-    promotion = dict((artifact.metadata_ or {}).get("professional_work_promotion") or {})
+    promotion = dict((artifact.metadata_ or {}).get("deal_connection") or {})
     if promotion.get("deal_id") == deal.id:
-        work = await session.get(DealProfessionalWorkRow, promotion.get("professional_work_id"))
+        work = await resolve_deal_work_projection(
+            session,
+            deal=deal,
+            professional_work_id=str(promotion.get("authority_assignment_id") or ""),
+        )
         deliverable = await session.get(
             DealProductionDeliverableRow,
             promotion.get("deliverable_id"),
@@ -462,7 +465,6 @@ async def continue_artifact_as_professional_work(
             return {
                 "artifact_id": artifact.id,
                 "deal_id": deal.id,
-                "professional_work_id": work.id,
                 "deliverable_id": deliverable.id,
                 "deliverable_version_id": version.id,
                 "already_promoted": True,
@@ -526,6 +528,7 @@ async def continue_artifact_as_professional_work(
         production_metadata={"promoted_by_user_id": auth.user_id},
         change_summary="Working material continued as Professional Work",
         produced_by="cyrenza",
+        submit_for_review=False,
     )
     await transition_professional_work(
         session,
@@ -537,11 +540,11 @@ async def continue_artifact_as_professional_work(
     )
     artifact.metadata_ = {
         **dict(artifact.metadata_ or {}),
-        "material_state": "authoritative_deal_work",
-        "authoritative_deal_work": True,
-        "professional_work_promotion": {
+        "material_state": "deal_connected",
+        "connected_to_deal": True,
+        "deal_connection": {
             "deal_id": deal.id,
-            "professional_work_id": work.id,
+            "authority_assignment_id": work.id,
             "deliverable_id": deliverable.id,
             "deliverable_version_id": version.id,
             "promoted_at": datetime.now(UTC).isoformat(),
@@ -552,7 +555,6 @@ async def continue_artifact_as_professional_work(
     return {
         "artifact_id": artifact.id,
         "deal_id": deal.id,
-        "professional_work_id": work.id,
         "deliverable_id": deliverable.id,
         "deliverable_version_id": version.id,
         "already_promoted": False,

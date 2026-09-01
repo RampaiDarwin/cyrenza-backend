@@ -521,47 +521,14 @@ def tool_result_event(
 def _assistant_artifact_projection(value: Any) -> dict[str, Any] | None:
     if not isinstance(value, dict):
         return None
-    artifact_id = str(value.get("artifact_id") or "").strip()
-    title = str(value.get("title") or "").strip()
-    fmt = str(value.get("format") or "").strip().lower()
-    download_url = str(value.get("download_url") or "").strip()
-    filename = str(value.get("filename") or "").strip()
-    if not all((artifact_id, title, fmt, download_url, filename)):
-        return None
-    if not download_url.startswith("/") or download_url.startswith("//"):
-        return None
-    try:
-        size_bytes = max(0, int(value.get("size_bytes") or 0))
-    except (TypeError, ValueError):
-        size_bytes = 0
     material_state = str(value.get("material_state") or "").strip()
     if material_state not in {
         "conversation_working_material", "authoritative_deal_work",
     }:
         return None
-    result: dict[str, Any] = {
-        "artifact_id": artifact_id[:128],
-        "title": title[:240],
-        "format": fmt[:24],
-        "filename": filename[:260],
-        "download_url": download_url[:1000],
-        "size_bytes": size_bytes,
-        "artifact_type": str(value.get("artifact_type") or "document")[:80],
-        "material_state": material_state,
-    }
-    synthesis = value.get("synthesis")
-    if isinstance(synthesis, dict):
-        result["synthesis"] = {
-            key: synthesis[key]
-            for key in (
-                "used", "artifact_type", "audience", "model", "quality_score",
-                "word_count", "retried",
-            )
-            if key in synthesis and isinstance(
-                synthesis[key], (str, int, float, bool, type(None)),
-            )
-        }
-    return result
+    from cyrenza.pipeline.presentation import normalize_assistant_document
+
+    return normalize_assistant_document(value)
 
 
 def conversation_title_event(

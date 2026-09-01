@@ -33,12 +33,14 @@ from cyrenza.pipeline.stream import run_pipeline
 async def _events_for_round(text: str, tool_calls: list[dict] | None = None):
     yield BlockStart(block_type="text", block_id="block_0")
     for i in range(0, len(text), 32):
-        yield BlockDelta(delta_type="text_delta", text=text[i:i + 32])
+        yield BlockDelta(delta_type="text_delta", text=text[i : i + 32])
     yield BlockStop()
 
-    for tc in (tool_calls or []):
+    for tc in tool_calls or []:
         yield BlockStart(
-            block_type="tool_use", block_id=tc["id"], tool_name=tc["name"],
+            block_type="tool_use",
+            block_id=tc["id"],
+            tool_name=tc["name"],
         )
         yield BlockDelta(
             delta_type="input_json_delta",
@@ -52,14 +54,16 @@ async def _events_for_round(text: str, tool_calls: list[dict] | None = None):
 
 @pytest.mark.asyncio
 async def test_natural_exit_observes_rounds_used(
-    agent_registry, db_session, mock_redis, auth_context,
+    agent_registry,
+    db_session,
+    mock_redis,
+    auth_context,
 ):
     """Three LLM calls: tool → tool → no-tool. Natural exit on
     the third call should observe ``3`` on the histogram."""
     request = ChatRequest(
         message="Calculate two ratios then summarize.",
         workspace_id="test-ws",
-        agent_id="test-analyst",
     )
 
     model = get_model("claude-sonnet-4-6")
@@ -69,40 +73,56 @@ async def test_natural_exit_observes_rounds_used(
         nonlocal call_count
         call_count += 1
         if call_count == 1:
-            return _events_for_round(
-                "First ratio coming up.",
-                tool_calls=[{
-                    "id": "tool_1",
-                    "name": "deal_analysis",
-                    "input": {
-                        "operation": "ratio",
-                        "values": {
-                            "numerator": 500,
-                            "denominator": 1200,
-                            "name": "Debt/Equity",
-                        },
-                    },
-                }],
-            ), model, "anthropic"
+            return (
+                _events_for_round(
+                    "First ratio coming up.",
+                    tool_calls=[
+                        {
+                            "id": "tool_1",
+                            "name": "deal_analysis",
+                            "input": {
+                                "operation": "ratio",
+                                "values": {
+                                    "numerator": 500,
+                                    "denominator": 1200,
+                                    "name": "Debt/Equity",
+                                },
+                            },
+                        }
+                    ],
+                ),
+                model,
+                "anthropic",
+            )
         if call_count == 2:
-            return _events_for_round(
-                "Second ratio coming up.",
-                tool_calls=[{
-                    "id": "tool_2",
-                    "name": "deal_analysis",
-                    "input": {
-                        "operation": "ratio",
-                        "values": {
-                            "numerator": 200,
-                            "denominator": 800,
-                            "name": "Current",
-                        },
-                    },
-                }],
-            ), model, "anthropic"
-        return _events_for_round(
-            "Both ratios computed — summary follows.",
-        ), model, "anthropic"
+            return (
+                _events_for_round(
+                    "Second ratio coming up.",
+                    tool_calls=[
+                        {
+                            "id": "tool_2",
+                            "name": "deal_analysis",
+                            "input": {
+                                "operation": "ratio",
+                                "values": {
+                                    "numerator": 200,
+                                    "denominator": 800,
+                                    "name": "Current",
+                                },
+                            },
+                        }
+                    ],
+                ),
+                model,
+                "anthropic",
+            )
+        return (
+            _events_for_round(
+                "Both ratios computed — summary follows.",
+            ),
+            model,
+            "anthropic",
+        )
 
     observed_calls: list[tuple[str, int]] = []
 
@@ -115,7 +135,8 @@ async def test_natural_exit_observes_rounds_used(
             side_effect=multi_round_mock,
         ),
         patch(
-            "cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock,
+            "cyrenza.pipeline.stream.record_usage",
+            new_callable=AsyncMock,
         ),
         patch(
             "cyrenza.observability.metrics.record_pipeline_rounds",
@@ -133,26 +154,25 @@ async def test_natural_exit_observes_rounds_used(
 
     assert call_count == 3, "expected three LLM calls (2 tool + 1 no-tool)"
     assert len(observed_calls) == 1, (
-        f"expected exactly one histogram observation at natural exit; "
-        f"got {observed_calls!r}"
+        f"expected exactly one histogram observation at natural exit; got {observed_calls!r}"
     )
     agent_id, rounds = observed_calls[0]
-    assert agent_id == "test-analyst"
-    assert rounds == 3, (
-        f"expected rounds=3 (tool, tool, no-tool); got {rounds}"
-    )
+    assert agent_id in {agent.agent_id for agent in agent_registry.list_all()}
+    assert rounds == 3, f"expected rounds=3 (tool, tool, no-tool); got {rounds}"
 
 
 @pytest.mark.asyncio
 async def test_single_round_no_tools_observes_one(
-    agent_registry, db_session, mock_redis, auth_context,
+    agent_registry,
+    db_session,
+    mock_redis,
+    auth_context,
 ):
     """One LLM call, no tools — natural exit on round 0 should
     observe ``1`` on the histogram."""
     request = ChatRequest(
         message="Plain answer, no tools.",
         workspace_id="test-ws",
-        agent_id="test-analyst",
     )
 
     model = get_model("claude-sonnet-4-6")
@@ -171,7 +191,8 @@ async def test_single_round_no_tools_observes_one(
             side_effect=mock_fn,
         ),
         patch(
-            "cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock,
+            "cyrenza.pipeline.stream.record_usage",
+            new_callable=AsyncMock,
         ),
         patch(
             "cyrenza.observability.metrics.record_pipeline_rounds",
@@ -187,4 +208,7 @@ async def test_single_round_no_tools_observes_one(
         ):
             pass
 
-    assert observed_calls == [("test-analyst", 1)]
+    assert len(observed_calls) == 1
+    agent_id, rounds = observed_calls[0]
+    assert agent_id in {agent.agent_id for agent in agent_registry.list_all()}
+    assert rounds == 1

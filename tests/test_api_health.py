@@ -2,7 +2,42 @@
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
+
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_dependency_probes(monkeypatch):
+    """Contract tests must not wait on developer-machine infrastructure."""
+
+    from cyrenza.routers import health as health_module
+
+    monkeypatch.setattr(
+        health_module,
+        "_probe_postgres",
+        AsyncMock(return_value={"status": "up"}),
+    )
+    monkeypatch.setattr(
+        health_module,
+        "_probe_redis",
+        AsyncMock(return_value={"status": "up"}),
+    )
+    monkeypatch.setattr(
+        health_module,
+        "_probe_weaviate",
+        AsyncMock(return_value={"status": "up"}),
+    )
+    monkeypatch.setattr(
+        health_module,
+        "_probe_object_storage",
+        AsyncMock(return_value={"status": "up"}),
+    )
+    monkeypatch.setattr(
+        health_module,
+        "_probe_clamav",
+        AsyncMock(return_value={"status": "not_required"}),
+    )
 
 
 class TestHealthEndpoint:
@@ -59,5 +94,85 @@ class TestReadinessEndpoint:
         assert isinstance(data["ready"], bool)
         for key in ("postgres", "embeddings", "chat_configured"):
             assert key in data["checks"]
+        for key in (
+            "redis",
+            "weaviate",
+            "object_storage",
+            "clamav",
+            "runtime",
+        ):
+            assert key in data["checks"]
         # the code is the contract an orchestrator acts on — it must match
         assert resp.status_code == (200 if data["ready"] else 503)
+
+    @pytest.mark.asyncio
+    async def test_deployed_readiness_requires_preflight_and_workers(
+        self,
+        test_client,
+        monkeypatch,
+    ):
+        from cyrenza.observability.runtime_readiness import RUNTIME_READINESS
+        from cyrenza.observability.task_manager import TASK_MANAGER
+        from cyrenza.routers import health as health_module
+
+        monkeypatch.setattr(health_module.settings, "environment", "production")
+        monkeypatch.setattr(
+            health_module,
+            "_probe_postgres",
+            AsyncMock(return_value={"status": "up"}),
+        )
+        monkeypatch.setattr(
+            health_module,
+            "_probe_redis",
+            AsyncMock(return_value={"status": "up"}),
+        )
+        monkeypatch.setattr(
+            health_module,
+            "_probe_weaviate",
+            AsyncMock(return_value={"status": "up"}),
+        )
+        monkeypatch.setattr(
+            health_module,
+            "_probe_object_storage",
+            AsyncMock(return_value={"status": "up"}),
+        )
+        monkeypatch.setattr(
+            health_module,
+            "_probe_clamav",
+            AsyncMock(return_value={"status": "up"}),
+        )
+        monkeypatch.setattr(
+            health_module,
+            "_probe_embeddings",
+            AsyncMock(return_value={"status": "up"}),
+        )
+        monkeypatch.setattr(health_module, "_chat_configured", lambda _settings: True)
+        monkeypatch.setattr(
+            TASK_MANAGER,
+            "active_names",
+            lambda: {"scheduler_loop", "connector_sync_engine"},
+        )
+        monkeypatch.setattr(
+            RUNTIME_READINESS,
+            "is_fresh_and_ready",
+            lambda _name, *, max_age: max_age > 0,
+        )
+        test_client._transport.app.state.operational_preflight = {
+            "clamav": "ready",
+            "parser_isolation": "ready",
+            "startup_recovery": "ready",
+        }
+
+        ready = await test_client.get("/readyz")
+        assert ready.status_code == 200
+
+        monkeypatch.setattr(
+            TASK_MANAGER,
+            "active_names",
+            lambda: {"scheduler_loop"},
+        )
+        not_ready = await test_client.get("/readyz")
+        assert not_ready.status_code == 503
+        assert not_ready.json()["checks"]["runtime"]["workers"][
+            "connector_sync_engine"
+        ] == "down"

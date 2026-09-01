@@ -8,37 +8,31 @@ from typing import Any
 from sqlalchemy import or_, select
 
 from cyrenza.app_utils import list_firm_workspace_ids
+from cyrenza.cre.firm_intelligence_publication import (
+    get_firm_publication,
+    list_firm_publications,
+    publication_metadata,
+    publication_snapshot,
+)
 from cyrenza.cre.firm_policy import (
     FirmPolicyConflictError,
     evaluate_active_policies,
     request_policy_exception,
 )
-from cyrenza.cre.precedents import rank_comparable_precedents
 from cyrenza.models import (
     DealDecisionPackageRow,
-    DealInvestmentDecisionRow,
     DealPolicyEvaluationRow,
     DealPolicyExceptionRow,
-    DealProfessionalWorkRow,
     DealRow,
-    DealUnderwritingPrecedentRow,
     DealUnderwritingRunRow,
     FirmIntelligenceRecordRow,
     FirmPolicyRuleRow,
     FirmPolicySetRow,
     FirmPolicyVersionRow,
-    PropertyPerformancePeriodRow,
     PropertyRow,
-    PropertySurveillanceReviewRow,
 )
 from cyrenza.tools.authorization import ToolAuthorizationRequirement
 from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
-
-LEGACY_FAMILIES = {
-    "firm_playbook": {"assumption", "benchmark", "criteria"},
-    "precedents": {"decision", "risk", "relationship"},
-    "outcomes": {"outcome"},
-}
 
 CANONICAL_FAMILIES = {
     "standards": "standards",
@@ -62,8 +56,8 @@ class FirmIntelligenceTool(BaseTool):
     @property
     def description(self) -> str:
         return (
-            "Search the firm's governed Standards, final Deal Precedent, approved "
-            "Performance Learning, and prior deliverables across the firm, or rank "
+            "Search the firm's governed Standards, deliberately published Deal "
+            "Precedent and Performance Learning, or rank "
             "comparable precedent for the active Deal. Also inspect and "
             "deterministically apply the active Deal's versioned Firm Standards or "
             "request an exception for reserved human authority. Use this "
@@ -93,7 +87,7 @@ class FirmIntelligenceTool(BaseTool):
                 },
                 "record_kind": {
                     "type": "string",
-                    "enum": ["standard", "precedent", "performance", "record"],
+                    "enum": ["standard", "precedent", "performance"],
                 },
                 "record_types": {"type": "array", "items": {"type": "string"}},
                 "query": {"type": "string"},
@@ -155,22 +149,33 @@ class FirmIntelligenceTool(BaseTool):
             if deal is None:
                 return ToolResult.error("Active Deal not found.", code=ErrorCode.NOT_FOUND)
             prop = await ctx.db.get(PropertyRow, deal.property_id) if deal.property_id else None
-            candidates = list((await ctx.db.scalars(
-                select(DealUnderwritingPrecedentRow).where(
-                    DealUnderwritingPrecedentRow.tenant_id == ctx.tenant_id,
-                    DealUnderwritingPrecedentRow.workspace_id.in_(workspace_ids or ["-"]),
-                    DealUnderwritingPrecedentRow.deal_id != deal.id,
-                ).order_by(DealUnderwritingPrecedentRow.decided_at.desc()).limit(500)
-            )).all())
-            ranked = rank_comparable_precedents(
-                deal=deal, property_row=prop, precedents=candidates,
+            publications = await list_firm_publications(
+                ctx.db,
+                tenant_id=ctx.tenant_id,
+                family="precedent",
+            )
+            ranked = sorted(
+                (
+                    _rank_published_precedent(row, deal=deal, property_row=prop)
+                    for row in publications
+                ),
+                key=lambda value: value[1],
+                reverse=True,
             )[:min(int(args.get("limit") or 10), 50)]
+            precedent_rows = [
+                {
+                    **_canonical_publication(row),
+                    "comparability_score": score,
+                    "match_reasons": reasons,
+                }
+                for row, score, reasons in ranked
+            ]
             return ToolResult.success({
                 "deal_id": deal.id,
-                "precedents": [_precedent(row, score, reasons) for row, score, reasons in ranked],
+                "precedents": precedent_rows,
             }, preview_text=f"{len(ranked)} comparable firm precedents",
                 presentation=_precedent_presentation(
-                    [_precedent(row, score, reasons) for row, score, reasons in ranked],
+                    precedent_rows,
                     title=f"Comparable precedent for {deal.name}",
                 ))
         if action == "search":
@@ -182,42 +187,15 @@ class FirmIntelligenceTool(BaseTool):
                 workspace_ids=workspace_ids,
                 limit=limit,
             )
-            legacy_rows = await _search_legacy_firm_intelligence(
-                ctx,
-                args=args,
-                workspace_ids=workspace_ids,
-                limit=limit,
-            )
-            legacy_records = [_record(row) for row in legacy_rows]
-            prior_artifacts: list[dict[str, Any]] = []
-            if search_text:
-                try:
-                    prior_artifacts = await _search_prior_artifacts(
-                        ctx,
-                        query=search_text,
-                        limit=min(int(args.get("limit") or 25), 20),
-                    )
-                # rationale: prior-deliverable verification depends on embeddings and vector storage; any provider failure makes a categorical Firm Intelligence denial unsafe
-                except Exception as exc:
-                    return ToolResult.error(
-                        "Firm Intelligence verification is inconclusive because "
-                        f"prior deliverable retrieval failed: {exc}",
-                        code=ErrorCode.PROVIDER,
-                    )
-            records = [*canonical_records, *legacy_records][:limit]
+            records = canonical_records[:limit]
             return ToolResult.success({
                 "count": len(records),
                 "records": records,
                 "canonical_count": len(canonical_records),
-                "legacy_record_count": len(legacy_records),
-                "prior_artifact_count": len(prior_artifacts),
-                "prior_artifacts": prior_artifacts,
                 "verification_query": search_text or None,
                 "verification_complete": bool(search_text),
-            }, preview_text=(
-                f"{len(records)} Firm Intelligence records · "
-                f"{len(prior_artifacts)} prior deliverables"
-            ), presentation=_firm_record_presentation(
+            }, preview_text=(f"{len(records)} Firm Intelligence records"),
+            presentation=_firm_record_presentation(
                 records,
                 title=(
                     f"Firm Intelligence for “{search_text}”"
@@ -292,121 +270,41 @@ async def _search_canonical_firm_intelligence(
             records.append(_canonical_standard(version, policy_set))
 
     if "precedent" in families:
-        precedent_statement = (
-            select(DealInvestmentDecisionRow, DealRow, PropertyRow)
-            .join(DealRow, DealRow.id == DealInvestmentDecisionRow.deal_id)
-            .outerjoin(PropertyRow, PropertyRow.id == DealRow.property_id)
-            .where(
-                DealInvestmentDecisionRow.tenant_id == ctx.tenant_id,
-                DealInvestmentDecisionRow.workspace_id.in_(workspace_ids),
-            )
+        precedent_rows = await list_firm_publications(
+            ctx.db,
+            tenant_id=ctx.tenant_id,
+            family="precedent",
         )
-        if search_text:
-            like = f"%{search_text}%"
-            precedent_statement = precedent_statement.where(or_(
-                DealRow.name.ilike(like),
-                DealRow.subject_label.ilike(like),
-                PropertyRow.name.ilike(like),
-            ))
-        if deal_type:
-            precedent_statement = precedent_statement.where(
-                DealRow.deal_type == deal_type,
-            )
-        if asset_class:
-            precedent_statement = precedent_statement.where(
-                PropertyRow.asset_class == asset_class,
-            )
-        if decision:
-            precedent_statement = precedent_statement.where(
-                DealInvestmentDecisionRow.decision == decision,
-            )
-        if market:
-            like = f"%{market}%"
-            precedent_statement = precedent_statement.where(or_(
-                PropertyRow.name.ilike(like),
-                PropertyRow.city.ilike(like),
-                PropertyRow.region.ilike(like),
-                PropertyRow.country_code.ilike(like),
-            ))
-        precedent_rows = list((await ctx.db.execute(
-            precedent_statement.order_by(
-                DealInvestmentDecisionRow.decided_at.desc(),
-            ).limit(limit),
-        )).all())
         records.extend(
-            _canonical_precedent(decision_row, deal, property_row)
-            for decision_row, deal, property_row in precedent_rows
+            _canonical_publication(row)
+            for row in precedent_rows
+            if _publication_matches(
+                row,
+                search_text=search_text,
+                market=market,
+                asset_class=asset_class,
+                deal_type=deal_type,
+                decision=decision,
+            )
         )
 
     if "performance" in families:
-        performance_statement = (
-            select(
-                PropertyPerformancePeriodRow,
-                PropertyRow,
-                DealProfessionalWorkRow,
-                DealRow,
-            )
-            .join(
-                PropertyRow,
-                PropertyRow.id == PropertyPerformancePeriodRow.property_id,
-            )
-            .join(
-                DealProfessionalWorkRow,
-                DealProfessionalWorkRow.id
-                == PropertyPerformancePeriodRow.professional_work_id,
-            )
-            .join(DealRow, DealRow.id == DealProfessionalWorkRow.deal_id)
-            .where(
-                PropertyPerformancePeriodRow.tenant_id == ctx.tenant_id,
-                PropertyPerformancePeriodRow.workspace_id.in_(workspace_ids),
-                PropertyPerformancePeriodRow.status == "approved",
-            )
+        performance_rows = await list_firm_publications(
+            ctx.db,
+            tenant_id=ctx.tenant_id,
+            family="performance",
         )
-        if search_text:
-            like = f"%{search_text}%"
-            performance_statement = performance_statement.where(or_(
-                PropertyRow.name.ilike(like),
-                DealRow.name.ilike(like),
-            ))
-        if deal_type:
-            performance_statement = performance_statement.where(
-                DealRow.deal_type == deal_type,
-            )
-        if asset_class:
-            performance_statement = performance_statement.where(
-                PropertyRow.asset_class == asset_class,
-            )
-        if market:
-            like = f"%{market}%"
-            performance_statement = performance_statement.where(or_(
-                PropertyRow.name.ilike(like),
-                PropertyRow.city.ilike(like),
-                PropertyRow.region.ilike(like),
-                PropertyRow.country_code.ilike(like),
-            ))
-        performance_rows = list((await ctx.db.execute(
-            performance_statement.order_by(
-                PropertyPerformancePeriodRow.period_end.desc(),
-            ).limit(limit),
-        )).all())
-        period_ids = [row[0].id for row in performance_rows]
-        reviews = list((await ctx.db.scalars(
-            select(PropertySurveillanceReviewRow).where(
-                PropertySurveillanceReviewRow.performance_period_id.in_(period_ids),
-            ).order_by(PropertySurveillanceReviewRow.created_at.desc()),
-        )).all()) if period_ids else []
-        review_by_period: dict[str, PropertySurveillanceReviewRow] = {}
-        for review in reviews:
-            review_by_period.setdefault(review.performance_period_id, review)
         records.extend(
-            _canonical_performance(
-                period,
-                property_row,
-                work,
-                deal,
-                review_by_period.get(period.id),
+            _canonical_publication(row)
+            for row in performance_rows
+            if _publication_matches(
+                row,
+                search_text=search_text,
+                market=market,
+                asset_class=asset_class,
+                deal_type=deal_type,
+                decision="",
             )
-            for period, property_row, work, deal in performance_rows
         )
 
     records.sort(
@@ -414,68 +312,6 @@ async def _search_canonical_firm_intelligence(
         reverse=True,
     )
     return records[:limit]
-
-
-async def _search_legacy_firm_intelligence(
-    ctx: ToolContext,
-    *,
-    args: dict[str, Any],
-    workspace_ids: list[str],
-    limit: int,
-) -> list[FirmIntelligenceRecordRow]:
-    if not workspace_ids:
-        return []
-    query = select(FirmIntelligenceRecordRow).where(
-        FirmIntelligenceRecordRow.tenant_id == ctx.tenant_id,
-        FirmIntelligenceRecordRow.workspace_id.in_(workspace_ids),
-    )
-    family = str(args.get("family") or "")
-    canonical_family = CANONICAL_FAMILIES.get(family)
-    legacy_family = (
-        family
-        if family in LEGACY_FAMILIES
-        else {
-            "standards": "firm_playbook",
-            "precedent": "precedents",
-            "performance": "outcomes",
-        }.get(canonical_family or "")
-    )
-    selected = set(str(item) for item in args.get("record_types") or [])
-    if legacy_family:
-        family_types = LEGACY_FAMILIES[legacy_family]
-        selected = selected.intersection(family_types) if selected else set(family_types)
-    if selected:
-        query = query.where(FirmIntelligenceRecordRow.record_type.in_(selected))
-    if args.get("asset_class"):
-        query = query.where(FirmIntelligenceRecordRow.asset_class == args["asset_class"])
-    if args.get("deal_type"):
-        query = query.where(FirmIntelligenceRecordRow.deal_type == args["deal_type"])
-    if args.get("decision"):
-        query = query.where(
-            FirmIntelligenceRecordRow.content["decision"].as_string()
-            == args["decision"],
-        )
-    market = str(args.get("market") or "").strip()
-    if market:
-        like = f"%{market}%"
-        query = query.where(or_(
-            FirmIntelligenceRecordRow.city.ilike(like),
-            FirmIntelligenceRecordRow.region.ilike(like),
-            FirmIntelligenceRecordRow.country_code.ilike(like),
-        ))
-    search_text = str(args.get("query") or "").strip()
-    if search_text:
-        like = f"%{search_text}%"
-        query = query.where(or_(
-            FirmIntelligenceRecordRow.title.ilike(like),
-            FirmIntelligenceRecordRow.summary.ilike(like),
-        ))
-    return list((await ctx.db.scalars(
-        query.order_by(
-            FirmIntelligenceRecordRow.effective_at.desc().nullslast(),
-            FirmIntelligenceRecordRow.created_at.desc(),
-        ).limit(limit),
-    )).all())
 
 
 async def _get_canonical_firm_intelligence(
@@ -490,7 +326,7 @@ async def _get_canonical_firm_intelligence(
     kinds = (
         [record_kind]
         if record_kind
-        else ["standard", "precedent", "performance", "record"]
+        else ["standard", "precedent", "performance"]
     )
     if "standard" in kinds:
         standard_result = (await ctx.db.execute(
@@ -509,62 +345,23 @@ async def _get_canonical_firm_intelligence(
         if standard_result:
             return _canonical_standard(*standard_result)
     if "precedent" in kinds:
-        precedent_result = (await ctx.db.execute(
-            select(DealInvestmentDecisionRow, DealRow, PropertyRow)
-            .join(DealRow, DealRow.id == DealInvestmentDecisionRow.deal_id)
-            .outerjoin(PropertyRow, PropertyRow.id == DealRow.property_id)
-            .where(
-                DealInvestmentDecisionRow.id == record_id,
-                DealInvestmentDecisionRow.tenant_id == ctx.tenant_id,
-                DealInvestmentDecisionRow.workspace_id.in_(workspace_ids),
-            ),
-        )).one_or_none()
+        precedent_result = await get_firm_publication(
+            ctx.db,
+            tenant_id=ctx.tenant_id,
+            publication_id=record_id,
+            family="precedent",
+        )
         if precedent_result:
-            return _canonical_precedent(*precedent_result)
+            return _canonical_publication(precedent_result)
     if "performance" in kinds:
-        performance_result = (await ctx.db.execute(
-            select(
-                PropertyPerformancePeriodRow,
-                PropertyRow,
-                DealProfessionalWorkRow,
-                DealRow,
-            )
-            .join(
-                PropertyRow,
-                PropertyRow.id == PropertyPerformancePeriodRow.property_id,
-            )
-            .join(
-                DealProfessionalWorkRow,
-                DealProfessionalWorkRow.id
-                == PropertyPerformancePeriodRow.professional_work_id,
-            )
-            .join(DealRow, DealRow.id == DealProfessionalWorkRow.deal_id)
-            .where(
-                PropertyPerformancePeriodRow.id == record_id,
-                PropertyPerformancePeriodRow.tenant_id == ctx.tenant_id,
-                PropertyPerformancePeriodRow.workspace_id.in_(workspace_ids),
-                PropertyPerformancePeriodRow.status == "approved",
-            ),
-        )).one_or_none()
+        performance_result = await get_firm_publication(
+            ctx.db,
+            tenant_id=ctx.tenant_id,
+            publication_id=record_id,
+            family="performance",
+        )
         if performance_result:
-            period, property_row, work, deal = performance_result
-            review = await ctx.db.scalar(
-                select(PropertySurveillanceReviewRow).where(
-                    PropertySurveillanceReviewRow.performance_period_id
-                    == period.id,
-                ).order_by(PropertySurveillanceReviewRow.created_at.desc()).limit(1),
-            )
-            return _canonical_performance(
-                period, property_row, work, deal, review,
-            )
-    if "record" in kinds:
-        record_row = await ctx.db.get(FirmIntelligenceRecordRow, record_id)
-        if (
-            record_row is not None
-            and record_row.tenant_id == ctx.tenant_id
-            and record_row.workspace_id in workspace_ids
-        ):
-            return _record(record_row)
+            return _canonical_publication(performance_result)
     return None
 
 
@@ -586,91 +383,6 @@ def _canonical_standard(
         "effective_at": version.effective_from,
         "effective_to": version.effective_to,
         "href": f"/firm-intelligence/standards/{version.id}",
-        **({"citation_marker": marker} if marker else {}),
-    }
-
-
-def _canonical_precedent(
-    decision: DealInvestmentDecisionRow,
-    deal: DealRow,
-    property_row: PropertyRow | None,
-) -> dict[str, Any]:
-    marker = _build_firm_marker(decision.id, deal.id, deal.name)
-    return {
-        "record_id": decision.id,
-        "record_kind": "precedent",
-        "family": "precedent",
-        "workspace_id": decision.workspace_id,
-        "deal_id": deal.id,
-        "title": deal.name,
-        "summary": decision.rationale,
-        "deal_type": deal.deal_type,
-        "asset_class": property_row.asset_class if property_row else None,
-        "market": {
-            "city": property_row.city if property_row else None,
-            "region": property_row.region if property_row else None,
-            "country_code": property_row.country_code if property_row else None,
-        },
-        "decision": decision.decision,
-        "decision_gate_type": decision.decision_gate_type,
-        "conditions": decision.conditions or [],
-        "decided_by_user_id": decision.decided_by_user_id,
-        "effective_at": decision.decided_at,
-        "href": f"/firm-intelligence/precedent/{decision.id}",
-        **({"citation_marker": marker} if marker else {}),
-    }
-
-
-def _canonical_performance(
-    period: PropertyPerformancePeriodRow,
-    property_row: PropertyRow,
-    work: DealProfessionalWorkRow,
-    deal: DealRow,
-    review: PropertySurveillanceReviewRow | None,
-) -> dict[str, Any]:
-    largest = _largest_variance((review.comparison or {}) if review else {})
-    if review is None:
-        state = "awaiting_comparison"
-    elif review.requires_reunderwriting or (
-        largest and largest.get("direction") == "adverse"
-    ):
-        state = "underperforming"
-    elif largest and largest.get("direction") == "favorable":
-        state = "outperforming"
-    else:
-        state = "on_plan"
-    marker = _build_firm_marker(period.id, deal.id, property_row.name)
-    return {
-        "record_id": period.id,
-        "record_kind": "performance",
-        "family": "performance",
-        "workspace_id": period.workspace_id,
-        "deal_id": deal.id,
-        "professional_work_id": work.id,
-        "title": property_row.name,
-        "summary": (
-            f"{period.period_type.title()} performance through "
-            f"{period.period_end.isoformat()}."
-        ),
-        "deal_type": deal.deal_type,
-        "asset_class": property_row.asset_class,
-        "market": {
-            "city": property_row.city,
-            "region": property_row.region,
-            "country_code": property_row.country_code,
-        },
-        "performance_state": state,
-        "measurement_period": {
-            "start": period.period_start,
-            "end": period.period_end,
-            "type": period.period_type,
-        },
-        "actual_metrics": period.actual_metrics or {},
-        "comparison": (review.comparison or {}) if review else {},
-        "largest_material_variance": largest,
-        "source_links": period.source_links or {},
-        "effective_at": period.period_end,
-        "href": f"/firm-intelligence/performance/{period.id}",
         **({"citation_marker": marker} if marker else {}),
     }
 
@@ -964,88 +676,90 @@ async def _visible_workspaces(ctx: ToolContext) -> list[str]:
     )
 
 
-async def _search_prior_artifacts(
-    ctx: ToolContext,
-    *,
-    query: str,
-    limit: int,
-) -> list[dict[str, Any]]:
-    """Search prior firm deliverables behind the structured FI boundary."""
-
-    from cyrenza.knowledge.retrieval import firm_knowledge_search
-    from cyrenza.rag.embeddings import embed_text
-
-    hits = await firm_knowledge_search(
-        query_vector=embed_text(query),
-        query_text=query,
-        tenant_id=ctx.tenant_id,
-        user_id=ctx.user_id,
-        workspace_id=ctx.workspace_id,
-        top_k=max(1, min(limit, 20)),
-        firm_only=True,
-        db=ctx.db,
-    )
-    shaped = []
-    for hit in hits:
-        artifact_id = str(
-            hit.get("artifact_id")
-            or hit.get("source_file_id")
-            or hit.get("id")
-            or ""
-        )
-        deal_id = str(hit.get("deal_id") or "")
-        marker = _build_firm_marker(artifact_id, deal_id, query)
-        row = {
-            "artifact_id": artifact_id,
-            "deal_id": deal_id or None,
-            "title": hit.get("title") or hit.get("filename") or "Prior firm deliverable",
-            "snippet": str(hit.get("content") or hit.get("text") or "")[:500],
-            "score": float(hit.get("score") or 0.0),
-        }
-        if marker:
-            row["citation_marker"] = marker
-        shaped.append(row)
-    if ctx.deal_id:
-        shaped.sort(key=lambda row: row.get("deal_id") != ctx.deal_id)
-    return shaped[:limit]
-
-
-def _record(row: FirmIntelligenceRecordRow) -> dict[str, Any]:
-    source_links = row.source_links or {}
-    artifact_id = str(
-        source_links.get("artifact_id")
-        or source_links.get("memo_artifact_id")
-        or source_links.get("production_artifact_id")
-        or ""
-    )
-    marker = _build_firm_marker(
-        artifact_id,
-        str(row.deal_id or ""),
-        row.title,
-    )
-    family = (
-        "standards"
-        if row.record_type in LEGACY_FAMILIES["firm_playbook"]
-        else "performance"
-        if row.record_type in LEGACY_FAMILIES["outcomes"]
-        else "precedent"
-    )
-    payload = {
+def _canonical_publication(
+    row: FirmIntelligenceRecordRow,
+) -> dict[str, Any]:
+    metadata = publication_metadata(row)
+    snapshot = publication_snapshot(row)
+    family = str(metadata.get("family") or "")
+    marker = _build_firm_marker(row.id, family, row.title)
+    result = {
         "record_id": row.id,
-        "record_kind": "record",
+        "record_kind": family,
         "family": family,
-        "workspace_id": row.workspace_id,
-        "deal_id": row.deal_id, "record_type": row.record_type,
-        "title": row.title, "summary": row.summary, "content": row.content or {},
-        "source_links": source_links, "tags": row.tags or [],
-        "asset_class": row.asset_class, "deal_type": row.deal_type,
-        "market": {"city": row.city, "region": row.region, "country_code": row.country_code},
+        "title": row.title,
+        "summary": row.summary,
+        "deal_type": row.deal_type,
+        "asset_class": row.asset_class,
+        "market": metadata["location"],
+        "decision": snapshot.get("decision"),
+        "performance_state": snapshot.get("performance_state"),
+        "snapshot": snapshot,
         "effective_at": row.effective_at,
-        "href": f"/firm-intelligence/precedent/records/{row.id}",
+        "published_at": metadata["published_at"],
+        "href": f"/firm-intelligence/{family}/{row.id}",
     }
     if marker:
-        payload["citation_marker"] = marker
-    return payload
+        result["citation_marker"] = marker
+    return result
+
+
+def _publication_matches(
+    row: FirmIntelligenceRecordRow,
+    *,
+    search_text: str,
+    market: str,
+    asset_class: str,
+    deal_type: str,
+    decision: str,
+) -> bool:
+    snapshot = publication_snapshot(row)
+    if search_text and search_text.casefold() not in (
+        f"{row.title} {row.summary}"
+    ).casefold():
+        return False
+    if asset_class and row.asset_class != asset_class:
+        return False
+    if deal_type and row.deal_type != deal_type:
+        return False
+    if decision and snapshot.get("decision") != decision:
+        return False
+    if market:
+        place = " ".join(
+            str(value or "")
+            for value in (row.city, row.region, row.country_code)
+        ).casefold()
+        if market.casefold() not in place:
+            return False
+    return True
+
+
+def _rank_published_precedent(
+    row: FirmIntelligenceRecordRow,
+    *,
+    deal: DealRow,
+    property_row: PropertyRow | None,
+) -> tuple[FirmIntelligenceRecordRow, float, list[str]]:
+    """Rank only the deliberately published classification snapshot."""
+
+    score = 0.05
+    reasons: list[str] = []
+    if row.deal_type == deal.deal_type:
+        score += 0.45
+        reasons.append("same Deal type")
+    if property_row and row.asset_class == property_row.asset_class:
+        score += 0.25
+        reasons.append("same asset class")
+    if property_row and row.country_code == property_row.country_code:
+        score += 0.10
+        reasons.append("same country")
+    if property_row and row.region and row.region == property_row.region:
+        score += 0.10
+        reasons.append("same region")
+    if property_row and row.city and row.city == property_row.city:
+        score += 0.05
+        reasons.append("same city")
+    return row, min(score, 1.0), reasons
 
 
 def _firm_record_presentation(
@@ -1096,15 +810,13 @@ def _precedent_presentation(
             {"key": "comparability", "label": "Comparability", "align": "right"},
         ],
         "rows": [{
-            "id": precedent.get("precedent_id"),
-            "href": (
-                f"/firm-intelligence/precedent/underwriting/{precedent.get('precedent_id')}"
-            ),
+            "id": precedent.get("record_id") or precedent.get("precedent_id"),
+            "href": precedent.get("href"),
             "values": {
-                "deal": precedent.get("deal_name") or precedent.get("property_name") or "Prior Deal",
+                "deal": precedent.get("title") or "Published precedent",
                 "decision": _human_label(precedent.get("decision")) or "—",
                 "asset_class": _human_label(precedent.get("asset_class")) or "—",
-                "decided": _json_date(precedent.get("decided_at")),
+                "decided": _json_date(precedent.get("effective_at")),
                 "comparability": f"{round(float(precedent.get('comparability_score') or 0) * 100)}%",
             },
         } for precedent in precedents[:25]],
@@ -1143,18 +855,6 @@ def _build_firm_marker(
 
     qualifier = clean(deal_or_topic) or clean(topic) or "firm-prior"
     return f"[FIRM:{aid}:{qualifier}]"
-
-
-def _precedent(row: DealUnderwritingPrecedentRow, score: float, reasons: list[str]) -> dict[str, Any]:
-    return {
-        "precedent_id": row.id, "deal_id": row.deal_id,
-        "deal_name": row.deal_name, "property_name": row.property_name,
-        "deal_type": row.deal_type, "asset_class": row.asset_class,
-        "decision": row.decision, "recommendation": row.recommendation,
-        "conditions": row.conditions or [], "base_metrics": row.base_metrics or {},
-        "comparability_score": score, "match_reasons": reasons,
-        "decided_at": row.decided_at,
-    }
 
 
 __all__ = ["FirmIntelligenceTool"]

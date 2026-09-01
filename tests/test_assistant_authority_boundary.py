@@ -10,9 +10,8 @@ from cyrenza.tools.deal_intake import DealIntakeTool
 from cyrenza.tools.deal_valuation import DealValuationTool
 from cyrenza.tools.document_intelligence import DocumentIntelligenceTool
 from cyrenza.tools.firm_intelligence import FirmIntelligenceTool
-from cyrenza.tools.professional_work import ProfessionalWorkTool
 from cyrenza.tools.property_surveillance import PropertySurveillanceTool
-from cyrenza.tools.review_tools import EvidenceReviewTool, TabularReviewTool
+from cyrenza.tools.review_tools import EvidenceReviewTool, TabularAssistantTool
 
 
 def _actions(tool) -> set[str]:
@@ -29,9 +28,6 @@ def test_reserved_authority_is_absent_from_every_model_schema() -> None:
     assert not {"approve_period", "add_covenant", "open_lifecycle_deal"} & _actions(
         PropertySurveillanceTool()
     )
-    assert not {"complete", "cancel", "approve", "accept"} & _actions(
-        ProfessionalWorkTool()
-    )
     assert not {
         "approve_candidate", "confirm_classification", "decide_relationship",
         "resolve_exception",
@@ -41,7 +37,7 @@ def test_reserved_authority_is_absent_from_every_model_schema() -> None:
     } & _actions(EvidenceReviewTool())
     assert not {
         "review", "verify", "lock", "promote", "resolve_comment",
-    } & _actions(TabularReviewTool())
+    } & _actions(TabularAssistantTool())
 
 
 @pytest.mark.asyncio
@@ -88,7 +84,7 @@ async def test_direct_reserved_calls_fail_even_if_model_invents_action(
         (DealDecisionTool(), {"action": "finalize"}),
         (DocumentIntelligenceTool(), {"action": "approve_candidate"}),
         (EvidenceReviewTool(), {"action": "approve_row"}),
-        (TabularReviewTool(), {"action": "promote"}),
+        (TabularAssistantTool(), {"action": "promote"}),
         (PropertySurveillanceTool(), {"action": "approve_period"}),
     ]
     for tool, args in calls:

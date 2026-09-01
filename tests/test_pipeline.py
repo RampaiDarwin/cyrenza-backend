@@ -10,7 +10,13 @@ from sqlalchemy import select
 
 from cyrenza.llm.providers import BlockDelta, BlockStart, BlockStop, MessageEnd
 from cyrenza.llm.registry import get_model
-from cyrenza.models import ChatRequest
+from cyrenza.models import (
+    ChatRequest,
+    TenantRow,
+    UserRow,
+    WorkspaceMemberRow,
+    WorkspaceRow,
+)
 from cyrenza.pipeline.stream import run_pipeline
 
 
@@ -39,7 +45,8 @@ async def _provider(text: str, calls: list[dict] | None = None):
         yield BlockStop()
     yield MessageEnd(
         stop_reason="tool_use" if calls else "end_turn",
-        input_tokens=20, output_tokens=10,
+        input_tokens=20,
+        output_tokens=10,
     )
 
 
@@ -59,20 +66,27 @@ def _stream(rounds: list[tuple[str, list[dict] | None]]):
 
 @pytest.mark.asyncio
 async def test_basic_message_streams_as_one_cyrenza(
-    agent_registry, db_session, mock_redis, auth_context,
+    agent_registry,
+    db_session,
+    mock_redis,
+    auth_context,
 ) -> None:
     mocked = _stream([("A cap rate is NOI divided by value.", None)])
-    request = ChatRequest(
-        message="What is a cap rate?", workspace_id="test-ws", agent_id="test-analyst",
-    )
+    request = ChatRequest(message="What is a cap rate?", workspace_id="test-ws")
     with (
         patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=mocked),
         patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock),
     ):
-        frames = [frame async for frame in run_pipeline(
-            request=request, auth=auth_context, registry=agent_registry,
-            db=db_session, redis=mock_redis,
-        )]
+        frames = [
+            frame
+            async for frame in run_pipeline(
+                request=request,
+                auth=auth_context,
+                registry=agent_registry,
+                db=db_session,
+                redis=mock_redis,
+            )
+        ]
     parsed = _events(frames)
     kinds = {item["event"] for item in parsed}
     assert {"message_start", "content_block_delta", "message_delta", "message_stop"} <= kinds
@@ -84,23 +98,63 @@ async def test_basic_message_streams_as_one_cyrenza(
 
 @pytest.mark.asyncio
 async def test_domain_action_executes_and_streams_one_working_log_item(
-    agent_registry, db_session, mock_redis, auth_context,
+    agent_registry,
+    db_session,
+    mock_redis,
+    auth_context,
 ) -> None:
-    mocked = _stream([
-        ("", [{"id": "intake", "name": "deal_intake", "input": {"action": "list"}}]),
-        ("There are no Deal intakes in this workspace.", None),
-    ])
-    request = ChatRequest(
-        message="List Deal intakes.", workspace_id="test-ws", agent_id="test-analyst",
+    db_session.add_all(
+        [
+            TenantRow(
+                id=auth_context.tenant_id,
+                name="Test Tenant",
+                slug="test-tenant-pipeline",
+            ),
+            UserRow(
+                id=auth_context.user_id,
+                tenant_id=auth_context.tenant_id,
+                email="pipeline-test@cyrenza.com",
+                role="user",
+            ),
+            WorkspaceRow(
+                id="test-ws-001",
+                tenant_id=auth_context.tenant_id,
+                name="Pipeline Workspace",
+                slug="pipeline-workspace",
+                owner_id=auth_context.user_id,
+                is_personal=True,
+            ),
+            WorkspaceMemberRow(
+                id="test-pipeline-member",
+                tenant_id=auth_context.tenant_id,
+                workspace_id="test-ws-001",
+                user_id=auth_context.user_id,
+                role="owner",
+            ),
+        ]
     )
+    await db_session.commit()
+    mocked = _stream(
+        [
+            ("", [{"id": "intake", "name": "deal_intake", "input": {"action": "list"}}]),
+            ("There are no Deal intakes in this workspace.", None),
+        ]
+    )
+    request = ChatRequest(message="List Deal intakes.", workspace_id="test-ws-001")
     with (
         patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=mocked),
         patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock),
     ):
-        frames = [frame async for frame in run_pipeline(
-            request=request, auth=auth_context, registry=agent_registry,
-            db=db_session, redis=mock_redis,
-        )]
+        frames = [
+            frame
+            async for frame in run_pipeline(
+                request=request,
+                auth=auth_context,
+                registry=agent_registry,
+                db=db_session,
+                redis=mock_redis,
+            )
+        ]
     parsed = _events(frames)
     starts = [item for item in parsed if item["event"] == "content_block_start"]
     assert any(item["data"].get("content_block", {}).get("name") == "deal_intake" for item in starts)
@@ -113,28 +167,35 @@ async def test_domain_action_executes_and_streams_one_working_log_item(
 
 @pytest.mark.asyncio
 async def test_removed_low_level_tool_fails_closed_without_leaking_product_ui(
-    agent_registry, db_session, mock_redis, auth_context,
+    agent_registry,
+    db_session,
+    mock_redis,
+    auth_context,
 ) -> None:
-    mocked = _stream([
-        ("", [{"id": "old", "name": "create_artifact", "input": {"title": "x"}}]),
-        ("I cannot create an ungoverned file.", None),
-    ])
-    request = ChatRequest(
-        message="Create a file.", workspace_id="test-ws", agent_id="test-analyst",
+    mocked = _stream(
+        [
+            ("", [{"id": "old", "name": "create_artifact", "input": {"title": "x"}}]),
+            ("I cannot create an ungoverned file.", None),
+        ]
     )
+    request = ChatRequest(message="Create a file.", workspace_id="test-ws")
     with (
         patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=mocked),
         patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock),
     ):
-        frames = [frame async for frame in run_pipeline(
-            request=request, auth=auth_context, registry=agent_registry,
-            db=db_session, redis=mock_redis,
-        )]
+        frames = [
+            frame
+            async for frame in run_pipeline(
+                request=request,
+                auth=auth_context,
+                registry=agent_registry,
+                db=db_session,
+                redis=mock_redis,
+            )
+        ]
     parsed = _events(frames)
     assert not any(
-        item["event"] == "tool_result"
-        and item["data"].get("tool_name") == "create_artifact"
-        for item in parsed
+        item["event"] == "tool_result" and item["data"].get("tool_name") == "create_artifact" for item in parsed
     )
     assert not any(
         item["event"] == "content_block_start"
@@ -146,7 +207,10 @@ async def test_removed_low_level_tool_fails_closed_without_leaking_product_ui(
 
 @pytest.mark.asyncio
 async def test_model_cannot_confirm_authoritative_deal_intake(
-    agent_registry, db_session, mock_redis, auth_context,
+    agent_registry,
+    db_session,
+    mock_redis,
+    auth_context,
 ) -> None:
     """A model-invented confirmation fails closed without creating a Deal."""
     from cyrenza.models import DealIntakeRow, DealRow
@@ -179,30 +243,39 @@ async def test_model_cannot_confirm_authoritative_deal_intake(
     db_session.add(intake)
     await db_session.commit()
 
-    mocked = _stream([
-        ("", [{
-            "id": "confirm-intake",
-            "name": "deal_intake",
-            "input": {"action": "confirm", "intake_id": intake.id},
-        }]),
-        ("Atlantic Quarter has been created as an acquisition Deal.", None),
-    ])
+    mocked = _stream(
+        [
+            (
+                "",
+                [
+                    {
+                        "id": "confirm-intake",
+                        "name": "deal_intake",
+                        "input": {"action": "confirm", "intake_id": intake.id},
+                    }
+                ],
+            ),
+            ("Atlantic Quarter has been created as an acquisition Deal.", None),
+        ]
+    )
     request = ChatRequest(
         message="Create the proposed Atlantic Quarter Deal.",
         workspace_id="test-ws",
-        agent_id="test-analyst",
     )
     with (
         patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=mocked),
         patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock),
     ):
-        frames = [frame async for frame in run_pipeline(
-            request=request,
-            auth=auth_context,
-            registry=agent_registry,
-            db=db_session,
-            redis=mock_redis,
-        )]
+        frames = [
+            frame
+            async for frame in run_pipeline(
+                request=request,
+                auth=auth_context,
+                registry=agent_registry,
+                db=db_session,
+                redis=mock_redis,
+            )
+        ]
 
     parsed = _events(frames)
     result = next(item for item in parsed if item["event"] == "tool_result")
@@ -212,7 +285,5 @@ async def test_model_cannot_confirm_authoritative_deal_intake(
     stored_intake = await db_session.get(DealIntakeRow, intake.id)
     assert stored_intake.status == "ready_for_confirmation"
     assert stored_intake.confirmed_deal_id is None
-    assert await db_session.scalar(
-        select(DealRow).where(DealRow.tenant_id == auth_context.tenant_id)
-    ) is None
+    assert await db_session.scalar(select(DealRow).where(DealRow.tenant_id == auth_context.tenant_id)) is None
     assert mocked.count() == 2

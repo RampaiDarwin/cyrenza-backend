@@ -2,14 +2,14 @@
 
 import asyncio
 import base64
-from datetime import UTC, date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
-from sqlalchemy import and_, or_, select
+from sqlalchemy import or_, select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import (
@@ -32,6 +32,9 @@ from cyrenza.models import (
     VaultFileMutationResponse,
     VaultFileRestoreResponse,
     VaultFileVersionResponse,
+    VaultFolderImportItemRow,
+    VaultFolderImportResponse,
+    VaultFolderImportRow,
     VaultFolderRestoreResponse,
     VaultReindexResponse,
     VaultSignedURLResponse,
@@ -107,6 +110,18 @@ async def create_vault_folder(
 
     # Workspace membership + EDITOR role enforcement.
     await require_workspace_member(ws_id, auth, session, min_role="editor")
+    if parent_id:
+        from cyrenza.vault.acl import authorized_vault_folder
+
+        parent_folder = await authorized_vault_folder(
+            tenant_id=auth.tenant_id,
+            user_id=auth.user_id,
+            folder_id=parent_id,
+            db=session,
+            tenant_role=auth.role,
+        )
+        if parent_folder is None or str(parent_folder.workspace_id) != str(ws_id):
+            raise HTTPException(404, "Parent folder not found")
 
     folder = await folder_helpers.create_folder(
         name=name,
@@ -148,8 +163,6 @@ async def list_vault_folders(
     Tranche 4 rewrite: reads exclusively from ``vault_folders``. The
     legacy implicit-folder discovery + hash-id resolution is gone.
     """
-    from cyrenza.vault import folders as folder_helpers
-
     # Workspace membership enforcement (read-only — VIEWER suffices).
     await require_workspace_member(workspace_id, auth, session, min_role="viewer")
 
@@ -159,24 +172,41 @@ async def list_vault_folders(
         effective_parent = None
 
     if effective_parent is not None:
-        # Validate the parent exists in this workspace; surfaces 404
-        # cleanly instead of silently returning an empty list.
-        await folder_helpers.get_folder_or_404(
-            effective_parent, auth.tenant_id, workspace_id, session,
+        from cyrenza.vault.acl import authorized_vault_folder
+
+        parent_folder = await authorized_vault_folder(
+            tenant_id=auth.tenant_id,
+            user_id=auth.user_id,
+            folder_id=effective_parent,
+            db=session,
+            tenant_role=auth.role,
         )
+        if (
+            parent_folder is None
+            or str(parent_folder.workspace_id) != str(workspace_id)
+        ):
+            raise HTTPException(404, "Folder not found")
 
-    children = await folder_helpers.list_children(
-        workspace_id=workspace_id,
+    from cyrenza.vault.acl import authorized_vault_folders
+
+    children = await authorized_vault_folders(
         tenant_id=auth.tenant_id,
-        parent_id=effective_parent,
+        workspace_id=workspace_id,
+        user_id=auth.user_id,
         db=session,
+        parent_id=effective_parent,
+        tenant_role=auth.role,
     )
 
-    file_counts = await folder_helpers.file_count_by_folder(
-        workspace_id=workspace_id, tenant_id=auth.tenant_id, db=session,
+    file_counts = await _authorized_file_counts_by_folder(
+        workspace_id=workspace_id,
+        auth=auth,
+        session=session,
     )
-    subfolder_counts = await folder_helpers.subfolder_count_by_parent(
-        workspace_id=workspace_id, tenant_id=auth.tenant_id, db=session,
+    subfolder_counts = await _authorized_subfolder_counts_by_parent(
+        workspace_id=workspace_id,
+        auth=auth,
+        session=session,
     )
 
     return [
@@ -205,24 +235,30 @@ async def get_vault_folder(
 ):
     """Return one durable folder plus its complete breadcrumb chain."""
     from cyrenza.models import VaultFolderRow
-    from cyrenza.vault import folders as folder_helpers
+    from cyrenza.vault.acl import authorized_vault_folder
 
-    folder = await session.get(VaultFolderRow, folder_id)
-    if (
-        folder is None
-        or folder.tenant_id != auth.tenant_id
-        or folder.deleted_at is not None
-    ):
+    folder = await authorized_vault_folder(
+        tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
+        folder_id=folder_id,
+        db=session,
+        tenant_role=auth.role,
+    )
+    if folder is None:
         raise HTTPException(404, "Folder not found")
     await require_workspace_member(
         folder.workspace_id, auth, session, min_role="viewer",
     )
 
-    file_counts = await folder_helpers.file_count_by_folder(
-        workspace_id=folder.workspace_id, tenant_id=auth.tenant_id, db=session,
+    file_counts = await _authorized_file_counts_by_folder(
+        workspace_id=folder.workspace_id,
+        auth=auth,
+        session=session,
     )
-    subfolder_counts = await folder_helpers.subfolder_count_by_parent(
-        workspace_id=folder.workspace_id, tenant_id=auth.tenant_id, db=session,
+    subfolder_counts = await _authorized_subfolder_counts_by_parent(
+        workspace_id=folder.workspace_id,
+        auth=auth,
+        session=session,
     )
     breadcrumbs: list[dict[str, str]] = []
     current: VaultFolderRow | None = folder
@@ -252,6 +288,70 @@ async def get_vault_folder(
     }
 
 
+def _canonical_vault_work_uses(
+    canonical_rows: list[Any],
+) -> list[dict[str, Any]]:
+    uses = [{
+        "professional_work_id": row.id,
+        "deal_id": row.deal_context_id,
+        "title": row.title,
+        "assignment_type": row.assignment_type,
+        "status": row.status,
+    } for row in canonical_rows]
+    return sorted(uses, key=lambda item: (item["title"], item["professional_work_id"]))
+
+
+async def _authorized_file_counts_by_folder(
+    *,
+    workspace_id: str,
+    auth: AuthContext,
+    session: Any,
+) -> dict[str | None, int]:
+    """Count only files the current caller may actually retrieve.
+
+    Folder metadata must not become a side channel for confidential files or
+    Deal evidence hidden behind an ethical wall.  Reusing the canonical Vault
+    resolver also keeps the count's readiness/deletion/version semantics
+    aligned with the file list.
+    """
+    from cyrenza.vault.acl import authorized_vault_files
+
+    rows = await authorized_vault_files(
+        tenant_id=auth.tenant_id,
+        workspace_id=workspace_id,
+        user_id=auth.user_id,
+        db=session,
+        latest_only=True,
+        tenant_role=auth.role,
+    )
+    counts: dict[str | None, int] = {}
+    for row in rows:
+        counts[row.folder_id] = counts.get(row.folder_id, 0) + 1
+    return counts
+
+
+async def _authorized_subfolder_counts_by_parent(
+    *,
+    workspace_id: str,
+    auth: AuthContext,
+    session: Any,
+) -> dict[str | None, int]:
+    """Count only folder metadata the current caller is allowed to know."""
+    from cyrenza.vault.acl import authorized_vault_folders
+
+    rows = await authorized_vault_folders(
+        tenant_id=auth.tenant_id,
+        workspace_id=workspace_id,
+        user_id=auth.user_id,
+        db=session,
+        tenant_role=auth.role,
+    )
+    counts: dict[str | None, int] = {}
+    for row in rows:
+        counts[row.parent_id] = counts.get(row.parent_id, 0) + 1
+    return counts
+
+
 @router.patch(
     "/vault/folders/{folder_id}", response_model=FolderMutationResponse,
 )
@@ -275,15 +375,17 @@ async def update_vault_folder(
     if not isinstance(body, dict):
         raise HTTPException(400, "Request body must be a JSON object")
 
-    folder = await folder_helpers.get_folder_or_404(
-        folder_id, auth.tenant_id, "", session,
-    ) if False else None
-    # Fetch via direct ORM for the update path so we have the workspace_id.
     from cyrenza.models import VaultFolderRow
-    folder = await session.get(VaultFolderRow, folder_id)
-    if folder is None or folder.tenant_id != auth.tenant_id:
-        raise HTTPException(404, f"Folder {folder_id!r} not found")
-    if folder.deleted_at is not None:
+    from cyrenza.vault.acl import authorized_vault_folder
+
+    folder = await authorized_vault_folder(
+        tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
+        folder_id=folder_id,
+        db=session,
+        tenant_role=auth.role,
+    )
+    if folder is None:
         raise HTTPException(404, f"Folder {folder_id!r} not found")
 
     # Workspace membership enforcement — derive workspace_id from the
@@ -297,6 +399,19 @@ async def update_vault_folder(
         raise HTTPException(403, "You do not have permission to edit this folder")
 
     if "parent_id" in body:
+        if body["parent_id"]:
+            parent_folder = await authorized_vault_folder(
+                tenant_id=auth.tenant_id,
+                user_id=auth.user_id,
+                folder_id=body["parent_id"],
+                db=session,
+                tenant_role=auth.role,
+            )
+            if (
+                parent_folder is None
+                or str(parent_folder.workspace_id) != str(folder.workspace_id)
+            ):
+                raise HTTPException(404, "Parent folder not found")
         await folder_helpers.move_folder(
             folder_id=folder_id,
             new_parent_id=body["parent_id"],
@@ -359,18 +474,28 @@ async def delete_vault_folder(
     """Soft-delete a folder. Cascades to subfolders + files."""
     from cyrenza.models import VaultFileRow, VaultFolderRow
     from cyrenza.vault import folders as folder_helpers
+    from cyrenza.vault.acl import authorized_vault_folder
 
-    folder = await session.get(VaultFolderRow, folder_id)
-    if folder is None or folder.tenant_id != auth.tenant_id:
+    folder = await authorized_vault_folder(
+        tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
+        folder_id=folder_id,
+        db=session,
+        include_deleted=True,
+        tenant_role=auth.role,
+    )
+    if folder is None:
         raise HTTPException(404, "Folder not found")
     if folder.deleted_at is not None:
-        return  # Already deleted; idempotent 204.
+        return
 
     # Workspace membership enforcement — derive workspace_id from folder.
     # Delete is destructive; require EDITOR.
     await require_workspace_member(
         folder.workspace_id, auth, session, min_role="editor",
     )
+    if auth.role not in ("admin", "owner") and folder.owner_id != auth.user_id:
+        raise HTTPException(403, "You do not have permission to delete this folder")
 
     subtree_ids = list((await session.scalars(
         select(VaultFolderRow.id).where(
@@ -381,14 +506,33 @@ async def delete_vault_folder(
             | (VaultFolderRow.path.like(f"{folder.path}/%")),
         )
     )).all())
-    affected_file_ids = list((await session.scalars(
-        select(VaultFileRow.id).where(
+    affected_files = list((await session.scalars(
+        select(VaultFileRow).where(
             VaultFileRow.tenant_id == auth.tenant_id,
             VaultFileRow.workspace_id == folder.workspace_id,
             VaultFileRow.folder_id.in_(subtree_ids),
             VaultFileRow.deleted_at.is_(None),
         )
     )).all())
+    from cyrenza.vault.acl import authorized_vault_files
+
+    authorized_files = await authorized_vault_files(
+        tenant_id=auth.tenant_id,
+        workspace_id=folder.workspace_id,
+        user_id=auth.user_id,
+        db=session,
+        requested_ids=[str(row.id) for row in affected_files],
+        latest_only=False,
+        include_pending=True,
+        tenant_role=auth.role,
+    )
+    if {str(row.id) for row in authorized_files} != {
+        str(row.id) for row in affected_files
+    }:
+        # Never partially delete a hierarchy: that would reveal which child
+        # crossed a confidentiality boundary and leave a corrupt folder tree.
+        raise HTTPException(404, "Folder not found")
+    affected_file_ids = [str(row.id) for row in authorized_files]
 
     await folder_helpers.soft_delete_folder(
         folder_id=folder_id,
@@ -412,10 +556,18 @@ async def delete_vault_file(
     """Soft-delete a file. Moves to trash with 30-day retention."""
     from datetime import datetime
 
-    from cyrenza.models import VaultFileRow
+    from cyrenza.vault.acl import authorized_vault_file
 
-    file_row = await session.get(VaultFileRow, file_id)
-    if not file_row or file_row.tenant_id != auth.tenant_id:
+    file_row = await authorized_vault_file(
+        tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
+        file_id=file_id,
+        db=session,
+        latest_only=False,
+        include_pending=True,
+        tenant_role=auth.role,
+    )
+    if file_row is None:
         raise HTTPException(404, "File not found")
     if file_row.deleted_at:
         raise HTTPException(404, "File already deleted")
@@ -487,6 +639,7 @@ async def list_trash(
     from sqlalchemy import select
 
     from cyrenza.models import VaultFileRow
+    from cyrenza.vault.acl import apply_vault_acl_with_walls
     from cyrenza.vault.queries import folder_paths_for_ids
 
     # Workspace membership enforcement (read-only).
@@ -502,8 +655,15 @@ async def list_trash(
         .order_by(VaultFileRow.deleted_at.desc())
         .limit(200)
     )
+    stmt, visible_row = await apply_vault_acl_with_walls(
+        stmt,
+        auth,
+        session,
+        include_deleted=True,
+        include_pending=True,
+    )
     result = await session.execute(stmt)
-    files = list(result.scalars().all())
+    files = [row for row in result.scalars().all() if visible_row(row)]
     folder_ids = {file_row.folder_id for file_row in files if file_row.folder_id}
     folder_paths = await folder_paths_for_ids(session, folder_ids)
     return [
@@ -540,18 +700,28 @@ async def list_trashed_folders(
     the root. This keeps a cascade delete reversible without flooding Trash
     with every nested folder.
     """
-    from cyrenza.models import VaultFileRow, VaultFolderRow
+    from cyrenza.models import VaultFileRow
 
     await require_workspace_member(
         workspace_id, auth, session, min_role="viewer",
     )
-    deleted_folders = list((await session.scalars(
-        select(VaultFolderRow).where(
-            VaultFolderRow.tenant_id == auth.tenant_id,
-            VaultFolderRow.workspace_id == workspace_id,
-            VaultFolderRow.deleted_at.is_not(None),
-        ).order_by(VaultFolderRow.deleted_at.desc())
-    )).all())
+    from cyrenza.vault.acl import authorized_vault_folders
+
+    deleted_folders = [
+        row for row in await authorized_vault_folders(
+            tenant_id=auth.tenant_id,
+            workspace_id=workspace_id,
+            user_id=auth.user_id,
+            db=session,
+            include_deleted=True,
+            tenant_role=auth.role,
+        )
+        if row.deleted_at is not None
+    ]
+    deleted_folders.sort(
+        key=lambda row: row.deleted_at or datetime.min.replace(tzinfo=UTC),
+        reverse=True,
+    )
     if not deleted_folders:
         return []
 
@@ -560,13 +730,23 @@ async def list_trashed_folders(
         row for row in deleted_folders
         if row.parent_id is None or row.parent_id not in deleted_by_id
     ]
-    deleted_files = list((await session.scalars(
-        select(VaultFileRow).where(
+    from cyrenza.vault.acl import apply_vault_acl_with_walls
+    deleted_file_stmt = select(VaultFileRow).where(
             VaultFileRow.tenant_id == auth.tenant_id,
             VaultFileRow.workspace_id == workspace_id,
             VaultFileRow.deleted_at.is_not(None),
         )
-    )).all())
+    deleted_file_stmt, visible_row = await apply_vault_acl_with_walls(
+        deleted_file_stmt,
+        auth,
+        session,
+        include_deleted=True,
+        include_pending=True,
+    )
+    deleted_files = [
+        row for row in (await session.scalars(deleted_file_stmt)).all()
+        if visible_row(row)
+    ]
     response: list[dict[str, Any]] = []
     for root in roots:
         subtree = [
@@ -577,6 +757,8 @@ async def list_trashed_folders(
         retained_files = sum(
             file_row.folder_id in subtree_ids for file_row in deleted_files
         )
+        deleted_at = root.deleted_at
+        assert deleted_at is not None
         response.append({
             "folder_id": root.id,
             "name": root.name,
@@ -584,7 +766,7 @@ async def list_trashed_folders(
             "parent_id": root.parent_id,
             "deleted_at": root.deleted_at,
             "deleted_by": root.deleted_by,
-            "purge_at": root.deleted_at + timedelta(days=30),
+            "purge_at": deleted_at + timedelta(days=30),
             "retained_folder_count": len(subtree),
             "retained_file_count": retained_files,
         })
@@ -657,10 +839,19 @@ async def restore_vault_file(
     session=Depends(get_session),
 ):
     """Restore a soft-deleted file from trash."""
-    from cyrenza.models import VaultFileRow, VaultFolderRow
+    from cyrenza.vault.acl import authorized_vault_file
 
-    file_row = await session.get(VaultFileRow, file_id)
-    if not file_row or file_row.tenant_id != auth.tenant_id:
+    file_row = await authorized_vault_file(
+        tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
+        file_id=file_id,
+        db=session,
+        latest_only=False,
+        include_deleted=True,
+        include_pending=True,
+        tenant_role=auth.role,
+    )
+    if file_row is None:
         raise HTTPException(404, "File not found")
 
     # Workspace membership enforcement — restore is mutating; require EDITOR.
@@ -673,8 +864,16 @@ async def restore_vault_file(
 
     restored_to_root = False
     if file_row.folder_id:
-        folder = await session.get(VaultFolderRow, file_row.folder_id)
-        if folder is None or folder.deleted_at is not None:
+        from cyrenza.vault.acl import authorized_vault_folder
+
+        folder = await authorized_vault_folder(
+            tenant_id=auth.tenant_id,
+            user_id=auth.user_id,
+            folder_id=file_row.folder_id,
+            db=session,
+            tenant_role=auth.role,
+        )
+        if folder is None:
             file_row.folder_id = None
             restored_to_root = True
     file_row.deleted_at = None
@@ -701,9 +900,17 @@ async def restore_vault_folder(
 ):
     """Restore a soft-deleted folder subtree and its retained files."""
     from cyrenza.models import VaultFileRow, VaultFolderRow
+    from cyrenza.vault.acl import authorized_vault_folder, authorized_vault_folders
 
-    folder = await session.get(VaultFolderRow, folder_id)
-    if folder is None or folder.tenant_id != auth.tenant_id:
+    folder = await authorized_vault_folder(
+        tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
+        folder_id=folder_id,
+        db=session,
+        include_deleted=True,
+        tenant_role=auth.role,
+    )
+    if folder is None:
         raise HTTPException(404, "Folder not found")
     await require_workspace_member(
         folder.workspace_id, auth, session, min_role="editor",
@@ -717,7 +924,7 @@ async def restore_vault_folder(
         if parent is None or parent.deleted_at is not None:
             folder.parent_id = None
             restored_to_root = True
-    subtree = list((await session.scalars(
+    candidate_subtree = list((await session.scalars(
         select(VaultFolderRow).where(
             VaultFolderRow.tenant_id == auth.tenant_id,
             VaultFolderRow.workspace_id == folder.workspace_id,
@@ -725,8 +932,21 @@ async def restore_vault_folder(
             | (VaultFolderRow.path.like(f"{folder.path}/%")),
         )
     )).all())
+    subtree = await authorized_vault_folders(
+        tenant_id=auth.tenant_id,
+        workspace_id=folder.workspace_id,
+        user_id=auth.user_id,
+        db=session,
+        requested_ids=[str(row.id) for row in candidate_subtree],
+        include_deleted=True,
+        tenant_role=auth.role,
+    )
+    if {str(row.id) for row in subtree} != {
+        str(row.id) for row in candidate_subtree
+    }:
+        raise HTTPException(404, "Folder not found")
     subtree_ids = [row.id for row in subtree]
-    files = list((await session.scalars(
+    candidate_files = list((await session.scalars(
         select(VaultFileRow).where(
             VaultFileRow.tenant_id == auth.tenant_id,
             VaultFileRow.workspace_id == folder.workspace_id,
@@ -734,6 +954,22 @@ async def restore_vault_folder(
             VaultFileRow.deleted_at.is_not(None),
         )
     )).all())
+    from cyrenza.vault.acl import authorized_vault_files
+    files = await authorized_vault_files(
+        tenant_id=auth.tenant_id,
+        workspace_id=folder.workspace_id,
+        user_id=auth.user_id,
+        db=session,
+        requested_ids=[str(row.id) for row in candidate_files],
+        latest_only=False,
+        include_deleted=True,
+        include_pending=True,
+        tenant_role=auth.role,
+    )
+    if {str(row.id) for row in files} != {
+        str(row.id) for row in candidate_files
+    }:
+        raise HTTPException(404, "Folder not found")
     for row in subtree:
         row.deleted_at = None
         row.deleted_by = None
@@ -773,7 +1009,8 @@ async def reindex_vault_file(
     Admin / owner only — same gate as other privileged vault writes.
     """
 
-    from cyrenza.models import PendingIngestionRow, VaultFileRow
+    from cyrenza.models import PendingIngestionRow
+    from cyrenza.vault.acl import authorized_vault_file
 
     if auth.role not in ("admin", "owner"):
         raise HTTPException(
@@ -781,8 +1018,16 @@ async def reindex_vault_file(
             "Only tenant admins or the owner can reindex vault files",
         )
 
-    file_row = await session.get(VaultFileRow, file_id)
-    if not file_row or file_row.tenant_id != auth.tenant_id:
+    file_row = await authorized_vault_file(
+        tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
+        file_id=file_id,
+        db=session,
+        latest_only=False,
+        include_pending=True,
+        tenant_role=auth.role,
+    )
+    if file_row is None:
         raise HTTPException(404, "File not found")
     if file_row.deleted_at is not None:
         raise HTTPException(410, "File is deleted; restore it before reindexing")
@@ -865,15 +1110,23 @@ async def list_file_versions(
     from sqlalchemy import or_, select
 
     from cyrenza.models import VaultFileRow
+    from cyrenza.vault.acl import authorized_vault_file, authorized_vault_files
 
-    # Get the requested file
-    file_row = await session.get(VaultFileRow, file_id)
-    if not file_row or file_row.tenant_id != auth.tenant_id:
+    file_row = await authorized_vault_file(
+        tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
+        file_id=file_id,
+        db=session,
+        latest_only=False,
+        tenant_role=auth.role,
+    )
+    if file_row is None:
         raise HTTPException(404, "File not found")
-
-    # Workspace membership enforcement — read-only.
     await require_workspace_member(
-        file_row.workspace_id, auth, session, min_role="viewer",
+        file_row.workspace_id,
+        auth,
+        session,
+        min_role="viewer",
     )
 
     # Find all versions: walk the parent chain + children
@@ -899,7 +1152,17 @@ async def list_file_versions(
         .order_by(VaultFileRow.version.desc())
     )
     result = await session.execute(stmt)
-    versions = result.scalars().all()
+    candidate_versions = result.scalars().all()
+    versions = await authorized_vault_files(
+        tenant_id=auth.tenant_id,
+        workspace_id=file_row.workspace_id,
+        user_id=auth.user_id,
+        db=session,
+        requested_ids=[str(row.id) for row in candidate_versions],
+        latest_only=False,
+        tenant_role=auth.role,
+    )
+    versions.sort(key=lambda row: row.version, reverse=True)
 
     return [
         {
@@ -919,34 +1182,26 @@ async def get_vault_file(
     session=Depends(get_session),
 ):
     """Return canonical file metadata and every CRE Deal link."""
-    from cyrenza.models import (
-        VaultFileRow,
-        VaultFolderRow,
-    )
+    from cyrenza.models import VaultFolderRow
+    from cyrenza.vault.acl import authorized_vault_file
     from cyrenza.vault.queries import deal_links_for_file
 
-    file_row = await session.get(VaultFileRow, file_id)
-    if (
-        file_row is None
-        or file_row.tenant_id != auth.tenant_id
-        or file_row.deleted_at is not None
-        or not file_row.is_latest
-    ):
+    file_row = await authorized_vault_file(
+        tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
+        file_id=file_id,
+        db=session,
+        latest_only=True,
+        tenant_role=auth.role,
+    )
+    if file_row is None:
         raise HTTPException(404, "File not found")
     await require_workspace_member(
-        file_row.workspace_id, auth, session, min_role="viewer",
+        file_row.workspace_id,
+        auth,
+        session,
+        min_role="viewer",
     )
-    if auth.role not in ("admin", "owner"):
-        visible = (
-            file_row.access_level in (None, "workspace")
-            or file_row.owner_id == auth.user_id
-            or (
-                file_row.access_level == "restricted"
-                and auth.user_id in (file_row.allowed_users or [])
-            )
-        )
-        if not visible:
-            raise HTTPException(404, "File not found")
 
     folder = (
         await session.get(VaultFolderRow, file_row.folder_id)
@@ -1078,6 +1333,7 @@ async def search_vault(
 @router.get(
     "/vault/files/{file_id}/evidence",
     response_model=VaultEvidenceInspectionResponse,
+    include_in_schema=False,
 )
 async def inspect_vault_evidence(
     file_id: str,
@@ -1095,10 +1351,13 @@ async def inspect_vault_evidence(
         DealDocumentRelationshipRow,
         DealDocumentRow,
         DealProductionExceptionRow,
-        DealProfessionalWorkRow,
-        DealProfessionalWorkSubjectRow,
         DocumentCandidateFactRow,
         DocumentCandidateFactSourceRow,
+        ProfessionalWorkCandidateFactRow,
+        ProfessionalWorkCandidateFactSourceRow,
+        ProfessionalWorkDocumentInterpretationRunRow,
+        ProfessionalWorkDocumentRelationshipRow,
+        ProfessionalWorkEvidenceRow,
     )
 
     documents = list((await session.scalars(select(DealDocumentRow).where(
@@ -1144,6 +1403,82 @@ async def inspect_vault_evidence(
             "source_hash": source.source_hash,
         })
 
+    work_evidence = list((await session.scalars(
+        select(ProfessionalWorkEvidenceRow).where(
+            ProfessionalWorkEvidenceRow.tenant_id == auth.tenant_id,
+            ProfessionalWorkEvidenceRow.workspace_id == file_detail["workspace_id"],
+            ProfessionalWorkEvidenceRow.vault_file_id == file_id,
+        ).order_by(ProfessionalWorkEvidenceRow.admitted_at),
+    )).all())
+    candidate_work_ids = sorted({row.professional_work_id for row in work_evidence})
+    canonical_work_rows: list[Any] = []
+    from cyrenza.cre.work_authority import (
+        WorkAuthorityNotFoundError,
+        WorkEvidenceAccessError,
+        get_authorized_work,
+    )
+
+    async def authorized_work(work_id: str) -> Any | None:
+        try:
+            work = await get_authorized_work(
+                session,
+                work_id=work_id,
+                tenant_id=auth.tenant_id,
+                user_id=auth.user_id,
+                caller_role=auth.role,
+            )
+        except (WorkAuthorityNotFoundError, WorkEvidenceAccessError):
+            return None
+        if str(work.workspace_id) != str(file_detail["workspace_id"]):
+            return None
+        return work
+
+    for work_id in candidate_work_ids:
+        work = await authorized_work(work_id)
+        if work is not None:
+            canonical_work_rows.append(work)
+    canonical_work_ids = {str(row.id) for row in canonical_work_rows}
+    work_evidence = [
+        row for row in work_evidence
+        if str(row.professional_work_id) in canonical_work_ids
+    ]
+    work_evidence_ids = [row.id for row in work_evidence]
+    work_runs = list((await session.scalars(
+        select(ProfessionalWorkDocumentInterpretationRunRow).where(
+            ProfessionalWorkDocumentInterpretationRunRow.work_evidence_id.in_(
+                work_evidence_ids,
+            ),
+        ).order_by(
+            ProfessionalWorkDocumentInterpretationRunRow.work_evidence_id,
+            ProfessionalWorkDocumentInterpretationRunRow.created_at.desc(),
+        )
+    )).all()) if work_evidence_ids else []
+    latest_work_runs: dict[str, Any] = {}
+    for run in work_runs:
+        latest_work_runs.setdefault(run.work_evidence_id, run)
+    work_candidates = list((await session.scalars(
+        select(ProfessionalWorkCandidateFactRow).where(
+            ProfessionalWorkCandidateFactRow.work_evidence_id.in_(work_evidence_ids),
+        ).order_by(ProfessionalWorkCandidateFactRow.canonical_key)
+    )).all()) if work_evidence_ids else []
+    work_candidate_ids = [row.id for row in work_candidates]
+    work_candidate_source_rows = list((await session.scalars(
+        select(ProfessionalWorkCandidateFactSourceRow).where(
+            ProfessionalWorkCandidateFactSourceRow.candidate_fact_id.in_(
+                work_candidate_ids,
+            ),
+        ).order_by(ProfessionalWorkCandidateFactSourceRow.created_at)
+    )).all()) if work_candidate_ids else []
+    work_sources_by_candidate: dict[str, list[dict[str, Any]]] = {}
+    for source in work_candidate_source_rows:
+        work_sources_by_candidate.setdefault(source.candidate_fact_id, []).append({
+            "work_evidence_id": source.work_evidence_id,
+            "canonical_node_id": source.canonical_node_id,
+            "source_locator": source.source_locator or {},
+            "quoted_text": source.quoted_text,
+            "source_hash": source.source_hash,
+        })
+
     relationships = list((await session.scalars(select(DealDocumentRelationshipRow).where(
         DealDocumentRelationshipRow.tenant_id == auth.tenant_id,
         or_(
@@ -1151,14 +1486,19 @@ async def inspect_vault_evidence(
             DealDocumentRelationshipRow.to_document_id.in_(document_ids),
         ),
     ))).all()) if document_ids else []
-    work_subjects = list((await session.scalars(select(DealProfessionalWorkSubjectRow).where(
-        DealProfessionalWorkSubjectRow.tenant_id == auth.tenant_id,
-        DealProfessionalWorkSubjectRow.deal_document_id.in_(document_ids),
-    ))).all()) if document_ids else []
-    work_ids = sorted({row.professional_work_id for row in work_subjects})
-    work_rows = list((await session.scalars(select(DealProfessionalWorkRow).where(
-        DealProfessionalWorkRow.id.in_(work_ids),
-    ))).all()) if work_ids else []
+    work_relationships = list((await session.scalars(
+        select(ProfessionalWorkDocumentRelationshipRow).where(
+            ProfessionalWorkDocumentRelationshipRow.tenant_id == auth.tenant_id,
+            or_(
+                ProfessionalWorkDocumentRelationshipRow.from_work_evidence_id.in_(
+                    work_evidence_ids,
+                ),
+                ProfessionalWorkDocumentRelationshipRow.to_work_evidence_id.in_(
+                    work_evidence_ids,
+                ),
+            ),
+        )
+    )).all()) if work_evidence_ids else []
     packages = list((await session.scalars(select(DealDecisionPackageRow).where(
         DealDecisionPackageRow.tenant_id == auth.tenant_id,
         DealDecisionPackageRow.deal_id.in_({row.deal_id for row in documents}),
@@ -1194,7 +1534,33 @@ async def inspect_vault_evidence(
             "sources": sources_by_candidate.get(row.id, []),
         }
 
+    def work_fact(row: Any) -> dict[str, Any]:
+        return {
+            "candidate_fact_id": row.id,
+            "professional_work_id": row.professional_work_id,
+            "work_evidence_id": row.work_evidence_id,
+            "canonical_key": row.canonical_key,
+            "scope_type": row.scope_type,
+            "scope_id": row.scope_id,
+            "value": row.value,
+            "display_value": row.display_value,
+            "data_type": row.data_type,
+            "unit": row.unit,
+            "currency": row.currency,
+            "effective_date": row.effective_date,
+            "period": row.period or {},
+            "definition": row.definition,
+            "validation_status": row.validation_status,
+            "admission_status": row.admission_status,
+            "sources": work_sources_by_candidate.get(row.id, []),
+        }
+
     unresolved = [fact(row) for row in candidates if row.admission_status not in {"admitted", "rejected"}]
+    unresolved.extend(
+        work_fact(row)
+        for row in work_candidates
+        if row.admission_status not in {"admitted", "rejected"}
+    )
     unresolved.extend({
         "production_exception_id": row.id,
         "deal_id": row.deal_id,
@@ -1225,8 +1591,30 @@ async def inspect_vault_evidence(
                     "completed_at": latest_runs[row.id].completed_at,
                 } if row.id in latest_runs else None),
             } for row in documents],
+            "professional_work_evidence": [{
+                "work_evidence_id": row.id,
+                "professional_work_id": row.professional_work_id,
+                "vault_file_version": row.vault_file_version,
+                "content_hash": row.content_hash,
+                "role": row.role,
+                "declared_document_kind": row.declared_document_kind,
+                "latest_interpretation": ({
+                    "interpretation_run_id": latest_work_runs[row.id].id,
+                    "status": latest_work_runs[row.id].status,
+                    "outcome": latest_work_runs[row.id].outcome,
+                    "error": latest_work_runs[row.id].error,
+                    "completed_at": latest_work_runs[row.id].completed_at,
+                } if row.id in latest_work_runs else None),
+            } for row in work_evidence],
         },
-        "admitted_facts": [fact(row) for row in candidates if row.admission_status == "admitted"],
+        "admitted_facts": [
+            *[fact(row) for row in candidates if row.admission_status == "admitted"],
+            *[
+                work_fact(row)
+                for row in work_candidates
+                if row.admission_status == "admitted"
+            ],
+        ],
         "unresolved_evidence": unresolved,
         "document_relationships": [{
             "relationship_id": row.id,
@@ -1237,14 +1625,19 @@ async def inspect_vault_evidence(
             "status": row.status,
             "effective_date": row.effective_date,
             "rationale": row.rationale,
-        } for row in relationships],
-        "professional_work_uses": [{
-            "professional_work_id": row.id,
-            "deal_id": row.deal_id,
-            "title": row.title,
-            "assignment_type": row.assignment_type,
+            "scope": "deal",
+        } for row in relationships] + [{
+            "relationship_id": row.id,
+            "professional_work_id": row.professional_work_id,
+            "from_work_evidence_id": row.from_work_evidence_id,
+            "to_work_evidence_id": row.to_work_evidence_id,
+            "relationship_type": row.relationship_type,
             "status": row.status,
-        } for row in work_rows],
+            "effective_date": row.effective_date,
+            "rationale": row.rationale,
+            "scope": "professional_work",
+        } for row in work_relationships],
+        "professional_work_uses": _canonical_vault_work_uses(canonical_work_rows),
         "decision_uses": [{
             "decision_package_id": row.id,
             "deal_id": row.deal_id,
@@ -1283,11 +1676,18 @@ async def update_vault_file(
     Only the file owner, tenant admins, and tenant owners may move a
     file. Move is intra-workspace only.
     """
-    from cyrenza.models import VaultFileRow
-    from cyrenza.vault import folders as folder_helpers
+    from cyrenza.vault.acl import authorized_vault_file
 
-    file_row = await session.get(VaultFileRow, file_id)
-    if not file_row or file_row.tenant_id != auth.tenant_id:
+    file_row = await authorized_vault_file(
+        tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
+        file_id=file_id,
+        db=session,
+        latest_only=False,
+        include_pending=True,
+        tenant_role=auth.role,
+    )
+    if file_row is None:
         raise HTTPException(404, "File not found")
 
     # Workspace membership enforcement — derive from file. Update is
@@ -1307,22 +1707,34 @@ async def update_vault_file(
     if not isinstance(body, dict):
         raise HTTPException(400, "Request body must be a JSON object")
 
-    unset = object()
-    new_folder_id: str | None | object = unset
+    folder_update_requested = False
+    new_folder_id: str | None = file_row.folder_id
 
     if "folder_id" in body:
+        folder_update_requested = True
         target = body["folder_id"]
         if target is None or target == "":
             new_folder_id = None
         elif isinstance(target, str):
-            await folder_helpers.get_folder_or_404(
-                target.strip(), auth.tenant_id,
-                file_row.workspace_id, session,
+            from cyrenza.vault.acl import authorized_vault_folder
+
+            target_folder = await authorized_vault_folder(
+                tenant_id=auth.tenant_id,
+                user_id=auth.user_id,
+                folder_id=target.strip(),
+                db=session,
+                tenant_role=auth.role,
             )
+            if (
+                target_folder is None
+                or str(target_folder.workspace_id) != str(file_row.workspace_id)
+            ):
+                raise HTTPException(404, "Folder not found")
             new_folder_id = target.strip()
         else:
             raise HTTPException(400, "'folder_id' must be a string or null")
     elif "folder" in body:
+        folder_update_requested = True
         # Legacy alias — log loudly and resolve. Ripped out next release.
         logger.warning(
             "vault_legacy_folder_alias_used",
@@ -1339,21 +1751,35 @@ async def update_vault_file(
             if not stripped:
                 new_folder_id = None
             else:
-                # Try as a folder id first; fall back to path lookup.
-                from cyrenza.models import VaultFolderRow
-                folder_row = await session.get(VaultFolderRow, stripped)
-                if (folder_row and folder_row.tenant_id == auth.tenant_id
-                        and folder_row.workspace_id == file_row.workspace_id):
+                # Try as an authorized folder id first; fall back to an
+                # authorized path lookup. A known path is not access.
+                from cyrenza.vault.acl import (
+                    authorized_vault_folder,
+                    authorized_vault_folders,
+                )
+                folder_row = await authorized_vault_folder(
+                    tenant_id=auth.tenant_id,
+                    user_id=auth.user_id,
+                    folder_id=stripped,
+                    db=session,
+                    tenant_role=auth.role,
+                )
+                if (
+                    folder_row is not None
+                    and str(folder_row.workspace_id) == str(file_row.workspace_id)
+                ):
                     new_folder_id = stripped
                 else:
-                    rows = (await session.execute(
-                        select(VaultFolderRow).where(
-                            VaultFolderRow.tenant_id == auth.tenant_id,
-                            VaultFolderRow.workspace_id == file_row.workspace_id,
-                            VaultFolderRow.path == stripped.strip("/"),
-                            VaultFolderRow.deleted_at.is_(None),
-                        ).limit(1)
-                    )).scalars().all()
+                    rows = [
+                        row for row in await authorized_vault_folders(
+                            tenant_id=auth.tenant_id,
+                            workspace_id=file_row.workspace_id,
+                            user_id=auth.user_id,
+                            db=session,
+                            tenant_role=auth.role,
+                        )
+                        if row.path == stripped.strip("/")
+                    ]
                     if not rows:
                         raise HTTPException(
                             404,
@@ -1364,7 +1790,7 @@ async def update_vault_file(
             raise HTTPException(400, "'folder' must be a string or null")
 
     changed = False
-    if new_folder_id is not unset:
+    if folder_update_requested:
         if file_row.folder_id != new_folder_id:
             file_row.folder_id = new_folder_id
             changed = True
@@ -1405,11 +1831,19 @@ async def update_file_access(
     session=Depends(get_session),
 ):
     """Set access control on a file. Owner or admin only."""
-    from cyrenza.models import VaultFileRow
+    from cyrenza.vault.acl import authorized_vault_file
     body = await request.json()
 
-    file_row = await session.get(VaultFileRow, file_id)
-    if not file_row or file_row.tenant_id != auth.tenant_id:
+    file_row = await authorized_vault_file(
+        tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
+        file_id=file_id,
+        db=session,
+        latest_only=False,
+        include_pending=True,
+        tenant_role=auth.role,
+    )
+    if file_row is None:
         raise HTTPException(404, "File not found")
 
     # Workspace membership enforcement — ACL change is privilege
@@ -1501,24 +1935,14 @@ async def list_vault_files(
     from cyrenza.vault.queries import ready_only
     stmt = ready_only(stmt)
 
-    # Access control filter (admins/owners bypass).
+    # Canonical file ACL plus scalar and relationship-aware ethical walls.
+    # Applying this before pagination prevents hidden rows from consuming a
+    # page slot or leaking through Deal metadata below.
+    from cyrenza.vault.acl import apply_vault_acl_with_walls
+    stmt, visible_row = await apply_vault_acl_with_walls(stmt, auth, session)
+
+    # Access control filter (tenant admins/owners bypass file ACL, never walls).
     is_privileged = auth.role in ("admin", "owner")
-    if not is_privileged:
-        stmt = stmt.where(
-            or_(
-                VaultFileRow.access_level == "workspace",
-                VaultFileRow.access_level.is_(None),
-                and_(
-                    VaultFileRow.access_level == "confidential",
-                    VaultFileRow.owner_id == auth.user_id,
-                ),
-                and_(
-                    VaultFileRow.access_level == "restricted",
-                    VaultFileRow.owner_id == auth.user_id,
-                ),
-                VaultFileRow.access_level == "restricted",
-            )
-        )
 
     deal_document_exists = select(DealDocumentRow.id).where(
         DealDocumentRow.tenant_id == auth.tenant_id,
@@ -1629,10 +2053,7 @@ async def list_vault_files(
             if not batch:
                 break
             for file_row in batch:
-                if file_row.access_level == "restricted" and (
-                    file_row.owner_id != auth.user_id
-                    and auth.user_id not in (file_row.allowed_users or [])
-                ):
+                if not visible_row(file_row):
                     continue
                 rows.append(file_row)
                 if len(rows) > limit:
@@ -1881,7 +2302,16 @@ async def upload_vault_file(
             DealDocumentTargetNotFoundError,
             validate_deal_document_target,
         )
+        from cyrenza.security.deal_access import require_deal_access
         try:
+            await require_deal_access(
+                deal_id=deal_id,
+                auth=auth,
+                session=session,
+                min_role="editor",
+                allow_archived=False,
+                expected_workspace_id=workspace_id,
+            )
             deal_target = await validate_deal_document_target(
                 session,
                 tenant_id=auth.tenant_id,
@@ -1976,92 +2406,336 @@ async def upload_vault_file(
         )
 
     try:
-        file_info = await store_staged_file(
-            staged=staged,
+        try:
+            file_info = await store_staged_file(
+                staged=staged,
+                tenant_id=auth.tenant_id,
+                workspace_id=workspace_id,
+                user_id=auth.user_id,
+                folder_id=folder_id,
+                db=session,
+            )
+        # rationale: router-level guard; typed StorageError surfaces to the client as 5xx
+        except Exception:
+            # The object was not durably persisted, so the reservation can be
+            # returned. The outer finally still releases the concurrency slot.
+            if grant is not None:
+                await bb.refund_reservation(
+                    ledger_id=grant.ledger_id,
+                    db=session,
+                )
+            raise
+
+        # The recovery row is the first durable post-storage action. Any later
+        # budget, Deal-link, audit or task-dispatch failure can then be
+        # reclaimed by the ingestion scheduler instead of stranding a clean
+        # object in quarantine with no retry handle.
+        from cyrenza.models import PendingIngestionRow
+        pending = PendingIngestionRow(
+            file_id=file_info.file_id,
             tenant_id=auth.tenant_id,
             workspace_id=workspace_id,
-            user_id=auth.user_id,
-            folder_id=folder_id,
+            storage_path=file_info.storage_path,
+            filename=file_info.filename,
+            document_type=file_info.document_type,
+            status="pending",
+        )
+        session.add(pending)
+        await session.commit()
+
+        # Commit the byte-budget reservation against the actual size.
+        if grant is not None:
+            await bb.commit_reservation(
+                ledger_id=grant.ledger_id,
+                file_id=file_info.file_id,
+                actual_bytes=file_info.size_bytes,
+                db=session,
+            )
+
+        deal_document = None
+        if deal_target is not None:
+            from cyrenza.cre.deal_documents import link_vault_file_to_deal
+            deal_document, _ = await link_vault_file_to_deal(
+                session,
+                deal=deal_target,
+                vault_file_id=file_info.file_id,
+                document_kind=document_kind,
+                linked_by_user_id=auth.user_id,
+                linked_by_tenant_role=auth.role,
+                source_party=deal_source_party,
+                as_of_date=deal_as_of_date,
+                effective_date=deal_effective_date,
+                is_primary=deal_is_primary,
+                allow_quarantined=True,
+            )
+            file_info.deal_id = deal_target.id
+            file_info.deal_document_id = deal_document.id
+            file_info.document_kind = document_kind
+
+        # Audit: log file upload.
+        from cyrenza.security.audit import log_security_event
+        await log_security_event(
+            "file.uploaded", auth.tenant_id, auth.user_id,
+            resource_type="vault_file", resource_id=file_info.file_id,
+            details={
+                "filename": file_info.filename,
+                "size": file_info.size_bytes,
+                "deal_id": file_info.deal_id,
+                "document_kind": file_info.document_kind,
+            },
             db=session,
         )
-    # rationale: router-level guard; typed StorageError surfaces to the client as 5xx
-    except Exception:
-        # Refund byte budget on any failure — file never persisted.
-        if grant is not None:
-            await bb.refund_reservation(ledger_id=grant.ledger_id, db=session)
-        sem.release()
-        raise
+        await session.commit()
+
+        from cyrenza.observability.task_manager import spawn as _spawn_task
+        from cyrenza.vault.ingestion_task import ingest_vault_file
+        _spawn_task(
+            "vault_ingest_file",
+            ingest_vault_file(pending_id=pending.id),
+        )
+        logger.info(
+            "vault_upload_completed",
+            file_id=file_info.file_id,
+            folder_id=folder_id,
+            size_bytes=file_info.size_bytes,
+            tenant_id=auth.tenant_id,
+        )
+        return file_info
     finally:
+        sem.release()
         await staged.cleanup()
 
-    # Commit the byte-budget reservation against the actual size.
-    if grant is not None:
-        await bb.commit_reservation(
-            ledger_id=grant.ledger_id,
-            file_id=file_info.file_id,
-            actual_bytes=file_info.size_bytes,
-            db=session,
-        )
 
-    deal_document = None
-    if deal_target is not None:
-        from cyrenza.cre.deal_documents import link_vault_file_to_deal
-        deal_document, _ = await link_vault_file_to_deal(
-            session,
-            deal=deal_target,
-            vault_file_id=file_info.file_id,
-            document_kind=document_kind,
-            linked_by_user_id=auth.user_id,
-            source_party=deal_source_party,
-            as_of_date=deal_as_of_date,
-            effective_date=deal_effective_date,
-            is_primary=deal_is_primary,
-            allow_quarantined=True,
-        )
-        file_info.deal_id = deal_target.id
-        file_info.deal_document_id = deal_document.id
-        file_info.document_kind = document_kind
+@router.post("/vault/upload/folder", response_model=VaultFolderImportResponse)
+async def upload_vault_folder(
+    request: Request,
+    workspace_id: str = Query(...),
+    root_folder_id: str | None = Query(None),
+    idempotency_key: str = Header(..., alias="Idempotency-Key", min_length=8, max_length=160),
+    _close_uploads=Depends(_close_multipart_uploads),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Durably import a nested local folder without flattening its files.
 
-    # Audit: log file upload.
-    from cyrenza.security.audit import log_security_event
-    await log_security_event(
-        "file.uploaded", auth.tenant_id, auth.user_id,
-        resource_type="vault_file", resource_id=file_info.file_id,
-        details={
-            "filename": file_info.filename,
-            "size": file_info.size_bytes,
-            "deal_id": file_info.deal_id,
-            "document_kind": file_info.document_kind,
-        },
-        db=session,
+    The ordered JSON ``manifest`` form field owns relative paths. Repeating the
+    same request with the same Idempotency-Key returns the existing completed
+    import or retries only failed items. A key cannot be reused with a changed
+    manifest or destination.
+    """
+
+    from cyrenza.security.purge_lock import is_purge_in_progress
+    from cyrenza.vault import byte_budget as bb
+    from cyrenza.vault.folder_imports import (
+        get_or_create_folder_import,
+        parse_folder_manifest,
+        refresh_import_status,
+        resolve_import_destination,
+        serialize_folder_import,
     )
+    from cyrenza.vault.storage import stage_upload, store_staged_file
 
-    from cyrenza.models import PendingIngestionRow
-    pending = PendingIngestionRow(
-        file_id=file_info.file_id,
+    if await is_purge_in_progress(session, auth.user_id, tenant_id=auth.tenant_id):
+        raise HTTPException(
+            status_code=423,
+            detail="Account data purge in progress; uploads are temporarily blocked.",
+            headers={"Retry-After": "60"},
+        )
+    await check_storage_quota(auth.tenant_id, session)
+    await require_workspace_member(workspace_id, auth, session, min_role="editor")
+
+    form = await request.form()
+    files = [
+        value for _key, value in form.multi_items()
+        if hasattr(value, "filename") and value.filename
+    ]
+    if not files:
+        raise HTTPException(400, "No files provided")
+    bulk_cap = await _effective_bulk_max(auth.tenant_id, session)
+    entries, source_label, manifest_hash = parse_folder_manifest(
+        form.get("manifest"),
+        upload_filenames=[str(upload.filename) for upload in files],
+        max_files=bulk_cap,
+    )
+    import_row, items, _created = await get_or_create_folder_import(
+        session,
         tenant_id=auth.tenant_id,
         workspace_id=workspace_id,
-        storage_path=file_info.storage_path,
-        filename=file_info.filename,
-        document_type=file_info.document_type,
-        status="pending",
+        root_folder_id=root_folder_id,
+        user_id=auth.user_id,
+        idempotency_key=idempotency_key.strip(),
+        manifest_hash=manifest_hash,
+        source_label=source_label,
+        entries=entries,
     )
-    session.add(pending)
+    if import_row.status == "completed":
+        return serialize_folder_import(import_row, items)
 
+    item_by_path = {item.relative_path: item for item in items}
+    staged_payloads: list[tuple[Any, Any, Any, dict[str, Any]]] = []
+    for upload, entry in zip(files, entries, strict=True):
+        item = item_by_path[entry["relative_path"]]
+        if item.status == "uploaded":
+            continue
+        try:
+            staged = await stage_upload(upload)
+            item.status = "pending"
+            item.content_hash = staged.content_hash
+            item.size_bytes = staged.size_bytes
+            item.error = None
+            staged_payloads.append((upload, staged, item, entry))
+        # rationale: one malformed upload must become a durable per-item failure without aborting the folder manifest
+        except Exception as exc:
+            item.status = "failed"
+            item.error = str(getattr(exc, "detail", exc))[:2000]
     await session.commit()
 
+    if not staged_payloads:
+        await refresh_import_status(session, import_row)
+        items = list((await session.scalars(
+            select(VaultFolderImportItemRow)
+            .where(VaultFolderImportItemRow.import_id == import_row.id)
+            .order_by(VaultFolderImportItemRow.position)
+        )).all())
+        return serialize_folder_import(import_row, items)
+
+    total_bytes = sum(staged.size_bytes for _, staged, _, _ in staged_payloads)
+    try:
+        grant = await bb.check_and_reserve(
+            user_id=auth.user_id,
+            tenant_id=auth.tenant_id,
+            bytes_needed=total_bytes,
+            db=session,
+        )
+    except bb.ByteBudgetExceeded as exc:
+        for _, staged, _, _ in staged_payloads:
+            await staged.cleanup()
+        raise HTTPException(
+            status_code=429,
+            detail=exc.to_response(),
+            headers={"Retry-After": str(exc.retry_after_seconds())},
+        ) from exc
+
+    sem = _get_upload_semaphore(auth.tenant_id, auth.user_id)
+    if not await _try_acquire_with_timeout(sem, timeout=0.05):
+        await bb.refund_reservation(ledger_id=grant.ledger_id, db=session)
+        for _, staged, _, _ in staged_payloads:
+            await staged.cleanup()
+        raise HTTPException(429, "Too many concurrent uploads", headers={"Retry-After": "5"})
+
+    import_row.status = "processing"
+    import_row.started_at = import_row.started_at or datetime.now(UTC)
+    await session.commit()
+    pending_ids: list[str] = []
+    persisted_file_ids: list[str] = []
+    bytes_used = 0
+    try:
+        for _upload, staged, item, entry in staged_payloads:
+            try:
+                destination_id = await resolve_import_destination(
+                    session,
+                    tenant_id=auth.tenant_id,
+                    workspace_id=workspace_id,
+                    owner_id=auth.user_id,
+                    root_folder_id=root_folder_id,
+                    directory_parts=entry["directory_parts"],
+                )
+                file_info = await store_staged_file(
+                    staged=staged,
+                    tenant_id=auth.tenant_id,
+                    workspace_id=workspace_id,
+                    user_id=auth.user_id,
+                    folder_id=destination_id,
+                    db=session,
+                )
+                from cyrenza.models import PendingIngestionRow
+                pending = PendingIngestionRow(
+                    file_id=file_info.file_id,
+                    tenant_id=auth.tenant_id,
+                    workspace_id=workspace_id,
+                    storage_path=file_info.storage_path,
+                    filename=file_info.filename,
+                    document_type=file_info.document_type,
+                    status="pending",
+                )
+                session.add(pending)
+                await session.flush()
+                item.status = "uploaded"
+                item.folder_id = destination_id
+                item.vault_file_id = file_info.file_id
+                item.pending_ingestion_id = pending.id
+                item.error = None
+                await session.commit()
+                pending_ids.append(pending.id)
+                persisted_file_ids.append(file_info.file_id)
+                bytes_used += file_info.size_bytes
+            # rationale: storage and provider failures are isolated per manifest item and persisted for explicit retry
+            except Exception as exc:
+                await session.rollback()
+                item = await session.get(VaultFolderImportItemRow, item.id)
+                if item is not None:
+                    item.status = "failed"
+                    item.error = str(getattr(exc, "detail", exc))[:2000]
+                    await session.commit()
+    finally:
+        sem.release()
+        for _, staged, _, _ in staged_payloads:
+            await staged.cleanup()
+
+    if bytes_used:
+        await bb.commit_reservation(
+            ledger_id=grant.ledger_id,
+            file_id=persisted_file_ids[0],
+            actual_bytes=bytes_used,
+            db=session,
+        )
+    else:
+        await bb.refund_reservation(ledger_id=grant.ledger_id, db=session)
+
+    import_row = await session.get(VaultFolderImportRow, import_row.id)
+    await refresh_import_status(session, import_row)
     from cyrenza.observability.task_manager import spawn as _spawn_task
     from cyrenza.vault.ingestion_task import ingest_vault_file
-    _spawn_task("vault_ingest_file", ingest_vault_file(pending_id=pending.id))
-    sem.release()
+    for pending_id in pending_ids:
+        _spawn_task("vault_folder_import_ingest", ingest_vault_file(pending_id=pending_id))
+
+    items = list((await session.scalars(
+        select(VaultFolderImportItemRow)
+        .where(VaultFolderImportItemRow.import_id == import_row.id)
+        .order_by(VaultFolderImportItemRow.position)
+    )).all())
     logger.info(
-        "vault_upload_completed",
-        file_id=file_info.file_id,
-        folder_id=folder_id,
-        size_bytes=file_info.size_bytes,
+        "vault_folder_import_completed",
+        import_id=import_row.id,
+        uploaded=import_row.uploaded_files,
+        failed=import_row.failed_files,
         tenant_id=auth.tenant_id,
     )
-    return file_info
+    return serialize_folder_import(import_row, items)
+
+
+@router.get(
+    "/vault/upload/folder/{import_id}", response_model=VaultFolderImportResponse,
+)
+async def get_vault_folder_import(
+    import_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    from cyrenza.vault.folder_imports import serialize_folder_import
+
+    import_row = await session.get(VaultFolderImportRow, import_id)
+    if import_row is None or import_row.tenant_id != auth.tenant_id:
+        raise HTTPException(404, "Folder import not found")
+    await require_workspace_member(
+        import_row.workspace_id, auth, session, min_role="viewer",
+    )
+    items = list((await session.scalars(
+        select(VaultFolderImportItemRow)
+        .where(VaultFolderImportItemRow.import_id == import_row.id)
+        .order_by(VaultFolderImportItemRow.position)
+    )).all())
+    return serialize_folder_import(import_row, items)
 
 
 @router.post("/vault/upload/bulk", response_model=VaultBulkUploadResponse)
@@ -2312,30 +2986,25 @@ async def issue_vault_signed_url(
     token is bound to ``(tenant, file, user)`` and expires between
     5 minutes and 24 hours (TTL clamped). Audit + metric recorded.
     """
-    from cyrenza.models import VaultFileRow
-    from cyrenza.vault.queries import is_row_user_visible
+    from cyrenza.vault.acl import authorized_vault_file
     from cyrenza.vault.signed_urls import issue_signed_url_token
 
-    file_row = await session.get(VaultFileRow, file_id)
-    if not file_row or file_row.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "File not found")
-    if not is_row_user_visible(file_row):
-        raise HTTPException(404, "File not found")
-
-    # Workspace membership enforcement — read access required to
-    # request a download token.
-    await require_workspace_member(
-        file_row.workspace_id, auth, session, min_role="viewer",
+    file_row = await authorized_vault_file(
+        tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
+        file_id=file_id,
+        db=session,
+        latest_only=False,
+        tenant_role=auth.role,
     )
-
-    # Access control — same checks as the raw download endpoint. We
-    # deliberately return 403 (not 404) so the user knows the file
-    # exists but they aren't allowed to see it.
-    if file_row.access_level == "confidential" and file_row.owner_id != auth.user_id:
-        raise HTTPException(403, "You do not have access to this file")
-    if file_row.access_level == "restricted":
-        if auth.user_id != file_row.owner_id and auth.user_id not in (file_row.allowed_users or []):
-            raise HTTPException(403, "You do not have access to this file")
+    if file_row is None:
+        raise HTTPException(404, "File not found")
+    await require_workspace_member(
+        file_row.workspace_id,
+        auth,
+        session,
+        min_role="viewer",
+    )
 
     token, exp = issue_signed_url_token(
         tenant_id=auth.tenant_id, user_id=auth.user_id,
@@ -2366,28 +3035,29 @@ async def download_vault_file(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    from cyrenza.models import VaultFileRow
+    from cyrenza.vault.acl import authorized_vault_file
 
-    file_row = await session.get(VaultFileRow, file_id)
-    if not file_row or file_row.tenant_id != auth.tenant_id:
+    file_row = await authorized_vault_file(
+        tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
+        file_id=file_id,
+        db=session,
+        latest_only=False,
+        tenant_role=auth.role,
+    )
+    if file_row is None:
         raise HTTPException(404, "File not found")
-    # Phase 7 B2 + soft-delete: hide rows still in two-phase commit
-    # (status != 'ready') or already soft-deleted.
-    from cyrenza.vault.queries import is_row_user_visible
-    if not is_row_user_visible(file_row):
-        raise HTTPException(404, "File not found")
-
-    # Workspace membership enforcement — even for signed-URL downloads,
-    # the membership check still applies (the signed-URL path has its
-    # own JWT verification but doesn't replace workspace gating).
     await require_workspace_member(
-        file_row.workspace_id, auth, session, min_role="viewer",
+        file_row.workspace_id,
+        auth,
+        session,
+        min_role="viewer",
     )
 
     # Tranche 7: when ``signed`` is present, verify it as a short-lived
-    # JWT. A valid token bypasses the ACL for THIS file only (the user
-    # already satisfied the ACL when the token was issued). An invalid
-    # token triggers a 401.
+    # JWT bound to the current user. Membership, ACL and walls were already
+    # re-evaluated above, so revoking access also revokes an outstanding URL.
+    # An invalid token triggers a 401.
     if signed:
         from cyrenza.vault.signed_urls import (
             SignedUrlError,
@@ -2397,17 +3067,10 @@ async def download_vault_file(
             verify_signed_url_token(
                 signed, expected_tenant_id=auth.tenant_id,
                 expected_file_id=file_id,
+                expected_user_id=auth.user_id,
             )
         except SignedUrlError as e:
             raise HTTPException(401, f"Signed URL rejected: {e}") from e
-    else:
-        # Access control enforcement — both branches return the same
-        # message to avoid leaking "this file exists" via error copy (L4).
-        if file_row.access_level == "confidential" and file_row.owner_id != auth.user_id:
-            raise HTTPException(403, "You do not have access to this file")
-        if file_row.access_level == "restricted":
-            if auth.user_id != file_row.owner_id and auth.user_id not in (file_row.allowed_users or []):
-                raise HTTPException(403, "You do not have access to this file")
 
     # Audit: log file download
     from cyrenza.security.audit import log_security_event
@@ -2442,7 +3105,11 @@ async def download_vault_file(
     # Phase 7 B1+M4: sanitise filename for Content-Disposition + add
     # defence-in-depth CSP / nosniff / frame-options headers so an
     # inline-served file can't execute scripts or be framed off-origin.
-    from cyrenza.vault.safename import UnsafeFilenameError, sanitize_filename
+    from cyrenza.vault.safename import (
+        UnsafeFilenameError,
+        content_disposition,
+        sanitize_filename,
+    )
     try:
         safe_name = sanitize_filename(file_row.filename)
     except UnsafeFilenameError:
@@ -2450,7 +3117,7 @@ async def download_vault_file(
 
     def _headers(length: int | None = None) -> dict[str, str]:
         h = {
-            "Content-Disposition": f'attachment; filename="{safe_name}"',
+            "Content-Disposition": content_disposition("attachment", safe_name),
             "Content-Security-Policy": (
                 "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'"
             ),

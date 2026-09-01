@@ -334,6 +334,13 @@ def _map_headers(headers: list[str]) -> dict[str, int]:
             tokens.add("rent")
         if not key:
             continue
+        # A quoted rent per square metre/foot is a rate, not the total rent.
+        # In particular it must not win over a later Monthly_Rent column or
+        # fall through to the rentable-area mapping. Rates need an explicit
+        # governed derivation; never admit them as currency amounts.
+        area_tokens = {"sqm", "sqft", "m2", "sf", "rsf", "sq", "square"}
+        if "rent" in tokens and area_tokens & tokens:
+            continue
         if key in {
             "unit", "unit no", "unit number", "unit id", "suite", "suite no",
             "space", "premises", "shop", "shop no", "office", "office no",
@@ -436,6 +443,8 @@ def _build_rows(
         tenant_name = _cell(source_row, mapping.get("tenant_name"))
         if not suite and not tenant_name and not any(str(value).strip() for value in source_row):
             continue
+        if _is_non_tenancy_row(suite, tenant_name):
+            continue
         status = _occupancy_status(
             _cell(source_row, mapping.get("occupancy_status")), tenant_name,
         )
@@ -492,6 +501,24 @@ def _build_rows(
             confidence=0.88 if derived else 0.94,
         ))
     return result
+
+
+def _is_non_tenancy_row(suite: str, tenant_name: str) -> bool:
+    """Identify schedule furniture that must never become a tenancy.
+
+    CRE rent rolls commonly place totals, notes and preparation metadata below
+    the actual schedule. They can carry area or text in mapped columns, so an
+    ordinary non-empty-row check admits them as tenants and then manufactures
+    false lease-reconciliation exceptions. Only explicit schedule labels are
+    excluded here; genuine tenant names containing words such as "Total" are
+    unaffected unless the whole mapped identity is itself the footer label.
+    """
+    footer_label = re.compile(
+        r"^(?:grand\s+)?totals?\s*:?$|^notes?\s*:?$|^source\s*:?$|"
+        r"^prepared(?:\s+by)?\s*:?$|^summary\s*:?$",
+        re.IGNORECASE,
+    )
+    return bool(footer_label.fullmatch(suite.strip()) or footer_label.fullmatch(tenant_name.strip()))
 
 
 def _build_total_variances(*, document, currency, totals_checks) -> list[DealVarianceRow]:

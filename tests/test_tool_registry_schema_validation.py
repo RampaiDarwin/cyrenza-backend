@@ -184,4 +184,4 @@ def test_init_tool_registry_boots_without_error() -> None:
     """Every real built-in tool's to_anthropic_tool() must validate;
     otherwise boot fails and the whole platform is down."""
     registry = init_tool_registry()
-    assert len(registry.list_all()) == 15
+    assert len(registry.list_all()) == 14

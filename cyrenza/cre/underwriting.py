@@ -107,12 +107,14 @@ async def execute_acquisition_underwriting(
     deal: DealRow,
     user_id: str,
     requested: dict,
+    professional_work_id: str,
 ) -> UnderwritingExecutionResult:
     source_snapshot, documents = await _source_snapshot(session, deal)
     readiness = await _readiness(session, deal, documents, requested)
     run = DealUnderwritingRunRow(
         tenant_id=deal.tenant_id,
         workspace_id=deal.workspace_id,
+        professional_work_id=professional_work_id,
         deal_id=deal.id,
         status="running" if readiness["ready"] else "blocked",
         source_snapshot=source_snapshot,

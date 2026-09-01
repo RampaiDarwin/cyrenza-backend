@@ -57,8 +57,8 @@ async def _ensure_quota_row(
     something to attach to. Safe to call concurrently because the
     unique index on ``tenant_id`` catches races.
 
-    Returns ``(row, row_is_new)``. Firm Intelligence indexing is enabled by
-    default because every Cyrenza tenant is a CRE firm.
+    Returns ``(row, row_is_new)``. Legacy artifact auto-indexing is always
+    disabled; institutional knowledge requires explicit publication.
     """
     stmt = select(TenantQuotaRow).where(
         TenantQuotaRow.tenant_id == tenant_id,
@@ -68,7 +68,8 @@ async def _ensure_quota_row(
         return row, False
     row = TenantQuotaRow(
         tenant_id=tenant_id,
-        firm_knowledge_auto_index=True,
+        firm_knowledge_auto_index=False,
+        firm_knowledge_discoverable_by="workspace_only",
     )
     session.add(row)
     await session.flush()
@@ -93,14 +94,14 @@ async def get_firm_knowledge_settings(
             "firm_knowledge_quota_row_seeded",
             tenant_id=auth.tenant_id,
             auto_index=bool(row.firm_knowledge_auto_index),
-            reason="cre_product_default",
+            reason="explicit_publication_required",
         )
     return FirmKnowledgeSettingsResponse(
         tenant_id=auth.tenant_id,
-        auto_index=bool(row.firm_knowledge_auto_index),
+        auto_index=False,
         retention_days=int(row.firm_knowledge_retention_days),
         discoverable_by=str(row.firm_knowledge_discoverable_by),
-        resolved_default_reason="tenant_quota_row",
+        resolved_default_reason="explicit_publication_required",
     )
 
 
@@ -114,6 +115,11 @@ async def patch_firm_knowledge_settings(
     session=Depends(get_session),
 ):
     require_admin(auth)
+    if patch.auto_index is True:
+        raise HTTPException(
+            409,
+            "Completed artifacts cannot be auto-published as Firm Intelligence",
+        )
     if patch.discoverable_by and patch.discoverable_by not in _VALID_DISCOVERABILITY:
         raise HTTPException(
             400,
@@ -130,7 +136,7 @@ async def patch_firm_knowledge_settings(
         await session.commit()
     changed: dict[str, Any] = {}
     if patch.auto_index is not None:
-        changed["firm_knowledge_auto_index"] = bool(patch.auto_index)
+        changed["firm_knowledge_auto_index"] = False
     if patch.retention_days is not None:
         changed["firm_knowledge_retention_days"] = int(patch.retention_days)
     if patch.discoverable_by is not None:

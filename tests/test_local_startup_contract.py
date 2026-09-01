@@ -20,6 +20,19 @@ def test_repository_environment_overrides_inherited_values(
     assert __import__("os").environ["DATABASE_URL"] == "postgresql://repository"
 
 
+def test_repository_environment_preserves_semantic_routing_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    env_path = tmp_path / ".env"
+    env_path.write_text("PRECOMPUTE_AGENT_EMBEDDINGS=true\n")
+    monkeypatch.setenv("PRECOMPUTE_AGENT_EMBEDDINGS", "false")
+
+    load_repository_environment(env_path)
+
+    assert __import__("os").environ["PRECOMPUTE_AGENT_EMBEDDINGS"] == "true"
+
+
 def test_development_auth0_rejects_collapsed_database_roles() -> None:
     settings = Settings(
         environment="development",

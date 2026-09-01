@@ -1,4 +1,5 @@
 """CRE property, deal workspace and evidence-foundation API tests."""
+
 from __future__ import annotations
 
 from decimal import Decimal
@@ -55,10 +56,12 @@ async def _create_deal(test_client, property_id: str) -> dict:
 @pytest.mark.asyncio
 async def test_cre_deal_endpoints_require_auth(test_client) -> None:
     property_response = await test_client.get(
-        "/v1/properties", params={"workspace_id": "test-ws-001"},
+        "/v1/properties",
+        params={"workspace_id": "test-ws-001"},
     )
     deal_response = await test_client.get(
-        "/v1/deals", params={"workspace_id": "test-ws-001"},
+        "/v1/deals",
+        params={"workspace_id": "test-ws-001"},
     )
     assert property_response.status_code in (401, 403)
     assert deal_response.status_code in (401, 403)
@@ -89,39 +92,17 @@ async def test_property_and_deal_workspace_lifecycle(test_client) -> None:
     assert deal["currency"] == "ZAR"
 
     detail = await test_client.get(
-        f"/v1/deals/{deal['deal_id']}", headers=auth_headers(),
+        f"/v1/deals/{deal['deal_id']}",
+        headers=auth_headers(),
     )
     assert detail.status_code == 200
     assert detail.json()["property"]["property_id"] == property_row["property_id"]
-    summary = detail.json()["summary"]
-    assert summary["document_count"] == 0
-    assert summary["open_variance_count"] == 0
-    assert summary["deal_data_ready"] is False
-    assert summary["table_review"]["rent_roll"] == {
-        "total": 0,
-        "reviewed": 0,
-        "human_reviewed": 0,
-        "system_validated": 0,
-        "pending": 0,
-        "rejected": 0,
+    assert set(detail.json()) == {
+        "deal",
+        "property",
+        "properties",
+        "capabilities",
     }
-    assert summary["latest_underwriting"] is None
-    assert summary["final_decision"] is None
-    brief = detail.json()["brief"]
-    assert brief["headline_metrics"] == {}
-    assert brief["evidence_readiness"]["ready"] is False
-    assert brief["evidence_readiness"]["missing_evidence"] == [
-        "rent_roll", "operating_statement",
-    ]
-    assert [action["code"] for action in brief["next_actions"]] == [
-        "add_missing_evidence", "start_professional_work",
-    ]
-    assert brief["professional_work"] == []
-    focused_brief = await test_client.get(
-        f"/v1/deals/{deal['deal_id']}/brief", headers=auth_headers(),
-    )
-    assert focused_brief.status_code == 200
-    assert focused_brief.json()["brief"] == brief
     capabilities = detail.json()["capabilities"]
     assert capabilities["workspace_role"] == "owner"
     assert capabilities["can_review_tables"] is True
@@ -151,12 +132,10 @@ async def test_property_and_deal_workspace_lifecycle(test_client) -> None:
 async def test_deal_openapi_uses_named_response_contracts(test_client) -> None:
     schema = test_client._transport.app.openapi()
 
-    detail_schema = schema["paths"]["/v1/deals/{deal_id}"]["get"]["responses"]["200"][
-        "content"
-    ]["application/json"]["schema"]
-    list_schema = schema["paths"]["/v1/deals"]["get"]["responses"]["200"][
-        "content"
-    ]["application/json"]["schema"]
+    detail_schema = schema["paths"]["/v1/deals/{deal_id}"]["get"]["responses"]["200"]["content"]["application/json"][
+        "schema"
+    ]
+    list_schema = schema["paths"]["/v1/deals"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
 
     assert detail_schema["$ref"].endswith("/DealDetailResponse")
     assert list_schema["$ref"].endswith("/DealListResponse")
@@ -435,7 +414,8 @@ async def test_only_archived_empty_deals_can_be_permanently_deleted(test_client)
     assert empty.status_code == 201, empty.text
     empty_id = empty.json()["deal"]["deal_id"]
     not_archived = await test_client.delete(
-        f"/v1/deals/{empty_id}", headers=auth_headers(),
+        f"/v1/deals/{empty_id}",
+        headers=auth_headers(),
     )
     assert not_archived.status_code == 409
     await test_client.patch(
@@ -444,11 +424,13 @@ async def test_only_archived_empty_deals_can_be_permanently_deleted(test_client)
         json={"status": "archived"},
     )
     deleted = await test_client.delete(
-        f"/v1/deals/{empty_id}", headers=auth_headers(),
+        f"/v1/deals/{empty_id}",
+        headers=auth_headers(),
     )
     assert deleted.status_code == 204, deleted.text
     missing = await test_client.get(
-        f"/v1/deals/{empty_id}", headers=auth_headers(),
+        f"/v1/deals/{empty_id}",
+        headers=auth_headers(),
     )
     assert missing.status_code == 404
 
@@ -460,22 +442,41 @@ async def test_only_archived_empty_deals_can_be_permanently_deleted(test_client)
             "name": "Governed Deal",
             "deal_type": "acquisition",
             "subject_label": "Governed subject",
-            "professional_work": {
-                "assignment_type": "deal_screening",
-                "title": "Initial screening",
-                "purpose": "Determine whether the opportunity should advance",
-            },
         },
     )
     assert governed.status_code == 201, governed.text
     governed_id = governed.json()["deal"]["deal_id"]
+    assert "professional_work_id" not in governed.json()
+    governed_work = await test_client.post(
+        "/v1/professional-work",
+        headers=auth_headers(),
+        json={
+            "workspace_id": "test-ws-001",
+            "deal_context_id": governed_id,
+            "assignment_type": "deal_screening",
+            "title": "Initial screening",
+            "purpose": "Determine whether the opportunity should advance",
+            "expected_outputs": ["screening conclusion"],
+            "subjects": [
+                {"subject_type": "deal", "subject_id": governed_id, "role": "primary"},
+            ],
+            "responsibility_manifest": {
+                "cyrenza_produces": ["source-connected screening"],
+                "client_provides": ["complete Deal evidence"],
+                "client_retains": ["professional judgment and final authority"],
+            },
+        },
+    )
+    assert governed_work.status_code == 201, governed_work.text
+    assert governed_work.json()["professional_work"]["deal_context_id"] == governed_id
     await test_client.patch(
         f"/v1/deals/{governed_id}",
         headers=auth_headers(),
         json={"status": "archived"},
     )
     retained = await test_client.delete(
-        f"/v1/deals/{governed_id}", headers=auth_headers(),
+        f"/v1/deals/{governed_id}",
+        headers=auth_headers(),
     )
     assert retained.status_code == 409, retained.text
     assert retained.json()["detail"]["blocking_records"] == {"professional_work": 1}
@@ -503,45 +504,47 @@ async def test_deal_commercial_context_room_and_activity_are_composed_server_sid
                 {"role": "broker", "name": "JLL"},
                 {"role": "seller", "name": "Northbank Holdings"},
             ],
-            "critical_dates": [{
-                "date_type": "bid_deadline",
-                "date": "2026-09-05",
-                "label": "First-round bid",
-            }],
+            "critical_dates": [
+                {
+                    "date_type": "bid_deadline",
+                    "date": "2026-09-05",
+                    "label": "First-round bid",
+                }
+            ],
         },
     )
     assert created.status_code == 201, created.text
     deal_id = created.json()["deal"]["deal_id"]
 
     context = await test_client.get(
-        f"/v1/deals/{deal_id}/commercial-context", headers=auth_headers(),
+        f"/v1/deals/{deal_id}/commercial-context",
+        headers=auth_headers(),
     )
     assert context.status_code == 200, context.text
     commercial_context = context.json()["commercial_context"]
-    assert {
-        key: commercial_context["origin"][key]
-        for key in ("channel", "relationship", "reference")
-    } == {
-            "channel": "broker_email",
-            "relationship": "JLL industrial team",
-            "reference": "Northbank launch email",
-        }
-    assert [
-        {"role": row["role"], "name": row["name"]}
-        for row in commercial_context["participants"]
-    ] == [
+    assert {key: commercial_context["origin"][key] for key in ("channel", "relationship", "reference")} == {
+        "channel": "broker_email",
+        "relationship": "JLL industrial team",
+        "reference": "Northbank launch email",
+    }
+    assert [{"role": row["role"], "name": row["name"]} for row in commercial_context["participants"]] == [
         {"role": "broker", "name": "JLL"},
         {"role": "seller", "name": "Northbank Holdings"},
     ]
-    assert [{
-        "date_type": row["date_type"],
-        "date": row["date"],
-        "label": row["label"],
-    } for row in commercial_context["critical_dates"]] == [{
+    assert [
+        {
+            "date_type": row["date_type"],
+            "date": row["date"],
+            "label": row["label"],
+        }
+        for row in commercial_context["critical_dates"]
+    ] == [
+        {
             "date_type": "bid_deadline",
             "date": "2026-09-05",
             "label": "First-round bid",
-        }]
+        }
+    ]
     assert commercial_context["attention"] == []
 
     filtered = await test_client.get(
@@ -559,7 +562,8 @@ async def test_deal_commercial_context_room_and_activity_are_composed_server_sid
     assert filtered.json()["deals"][0]["critical_date"] == "2026-09-05"
 
     room = await test_client.get(
-        f"/v1/deals/{deal_id}/deal-room", headers=auth_headers(),
+        f"/v1/deals/{deal_id}/deal-room",
+        headers=auth_headers(),
     )
     assert room.status_code == 200, room.text
     assert room.json()["evidence"] == []
@@ -570,7 +574,8 @@ async def test_deal_commercial_context_room_and_activity_are_composed_server_sid
     }
 
     activity = await test_client.get(
-        f"/v1/deals/{deal_id}/activity", headers=auth_headers(),
+        f"/v1/deals/{deal_id}/activity",
+        headers=auth_headers(),
     )
     assert activity.status_code == 200, activity.text
     assert activity.json()["events"][0]["event_type"] == "deal_created"
@@ -641,6 +646,9 @@ async def test_deal_list_is_a_paginated_cre_read_model(test_client) -> None:
             description="The Phase I environmental report is not available.",
             due_date=date(2026, 8, 15),
         )
+        from tests.production_ownership import own_production
+
+        own_production(session, issue, user_id="test-user-123")
         session.add_all([vault_file, document, variance, issue])
         await session.commit()
 
@@ -735,11 +743,13 @@ async def test_deal_intake_atomically_creates_property_and_deal(test_client) -> 
     assert payload["property"]["address"]["country_code"] == "ZA"
 
     detail = await test_client.get(
-        f"/v1/deals/{payload['deal']['deal_id']}", headers=auth_headers(),
+        f"/v1/deals/{payload['deal']['deal_id']}",
+        headers=auth_headers(),
     )
     assert detail.status_code == 200
     assert detail.json()["property"]["name"] == "Atlantic Quarter"
-    assert detail.json()["summary"]["deal_data_ready"] is False
+    assert "summary" not in detail.json()
+    assert "brief" not in detail.json()
 
 
 @pytest.mark.asyncio
@@ -790,10 +800,7 @@ async def test_failed_atomic_deal_intake_does_not_leave_orphan_property(test_cli
         headers=auth_headers(),
     )
     assert properties.status_code == 200
-    assert all(
-        row["property_code"] != "NO-ORPHAN"
-        for row in properties.json()["properties"]
-    )
+    assert all(row["property_code"] != "NO-ORPHAN" for row in properties.json()["properties"])
 
 
 @pytest.mark.asyncio
@@ -826,19 +833,21 @@ async def test_deal_document_and_evidence_chain(test_client) -> None:
 
     factory = _session_factory_from(test_client)
     async with factory() as session:
-        session.add(VaultFileRow(
-            id="vault-rent-roll-001",
-            tenant_id="test-tenant-456",
-            workspace_id="test-ws-001",
-            filename="harbour-exchange-rent-roll.xlsx",
-            document_type="xlsx",
-            size_bytes=4096,
-            storage_path="test/harbour-exchange-rent-roll.xlsx",
-            status="ready",
-            owner_id="test-user-123",
-            version=1,
-            is_latest=True,
-        ))
+        session.add(
+            VaultFileRow(
+                id="vault-rent-roll-001",
+                tenant_id="test-tenant-456",
+                workspace_id="test-ws-001",
+                filename="harbour-exchange-rent-roll.xlsx",
+                document_type="xlsx",
+                size_bytes=4096,
+                storage_path="test/harbour-exchange-rent-roll.xlsx",
+                status="ready",
+                owner_id="test-user-123",
+                version=1,
+                is_latest=True,
+            )
+        )
         await session.commit()
 
     linked = await test_client.post(
@@ -892,33 +901,37 @@ async def test_deal_document_and_evidence_chain(test_client) -> None:
         )
         session.add_all([scheduled_rent, collected_rent])
         await session.flush()
-        session.add(ExtractedFieldSourceRow(
-            tenant_id="test-tenant-456",
-            deal_id=deal["deal_id"],
-            extracted_field_id=scheduled_rent.id,
-            deal_document_id=document["document_id"],
-            sheet_name="Rent Roll",
-            cell_range="H2:H38",
-            quoted_text="Total scheduled base rent",
-        ))
-        session.add(DealVarianceRow(
-            tenant_id="test-tenant-456",
-            deal_id=deal["deal_id"],
-            category="rent_roll_vs_operating_statement",
-            canonical_key="base_rent",
-            left_field_id=scheduled_rent.id,
-            right_field_id=collected_rent.id,
-            left_label="Scheduled base rent",
-            right_label="Collected base rent",
-            left_value={"amount": "1250000.00"},
-            right_value={"amount": "1180000.00"},
-            difference_amount=Decimal("70000.00"),
-            difference_percent=Decimal("5.932203"),
-            financial_impact=Decimal("70000.00"),
-            currency="ZAR",
-            materiality="material",
-            status="open",
-        ))
+        session.add(
+            ExtractedFieldSourceRow(
+                tenant_id="test-tenant-456",
+                deal_id=deal["deal_id"],
+                extracted_field_id=scheduled_rent.id,
+                deal_document_id=document["document_id"],
+                sheet_name="Rent Roll",
+                cell_range="H2:H38",
+                quoted_text="Total scheduled base rent",
+            )
+        )
+        session.add(
+            DealVarianceRow(
+                tenant_id="test-tenant-456",
+                deal_id=deal["deal_id"],
+                category="rent_roll_vs_operating_statement",
+                canonical_key="base_rent",
+                left_field_id=scheduled_rent.id,
+                right_field_id=collected_rent.id,
+                left_label="Scheduled base rent",
+                right_label="Collected base rent",
+                left_value={"amount": "1250000.00"},
+                right_value={"amount": "1180000.00"},
+                difference_amount=Decimal("70000.00"),
+                difference_percent=Decimal("5.932203"),
+                financial_impact=Decimal("70000.00"),
+                currency="ZAR",
+                materiality="material",
+                status="open",
+            )
+        )
         await session.commit()
 
     documents = await test_client.get(
@@ -929,15 +942,12 @@ async def test_deal_document_and_evidence_chain(test_client) -> None:
     assert documents.json()["count"] == 1
 
     detail = await test_client.get(
-        f"/v1/deals/{deal['deal_id']}", headers=auth_headers(),
+        f"/v1/deals/{deal['deal_id']}",
+        headers=auth_headers(),
     )
     assert detail.status_code == 200
-    summary = detail.json()["summary"]
-    assert summary["document_count"] == 1
-    assert summary["documents_pending_extraction"] == 1
-    assert summary["documents_pending_review"] == 1
-    assert summary["open_variance_count"] == 1
-    assert summary["deal_data_ready"] is False
+    assert "summary" not in detail.json()
+    assert "brief" not in detail.json()
 
 
 @pytest.mark.asyncio

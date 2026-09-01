@@ -18,16 +18,19 @@ from cyrenza.cre.analysis import (
     review_governed_analysis,
     run_governed_analysis,
 )
+from cyrenza.cre.queries import fetch_analysis_work_ids
 from cyrenza.cre.underwriting import UnderwritingReadinessError
 from cyrenza.cre.underwriting_inputs import underwriting_input_schema
 from cyrenza.models import (
     ArtifactRow,
     DealPolicyEvaluationRow,
-    DealProfessionalWorkComponentRow,
     DealRow,
     DealUnderwritingRunRow,
     DealUnderwritingScenarioRow,
+    ProfessionalWorkComponentRow,
+    ProfessionalWorkRow,
 )
+from cyrenza.security.deal_access import require_deal_access
 
 router = APIRouter(tags=["cre-underwriting"])
 
@@ -45,7 +48,9 @@ class UnderwritingRunRequest(BaseModel):
     requested_loan_amount: Decimal | None = Field(None, gt=0)
     loan_term_years: int | None = Field(None, ge=1, le=50)
     debt_placement_objective: Literal[
-        "maximize_net_proceeds", "minimize_all_in_cost", "fastest_execution",
+        "maximize_net_proceeds",
+        "minimize_all_in_cost",
+        "fastest_execution",
     ] = "maximize_net_proceeds"
     origination_fee_rate: Decimal = Field(Decimal("0.01"), ge=0, le=Decimal("0.10"))
     land_cost: Decimal | None = Field(None, ge=0)
@@ -60,7 +65,9 @@ class UnderwritingRunRequest(BaseModel):
     construction_ltc: Decimal = Field(Decimal("0.65"), gt=0, le=Decimal("0.95"))
     construction_months: int = Field(24, ge=1, le=120)
     construction_annual_rate: Decimal = Field(
-        Decimal("0.10"), ge=0, le=Decimal("0.50"),
+        Decimal("0.10"),
+        ge=0,
+        le=Decimal("0.50"),
     )
     lease_up_months: int = Field(12, ge=0, le=120)
     initial_occupancy_rate: Decimal = Field(Decimal("0"), ge=0, le=1)
@@ -72,10 +79,14 @@ class UnderwritingRunRequest(BaseModel):
     taxes_on_sale: Decimal = Field(Decimal("0"), ge=0)
     adjusted_cost_basis: Decimal | None = Field(None, ge=0)
     disposition_objective: Literal[
-        "highest_time_adjusted_net", "highest_stated_net", "fastest_close",
+        "highest_time_adjusted_net",
+        "highest_stated_net",
+        "fastest_close",
     ] = "highest_time_adjusted_net"
     sale_process_discount_rate: Decimal = Field(
-        Decimal("0.10"), ge=0, le=Decimal("0.50"),
+        Decimal("0.10"),
+        ge=0,
+        le=Decimal("0.50"),
     )
     monthly_carry_cost: Decimal = Field(Decimal("0"), ge=0)
     initial_equity_invested: Decimal | None = Field(None, gt=0)
@@ -99,7 +110,9 @@ class UnderwritingRunRequest(BaseModel):
     existing_base_rent_monthly: Decimal | None = Field(None, ge=0)
     lease_perspective: Literal["landlord", "tenant"] = "landlord"
     tenant_discount_rate: Decimal = Field(
-        Decimal("0.10"), ge=0, le=Decimal("0.50"),
+        Decimal("0.10"),
+        ge=0,
+        le=Decimal("0.50"),
     )
     tenant_operating_cost_monthly: Decimal = Field(Decimal("0"), ge=0)
     tenant_upfront_costs: Decimal = Field(Decimal("0"), ge=0)
@@ -118,15 +131,21 @@ class UnderwritingRunRequest(BaseModel):
     recovery_discount_rate: Decimal = Field(Decimal("0.12"), ge=0, le=Decimal("0.50"))
     guarantor_recovery: Decimal = Field(Decimal("0"), ge=0)
     asset_noi_growth_rate: Decimal = Field(
-        Decimal("0.03"), ge=-Decimal("0.25"), le=Decimal("0.25"),
+        Decimal("0.03"),
+        ge=-Decimal("0.25"),
+        le=Decimal("0.25"),
     )
     asset_capex_annual: Decimal = Field(Decimal("0"), ge=0)
     asset_exit_cap_rate: Decimal | None = Field(None, gt=0, le=Decimal("0.25"))
     asset_sale_cost_rate: Decimal = Field(
-        Decimal("0.02"), ge=0, le=Decimal("0.25"),
+        Decimal("0.02"),
+        ge=0,
+        le=Decimal("0.25"),
     )
     asset_discount_rate: Decimal = Field(
-        Decimal("0.10"), ge=0, le=Decimal("0.50"),
+        Decimal("0.10"),
+        ge=0,
+        le=Decimal("0.50"),
     )
     vacancy_rate: Decimal | None = Field(None, ge=0, lt=1)
     gpr_annual: Decimal | None = Field(None, ge=0)
@@ -311,6 +330,7 @@ class AnalysisRunDetailResponse(BaseModel):
     scenarios: list[AnalysisScenarioResponse]
     artifact: AnalysisArtifactResponse | None = None
     policy_evaluations: list[AnalysisPolicyEvaluationResponse] = Field(default_factory=list)
+    currency: str | None = None
 
 
 class AnalysisRunListResponse(BaseModel):
@@ -320,6 +340,65 @@ class AnalysisRunListResponse(BaseModel):
 
 class AnalysisRunEnvelope(BaseModel):
     run: AnalysisRunResponse
+
+
+@router.get(
+    "/professional-work/{work_id}/analysis/runs/{run_id}",
+    response_model=AnalysisRunDetailResponse,
+    include_in_schema=False,
+)
+async def get_professional_work_analysis_run(
+    work_id: str,
+    run_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    """Open deterministic analysis through its canonical Work owner."""
+
+    work = await session.get(ProfessionalWorkRow, work_id)
+    if work is None or work.tenant_id != auth.tenant_id:
+        raise HTTPException(404, "Professional Work not found")
+    await require_workspace_member(
+        work.workspace_id,
+        auth,
+        session,
+        min_role="viewer",
+    )
+    run = await session.scalar(
+        select(DealUnderwritingRunRow).where(
+            DealUnderwritingRunRow.id == run_id,
+            DealUnderwritingRunRow.tenant_id == auth.tenant_id,
+            DealUnderwritingRunRow.workspace_id == work.workspace_id,
+        )
+    )
+    component_owner = None
+    if run is not None and run.professional_work_id != work.id:
+        component_owner = await session.scalar(
+            select(ProfessionalWorkComponentRow.id).where(
+                ProfessionalWorkComponentRow.professional_work_id == work.id,
+                ProfessionalWorkComponentRow.analysis_run_id == run.id,
+            )
+        )
+    if run is None or (run.professional_work_id != work.id and component_owner is None):
+        raise HTTPException(404, "Analysis run not found")
+    scenarios = list(
+        (
+            await session.scalars(
+                select(DealUnderwritingScenarioRow)
+                .where(DealUnderwritingScenarioRow.underwriting_run_id == run.id)
+                .order_by(DealUnderwritingScenarioRow.scenario_name)
+            )
+        ).all()
+    )
+    artifact = await session.get(ArtifactRow, run.model_artifact_id) if run.model_artifact_id else None
+    policy_evaluations = await _policy_evaluations(session, run.id)
+    return {
+        "run": _serialize_run(run, professional_work_id=work.id),
+        "scenarios": [_serialize_scenario(row) for row in scenarios],
+        "artifact": _serialize_artifact(artifact) if artifact else None,
+        "policy_evaluations": [_serialize_policy_evaluation(row) for row in policy_evaluations],
+        "currency": await session.scalar(select(DealRow.currency).where(DealRow.id == run.deal_id)),
+    }
 
 
 @router.get(
@@ -379,11 +458,13 @@ async def create_underwriting_run(
     policy_evaluations = governed.policy_evaluations
     return {
         "run": _serialize_run(
-            result.run, professional_work_id=governed.professional_work_id,
+            result.run,
+            professional_work_id=governed.professional_work_id,
         ),
         "scenarios": [_serialize_scenario(row) for row in result.scenarios],
         "artifact": _serialize_artifact(result.artifact),
         "policy_evaluations": [_serialize_policy_evaluation(row) for row in policy_evaluations],
+        "currency": deal.currency,
     }
 
 
@@ -418,10 +499,7 @@ async def list_underwriting_runs(
     work_ids = await _professional_work_ids(session, [row.id for row in rows])
     return {
         "count": len(rows),
-        "runs": [
-            _serialize_run(row, professional_work_id=work_ids.get(row.id))
-            for row in rows
-        ],
+        "runs": [_serialize_run(row, professional_work_id=work_ids.get(row.id)) for row in rows],
     }
 
 
@@ -466,6 +544,7 @@ async def get_underwriting_run(
         "scenarios": [_serialize_scenario(row) for row in scenarios],
         "artifact": _serialize_artifact(artifact) if artifact else None,
         "policy_evaluations": [_serialize_policy_evaluation(row) for row in policy_evaluations],
+        "currency": deal.currency,
     }
 
 
@@ -508,9 +587,7 @@ async def review_underwriting_run(
             409,
             {
                 "code": "firm_policy_not_satisfied",
-                "policy_evaluations": [
-                    _serialize_policy_evaluation(row) for row in exc.evaluations
-                ],
+                "policy_evaluations": [_serialize_policy_evaluation(row) for row in exc.evaluations],
             },
         ) from exc
     except AnalysisReviewError as exc:
@@ -524,11 +601,12 @@ async def review_underwriting_run(
 
 
 async def _load_deal(deal_id, auth, session, *, min_role="viewer"):
-    deal = await session.get(DealRow, deal_id)
-    if deal is None or deal.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Deal not found")
-    await require_workspace_member(deal.workspace_id, auth, session, min_role=min_role)
-    return deal
+    return await require_deal_access(
+        deal_id=deal_id,
+        auth=auth,
+        session=session,
+        min_role=min_role,
+    )
 
 
 def _serialize_run(row, *, professional_work_id=None):
@@ -560,25 +638,15 @@ def _serialize_run(row, *, professional_work_id=None):
 
 
 async def _professional_work_id(session, run_id: str) -> str | None:
-    return await session.scalar(select(
-        DealProfessionalWorkComponentRow.professional_work_id,
-    ).where(
-        DealProfessionalWorkComponentRow.analysis_run_id == run_id,
-    ).limit(1))
+    return await session.scalar(
+        select(ProfessionalWorkComponentRow.professional_work_id)
+        .where(ProfessionalWorkComponentRow.analysis_run_id == run_id)
+        .limit(1)
+    )
 
 
 async def _professional_work_ids(session, run_ids: list[str]) -> dict[str, str]:
-    if not run_ids:
-        return {}
-    rows = list((await session.scalars(select(
-        DealProfessionalWorkComponentRow,
-    ).where(
-        DealProfessionalWorkComponentRow.analysis_run_id.in_(run_ids),
-    ))).all())
-    return {
-        str(row.analysis_run_id): str(row.professional_work_id)
-        for row in rows if row.analysis_run_id and row.professional_work_id
-    }
+    return await fetch_analysis_work_ids(session, run_ids)
 
 
 def _serialize_scenario(row):

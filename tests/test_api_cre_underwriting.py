@@ -877,11 +877,11 @@ async def test_underwriting_models_costs_io_and_rate_stress_and_locks_review(
     professional_work_id = payload["run"]["professional_work_id"]
     assert professional_work_id
     work_before_review = await test_client.get(
-        f"/v1/deals/{deal_id}/professional-work/{professional_work_id}",
+        f"/v1/professional-work/{professional_work_id}",
         headers=auth_headers(),
     )
     assert work_before_review.status_code == 200, work_before_review.text
-    assert work_before_review.json()["professional_work"]["status"] == "in_review"
+    assert work_before_review.json()["professional_work"]["status"] == "in_progress"
 
     run_id = payload["run"]["run_id"]
     review = await test_client.post(
@@ -894,10 +894,10 @@ async def test_underwriting_models_costs_io_and_rate_stress_and_locks_review(
     assert review.json()["run"]["reviewed_by_user_id"] == "test-user-123"
     assert review.json()["run"]["professional_work_id"] == professional_work_id
     work_after_review = await test_client.get(
-        f"/v1/deals/{deal_id}/professional-work/{professional_work_id}",
+        f"/v1/professional-work/{professional_work_id}",
         headers=auth_headers(),
     )
-    assert work_after_review.json()["professional_work"]["status"] == "completed"
+    assert work_after_review.json()["professional_work"]["status"] == "in_progress"
     refreshed = load_workbook(io.BytesIO(storage.call_args.kwargs["content"]))
     assert refreshed["Review"]["B3"].value == "approved"
     repeated = await test_client.post(

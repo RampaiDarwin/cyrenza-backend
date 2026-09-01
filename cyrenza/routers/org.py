@@ -567,6 +567,16 @@ async def change_user_status(
     profile["identity_lifecycle"] = lifecycle
     user.profile = profile
     user.status = new_status
+    revoked_service_keys = 0
+    if new_status == "suspended":
+        from cyrenza.security.api_key_lifecycle import revoke_user_api_keys
+
+        revoked_service_keys = await revoke_user_api_keys(
+            session,
+            tenant_id=auth.tenant_id,
+            user_id=user.id,
+            revoked_by_user_id=auth.user_id,
+        )
     if new_status == "active":
         await ensure_personal_workspace(session, user=user)
     event_type = (
@@ -581,7 +591,11 @@ async def change_user_status(
         auth.email,
         "user",
         user.id,
-        {"email": user.email, "old_status": old_status},
+        {
+            "email": user.email,
+            "old_status": old_status,
+            "revoked_service_keys": revoked_service_keys,
+        },
         session,
     )
     await log_activity(
@@ -589,7 +603,11 @@ async def change_user_status(
         event_type,
         "user",
         user.id,
-        {"email": user.email, "old_status": old_status},
+        {
+            "email": user.email,
+            "old_status": old_status,
+            "revoked_service_keys": revoked_service_keys,
+        },
         session,
     )
     await session.commit()
@@ -630,6 +648,14 @@ async def remove_user(
     profile["identity_lifecycle"] = identity_lifecycle
     user.profile = profile
     user.status = "deactivated"
+    from cyrenza.security.api_key_lifecycle import revoke_user_api_keys
+
+    revoked_service_keys = await revoke_user_api_keys(
+        session,
+        tenant_id=auth.tenant_id,
+        user_id=user.id,
+        revoked_by_user_id=auth.user_id,
+    )
     firm_owner = await session.scalar(select(UserRow).where(
         UserRow.tenant_id == auth.tenant_id,
         UserRow.role == "owner",
@@ -665,6 +691,7 @@ async def remove_user(
             "identity_provider": user.identity_provider,
             "external_id_present": bool(user.external_id),
             "reassigned_workspace_ids": reassigned_workspace_ids,
+            "revoked_service_keys": revoked_service_keys,
         },
         session,
     )

@@ -8,7 +8,7 @@ import uuid
 from contextlib import asynccontextmanager
 
 import structlog
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -53,11 +53,22 @@ from cyrenza.routers import (
 from cyrenza.routers.platform import router as platform_router
 
 logger = structlog.get_logger(__name__)
+
+# Every public mutation verb exposed by the FastAPI routing graph. Keep this a
+# named contract so a route cannot be added while browser preflight silently
+# rejects it.
+PUBLIC_CORS_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
 settings = get_settings()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    deployed = settings.environment not in {"development", "test"}
+    app.state.operational_preflight = {
+        "clamav": "not_required",
+        "parser_isolation": "not_required",
+        "startup_recovery": "pending",
+    }
     # Configure structured logging
     from cyrenza.observability.log_scrubber import scrub_signed_urls
 
@@ -72,13 +83,9 @@ async def lifespan(app: FastAPI):
             # record. Runs after exc_info so breadcrumb URLs inside
             # stack traces are also scrubbed.
             scrub_signed_urls,  # type: ignore[list-item]
-            structlog.processors.JSONRenderer()
-            if settings.log_format == "json"
-            else structlog.dev.ConsoleRenderer(),
+            structlog.processors.JSONRenderer() if settings.log_format == "json" else structlog.dev.ConsoleRenderer(),
         ],
-        wrapper_class=structlog.make_filtering_bound_logger(
-            logging.getLevelName(settings.log_level.upper())
-        ),
+        wrapper_class=structlog.make_filtering_bound_logger(logging.getLevelName(settings.log_level.upper())),
         context_class=dict,
         logger_factory=structlog.PrintLoggerFactory(),
         cache_logger_on_first_use=True,
@@ -89,13 +96,12 @@ async def lifespan(app: FastAPI):
     # Runs before lifespan_db() so a misconfigured deploy fails fast
     # without ever opening a database connection.
     from cyrenza.security.secret_guard import assert_production_secrets_configured
+
     assert_production_secrets_configured(settings)
     from cyrenza.security.secret_guard import assert_development_auth0_database_roles
+
     assert_development_auth0_database_roles(settings)
-    if (
-        settings.environment not in {"development", "test"}
-        and settings.vault_malware_scan_mode == "clamav"
-    ):
+    if deployed and settings.vault_malware_scan_mode == "clamav":
         from cyrenza.vault.malware import check_clamav_health
 
         clamav_health = await check_clamav_health(settings)
@@ -103,10 +109,12 @@ async def lifespan(app: FastAPI):
             "clamav_preflight_ok",
             version=clamav_health.version,
             signature_age_hours=round(
-                clamav_health.signature_age_seconds / 3600, 2,
+                clamav_health.signature_age_seconds / 3600,
+                2,
             ),
         )
-    if settings.environment not in {"development", "test"}:
+        app.state.operational_preflight["clamav"] = "ready"
+    if deployed:
         from cyrenza.vault.parser_boundary import validate_linux_parser_sandbox
 
         sandbox_controls = await validate_linux_parser_sandbox()
@@ -114,6 +122,7 @@ async def lifespan(app: FastAPI):
             "vault_parser_sandbox_preflight_ok",
             controls=sorted(sandbox_controls),
         )
+        app.state.operational_preflight["parser_isolation"] = "ready"
 
     # Remediation Phase 1.2: LOUD provider preflight. A deploy with no working
     # brain used to boot green and then fail every request (chat, routing,
@@ -150,6 +159,7 @@ async def lifespan(app: FastAPI):
     async with lifespan_db():
         # Initialize centralized tracing
         from cyrenza.observability.tracing import init_tracing
+
         init_tracing(otel_enabled=settings.otel_enabled, endpoint=settings.otel_endpoint)
 
         # PR-I7 follow-up: verify Redis maxmemory-policy won't silently
@@ -160,6 +170,7 @@ async def lifespan(app: FastAPI):
             from cyrenza.observability.redis_config_check import (
                 check_redis_eviction_policy,
             )
+
             await check_redis_eviction_policy(get_redis())
         # rationale: startup best-effort; degraded startup is preferable to boot failure for optional subsystems
         except Exception as _redis_chk_err:  # rationale: startup check is informational; failure must not block boot
@@ -169,6 +180,7 @@ async def lifespan(app: FastAPI):
             )
 
         from cyrenza.db import _engine
+
         is_postgres = "postgresql" in settings.database_url
 
         if settings.environment == "production" and not is_postgres:
@@ -183,12 +195,10 @@ async def lifespan(app: FastAPI):
         # command. This check fails closed before serving traffic.
         if _engine and is_postgres:
             from cyrenza.security.rls_audit import verify_rls_policies
+
             await verify_rls_policies(_engine)
 
-        if (
-            settings.environment == "development"
-            and settings.auth_provider == "local"
-        ):
+        if settings.environment == "development" and settings.auth_provider == "local":
             await _seed_dev_user()
 
         # Load agents. We attach to app.state for request-scoped lookup AND
@@ -199,6 +209,7 @@ async def lifespan(app: FastAPI):
         app.state.agent_registry = registry
         # Bind the module-level singleton for background-task use.
         from cyrenza.agents import registry as _registry_module
+
         _registry_module._registry = registry
         logger.info(f"Loaded {registry.count} agents")
 
@@ -221,11 +232,13 @@ async def lifespan(app: FastAPI):
 
         # Init tool registry
         from cyrenza.tools.registry import init_tool_registry
+
         init_tool_registry()
 
         # Startup-only tokenizer drift check.
         try:
             from cyrenza.llm.tokenizer import heuristic_vs_tokenizer_ratio
+
             _benchmark = (
                 "I reviewed the Atlantic Quarter underwriting: in-place NOI "
                 "is R15.7M and normalized NOI is R15.2M. At R185M, the "
@@ -241,6 +254,7 @@ async def lifespan(app: FastAPI):
 
         # Init the closed CRE source-connector registry.
         from cyrenza.connectors.registry import init_connector_registry
+
         init_connector_registry()
 
         # Pre-compute agent embeddings for routing.
@@ -291,8 +305,10 @@ async def lifespan(app: FastAPI):
             # didn't succeed (e.g. provider briefly down). When precompute is
             # disabled, degraded routing is intentional — don't retry.
             if settings.precompute_agent_embeddings and not _is_embeddings_ready():
+
                 def _retry_compute():
                     compute_agent_embeddings(registry, embed_fn=embed_batch)
+
                 _schedule_embedding_retry(
                     compute_fn=_retry_compute,
                     initial_interval=settings.routing_embeddings_retry_interval_seconds,
@@ -325,6 +341,7 @@ async def lifespan(app: FastAPI):
         weaviate_settings = get_settings()
         try:
             from cyrenza.rag.vector_store import get_vector_store
+
             store = await get_vector_store()
             if store._client:
                 logger.info("Weaviate connected")
@@ -334,50 +351,79 @@ async def lifespan(app: FastAPI):
                     "refusing to start in a silently-degraded state"
                 )
             else:
-                logger.warning(
-                    "Weaviate not available — RAG and semantic memory disabled"
-                )
+                logger.warning("Weaviate not available — RAG and semantic memory disabled")
         except RuntimeError:
             # Explicit fail-fast — propagate.
             raise
         # rationale: startup best-effort; degraded startup is preferable to boot failure for optional subsystems
         except Exception as e:
             if weaviate_settings.require_weaviate_at_startup:
-                raise RuntimeError(
-                    f"Weaviate initialization failed and require_weaviate_at_startup=true: {e}"
-                ) from e
+                raise RuntimeError(f"Weaviate initialization failed and require_weaviate_at_startup=true: {e}") from e
             logger.warning(f"Weaviate initialization failed: {e}")
 
         # Retry pending ingestions
+        from cyrenza.observability.runtime_readiness import (
+            mark_runtime_failed,
+            mark_runtime_ready,
+        )
+
         try:
             await _retry_pending_ingestions()
+            mark_runtime_ready("vault_ingest_recovery")
         # rationale: startup best-effort; degraded startup is preferable to boot failure for optional subsystems
         except Exception as e:
+            mark_runtime_failed("vault_ingest_recovery", e)
             logger.warning(f"Pending ingestion retry failed: {e}")
 
         # Deal-document processing uses its interpretation receipt as a
         # durable queue row. Reclaim queued/retrying work and attempts that
         # were interrupted by the previous process before serving traffic.
-        try:
-            from cyrenza.cre.document_processing import (
-                recover_document_processing_runs,
-            )
+        from cyrenza.cre.document_processing import (
+            recover_document_processing_runs,
+        )
+        from cyrenza.cre.tabular import recover_tabular_runs
+        from cyrenza.cre.work_document_interpretation import (
+            recover_work_document_interpretation_runs,
+        )
+        from cyrenza.pipeline.stream_persistence import (
+            recover_stale_stream_snapshots,
+        )
 
-            await recover_document_processing_runs()
-        # rationale: startup recovery is retried by the scheduler every minute
-        except Exception as e:
-            logger.warning(
-                "Document processing recovery failed", error=str(e)[:300],
-            )
+        startup_recoveries = (
+            ("document_processing_recovery", recover_document_processing_runs),
+            (
+                "work_document_interpretation_recovery",
+                recover_work_document_interpretation_runs,
+            ),
+            ("tabular_recovery", recover_tabular_runs),
+            ("stream_recovery", recover_stale_stream_snapshots),
+        )
+        startup_recovery_ready = True
+        for recovery_name, recovery in startup_recoveries:
+            try:
+                await recovery()
+                mark_runtime_ready(recovery_name)
+            # rationale: each durable queue is isolated and retried by the scheduler
+            except Exception as exc:
+                startup_recovery_ready = False
+                mark_runtime_failed(recovery_name, exc)
+                logger.warning(
+                    "startup_recovery_failed",
+                    recovery=recovery_name,
+                    error_type=exc.__class__.__name__,
+                )
+        app.state.operational_preflight["startup_recovery"] = "ready" if startup_recovery_ready else "failed"
 
         # Cyrenza is one FastAPI service and one process. Background work is
         # supervised inside that process; durable database rows let every
         # drainer recover after a restart.
         from cyrenza.observability.task_manager import spawn as _spawn_task
         from cyrenza.scheduler.runner import scheduler_loop
+
         _spawn_task("scheduler_loop", scheduler_loop(interval=60))
 
         from cyrenza.connectors.sync_engine import sync_engine_loop
+
         _spawn_task(
             "connector_sync_engine",
             sync_engine_loop(interval=settings.connector_sync_interval),
@@ -385,8 +431,10 @@ async def lifespan(app: FastAPI):
 
         # Event-loop lag sampling is relevant in every deployment mode.
         from cyrenza.observability.metrics import event_loop_lag_sampler
+
         _spawn_task(
-            "event_loop_lag_sampler", event_loop_lag_sampler(interval=1.0),
+            "event_loop_lag_sampler",
+            event_loop_lag_sampler(interval=1.0),
         )
 
         yield
@@ -394,6 +442,7 @@ async def lifespan(app: FastAPI):
         # Drain every supervised background task — cancels any that are
         # still running and waits briefly for them to exit cleanly.
         from cyrenza.observability.task_manager import shutdown_task_manager
+
         await shutdown_task_manager(timeout=10.0)
 
         # Assistant providers and Weaviate own persistent network transports.
@@ -417,20 +466,20 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_methods=list(PUBLIC_CORS_METHODS),
         allow_headers=[
-            "Authorization",      # JWT / API key
-            "Content-Type",       # POST bodies
-            "X-Request-ID",       # Request correlation
-            "X-Workspace-ID",     # Workspace scoping on cross-origin requests
-            "X-Tenant-ID",        # Dev mode tenant override (see _dev_user)
-            "Accept",             # Content negotiation (SSE needs text/event-stream)
-            "Cache-Control",      # SSE clients send no-cache
-            "Last-Event-ID",      # SSE reconnection (RFC 8895)
+            "Authorization",  # JWT / API key
+            "Content-Type",  # POST bodies
+            "X-Request-ID",  # Request correlation
+            "X-Workspace-ID",  # Workspace scoping on cross-origin requests
+            "X-Tenant-ID",  # Dev mode tenant override (see _dev_user)
+            "Accept",  # Content negotiation (SSE needs text/event-stream)
+            "Cache-Control",  # SSE clients send no-cache
+            "Last-Event-ID",  # SSE reconnection (RFC 8895)
         ],
         expose_headers=[
-            "X-Request-ID",       # Frontend reads this for error correlation
-            "Content-Disposition", # Frontend reads this for download filenames
+            "X-Request-ID",  # Frontend reads this for error correlation
+            "Content-Disposition",  # Frontend reads this for download filenames
         ],
     )
 
@@ -467,14 +516,11 @@ def create_app() -> FastAPI:
                     headers = list(message.get("headers", []))
                     headers.append((b"x-request-id", request_id.encode()))
                     # Security headers
-                    headers.append((b"strict-transport-security",
-                                    b"max-age=31536000; includeSubDomains"))
+                    headers.append((b"strict-transport-security", b"max-age=31536000; includeSubDomains"))
                     headers.append((b"x-content-type-options", b"nosniff"))
                     headers.append((b"x-frame-options", b"DENY"))
-                    headers.append((b"referrer-policy",
-                                    b"strict-origin-when-cross-origin"))
-                    headers.append((b"permissions-policy",
-                                    b"camera=(), microphone=(), geolocation=()"))
+                    headers.append((b"referrer-policy", b"strict-origin-when-cross-origin"))
+                    headers.append((b"permissions-policy", b"camera=(), microphone=(), geolocation=()"))
                     message = {**message, "headers": headers}
                 elif message["type"] == "http.response.body" and not message.get("more_body", False):
                     duration_ms = (_time.monotonic() - start) * 1000
@@ -483,6 +529,7 @@ def create_app() -> FastAPI:
                     # http_request log line carry the same request_id.
                     try:
                         from cyrenza.observability.metrics import flush_request_cost
+
                         await flush_request_cost(
                             request_id,
                             outcome="ok" if status_code < 400 else "error",
@@ -490,11 +537,13 @@ def create_app() -> FastAPI:
                     # rationale: flush is best-effort observability; never break the response
                     except Exception:
                         pass
-                    logger.info("http_request",
-                                method=request.method,
-                                path=request.url.path,
-                                status=status_code,
-                                duration_ms=round(duration_ms, 1))
+                    logger.info(
+                        "http_request",
+                        method=request.method,
+                        path=request.url.path,
+                        status=status_code,
+                        duration_ms=round(duration_ms, 1),
+                    )
                 await send(message)
 
             await self.app(scope, receive, send_with_tracking)
@@ -512,9 +561,7 @@ def create_app() -> FastAPI:
 
             provider = TracerProvider()
             if settings.otel_endpoint:
-                provider.add_span_processor(
-                    BatchSpanProcessor(OTLPSpanExporter(endpoint=settings.otel_endpoint))
-                )
+                provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=settings.otel_endpoint)))
             trace.set_tracer_provider(provider)
             FastAPIInstrumentor.instrument_app(app)
             logger.info("OpenTelemetry initialized", endpoint=settings.otel_endpoint)
@@ -544,19 +591,20 @@ def create_app() -> FastAPI:
     app.include_router(auth.router, prefix="/v1")
     app.include_router(chat.router, prefix="/v1")
     app.include_router(conversations.router, prefix="/v1")
-    app.include_router(cre_decisions.router, prefix="/v1")
-    app.include_router(cre_document_intelligence.router, prefix="/v1")
+    app.include_router(cre_decisions.router, prefix="/v1", include_in_schema=False)
+    app.include_router(cre_document_intelligence.router, prefix="/v1", include_in_schema=False)
     app.include_router(cre_deals.router, prefix="/v1")
     app.include_router(cre_intake.router, prefix="/v1")
     app.include_router(cre_policy.router, prefix="/v1")
     app.include_router(cre_professional_work.router, prefix="/v1")
+    app.include_router(cre_professional_work.internal_router, prefix="/v1")
     app.include_router(cre_precedents.router, prefix="/v1")
-    app.include_router(cre_production.router, prefix="/v1")
-    app.include_router(cre_property_performance.router, prefix="/v1")
+    app.include_router(cre_production.router, prefix="/v1", include_in_schema=False)
+    app.include_router(cre_property_performance.router, prefix="/v1", include_in_schema=False)
     app.include_router(cre_tabular.router, prefix="/v1")
-    app.include_router(cre_tables.router, prefix="/v1")
-    app.include_router(cre_underwriting.router, prefix="/v1")
-    app.include_router(cre_valuation.router, prefix="/v1")
+    app.include_router(cre_tables.router, prefix="/v1", include_in_schema=False)
+    app.include_router(cre_underwriting.router, prefix="/v1", include_in_schema=False)
+    app.include_router(cre_valuation.router, prefix="/v1", include_in_schema=False)
     app.include_router(citations_router.router, prefix="/v1")
     app.include_router(users.router, prefix="/v1")
     app.include_router(workspaces.router, prefix="/v1")
@@ -575,12 +623,24 @@ def create_app() -> FastAPI:
 
     # Prometheus metrics endpoint
     if settings.metrics_enabled:
+        from secrets import compare_digest
+
         from fastapi.responses import Response
 
         @app.get("/metrics", tags=["observability"])
-        async def metrics_endpoint():
+        async def metrics_endpoint(request: Request):
+            expected_token = str(settings.metrics_bearer_token or "").strip()
+            if not expected_token and not settings.metrics_allow_unauthenticated:
+                return Response(status_code=503)
+            if expected_token:
+                supplied = request.headers.get("authorization", "")
+                if not compare_digest(supplied, f"Bearer {expected_token}"):
+                    # Do not advertise the operational endpoint to an
+                    # unauthenticated caller.
+                    return Response(status_code=404)
             try:
                 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+
                 return Response(
                     content=generate_latest(),
                     media_type=CONTENT_TYPE_LATEST,
@@ -594,6 +654,7 @@ def create_app() -> FastAPI:
 # ---------------------------------------------------------------------------
 # Dev user seeding
 # ---------------------------------------------------------------------------
+
 
 async def _seed_dev_user() -> None:
     """Ensure the isolated local engineer identity and personal workspace."""
@@ -613,18 +674,18 @@ async def _seed_dev_user() -> None:
             async with session.begin():
                 existing = await session.get(TenantRow, "dev-tenant")
                 if existing is None:
-                    session.add(TenantRow(
-                        id="dev-tenant",
-                        name="Cyrenza Development Firm",
-                        slug="cyrenza-development",
-                        plan="enterprise",
-                    ))
+                    session.add(
+                        TenantRow(
+                            id="dev-tenant",
+                            name="Cyrenza Development Firm",
+                            slug="cyrenza-development",
+                            plan="enterprise",
+                        )
+                    )
 
                 user = await session.get(UserRow, "dev-user")
                 if user is None:
-                    password_hash = bcrypt.hashpw(
-                        b"CyrenzaDev2026!", bcrypt.gensalt()
-                    ).decode()
+                    password_hash = bcrypt.hashpw(b"CyrenzaDev2026!", bcrypt.gensalt()).decode()
                     user = UserRow(
                         id="dev-user",
                         tenant_id="dev-tenant",

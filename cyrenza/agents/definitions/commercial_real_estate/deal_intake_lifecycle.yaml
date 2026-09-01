@@ -36,7 +36,6 @@ system_prompt: |-
   set and ask one material clarification. Use compare only with Deal IDs that
   deal_state returned; never infer or manufacture an identifier.
 tools:
-  - professional_work
   - deal_intake
   - deal_state
   - vault_evidence

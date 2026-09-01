@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
-from datetime import date
 from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from cyrenza.models import (
     ConversationRow,
-    DealProfessionalWorkComponentRow,
-    DealProfessionalWorkRow,
     DealRow,
-    DealValuationRunRow,
     MessageRow,
+    ProfessionalWorkRow,
     PropertyRow,
+    TabularTableRow,
     UserActionRequestRow,
 )
 from tests.conftest import auth_headers
@@ -118,34 +116,41 @@ class TestChatCompletions:
             headers=auth_headers(),
         )
         assert response.status_code == 200, response.text
-        tool_call = response.json()["messages"][0]["tool_calls"][0]
-        assert tool_call == {
-            "tool_use_id": "safe-reload-tool",
-            "tool_name": "deal_workspace",
-            "display_label": "Finding Deals",
-            "preview_text": None,
-            "is_error": False,
-            "execution_time_ms": 12.3,
-            "full_size_bytes": 900,
+        restored_message = response.json()["messages"][0]
+        assert "tool_calls" not in restored_message
+        assert "thinking_content" not in restored_message
+        assert "thinking_tokens" not in restored_message
+        assert "agent_id" not in restored_message
+        assert "model" not in restored_message
+        assert "context_manifest" not in restored_message
+        assert "metadata" not in restored_message
+        from cyrenza.pipeline.presentation import public_assistant_result_id
+        assert restored_message["results"] == [{
+            "result_id": public_assistant_result_id(
+                {"id": "safe-reload-tool"},
+                {"kind": "collection", "title": "Deals"},
+            ),
+            "kind": "presentation",
             "presentation": {
-                "presentation_id": None,
                 "kind": "collection",
                 "title": "Deals",
-                "summary": None,
                 "columns": [{
                     "key": "deal",
                     "label": "Deal",
-                    "align": None,
                 }],
                 "rows": [{
-                    "id": None,
-                    "href": None,
-                    "reference": None,
                     "values": {"deal": "Northbank"},
                 }],
-                "empty_message": None,
+                "metrics": [],
+                "attention": [],
             },
-        }
+        }]
+        serialized = response.text
+        assert "private model input" not in serialized
+        assert '"internal":"private"' not in serialized
+        assert "deal_workspace" not in serialized
+        assert "Finding Deals" not in serialized
+        assert "execution_time_ms" not in serialized
 
     @pytest.mark.asyncio
     async def test_requires_auth(self, test_client):
@@ -167,13 +172,28 @@ class TestChatCompletions:
     @pytest.mark.asyncio
     async def test_valid_request_accepted(self, test_client):
         """Valid chat request with auth and workspace reaches the pipeline."""
+        captured = {}
         mock_redis = AsyncMock()
         mock_redis.get = AsyncMock(return_value=None)
         mock_redis.incr = AsyncMock(return_value=1)
         mock_redis.expire = AsyncMock(return_value=True)
 
-        with patch("cyrenza.routers.chat.get_redis", return_value=mock_redis), \
-             patch("cyrenza.db.get_redis", return_value=mock_redis):
+        async def _run_pipeline_sync(**kwargs):
+            captured["request"] = kwargs["request"]
+            return {
+                "conversation_id": "test-conversation",
+                "message_id": "test-message",
+                "content": "Debt-to-equity compares debt with invested equity.",
+            }
+
+        with patch(
+            "cyrenza.pipeline.stream.run_pipeline_sync",
+            side_effect=_run_pipeline_sync,
+        ), patch(
+            "cyrenza.routers.chat.get_redis", return_value=mock_redis,
+        ), patch(
+            "cyrenza.db.get_redis", return_value=mock_redis,
+        ):
             resp = await test_client.post(
                 "/v1/chat/completions",
                 headers=auth_headers(),
@@ -183,9 +203,8 @@ class TestChatCompletions:
                     "workspace_id": "test-ws-001",
                 },
             )
-            # Reaches pipeline (may fail internally without real LLM)
-            assert resp.status_code != 401
-            assert resp.status_code != 422
+            assert resp.status_code == 200, resp.text
+            assert captured["request"].workspace_id == "test-ws-001"
 
     @pytest.mark.asyncio
     async def test_workspace_access_validated(self, test_client):
@@ -208,7 +227,11 @@ class TestChatCompletions:
 
         async def _run_pipeline_sync(**kwargs):
             captured["request"] = kwargs["request"]
-            return {"ok": True}
+            return {
+                "conversation_id": "test-conversation",
+                "message_id": "test-message",
+                "content": "Underwriting is ready.",
+            }
 
         with (
             patch(
@@ -224,14 +247,13 @@ class TestChatCompletions:
                     "message": "Underwrite this acquisition.",
                     "stream": False,
                     "workspace_id": "test-ws-001",
-                    "agent_id": "cyrenza",
                 },
             )
         assert resp.status_code == 200, resp.text
-        assert captured["request"].agent_id is None
+        assert not hasattr(captured["request"], "agent_id")
 
     @pytest.mark.asyncio
-    async def test_professional_context_persists_and_can_be_widened(self, test_client):
+    async def test_tabular_context_persists_and_can_be_cleared(self, test_client):
         factory = test_client._transport.app.state.session_factory_test
         async with factory() as session:
             property_row = PropertyRow(
@@ -250,16 +272,33 @@ class TestChatCompletions:
                 deal_type="acquisition",
                 stage="due_diligence",
             )
-            work = DealProfessionalWorkRow(
-                id="chat-context-work",
+            authority_work = ProfessionalWorkRow(
+                id="chat-context-authority-work",
                 tenant_id="test-tenant-456",
                 workspace_id="test-ws-001",
-                deal_id=deal.id,
+                deal_context_id=deal.id,
                 assignment_type="lease_review",
-                subject_type="deal",
                 title="Current-Effective Lease Review",
                 purpose="Establish controlling lease terms.",
                 status="in_progress",
+                responsibility_manifest={
+                    "cyrenza_produces": ["source-connected lease review"],
+                    "client_provides": ["complete lease evidence"],
+                    "client_retains": ["professional judgment and authority"],
+                },
+                created_by_user_id="test-user-123",
+            )
+            table = TabularTableRow(
+                id="chat-context-table",
+                tenant_id="test-tenant-456",
+                workspace_id="test-ws-001",
+                deal_id=deal.id,
+                professional_work_id=authority_work.id,
+                title="Current-Effective Lease Review",
+                table_kind="flexible",
+                row_subject_type="lease",
+                status="draft",
+                owner_user_id="test-user-123",
                 created_by_user_id="test-user-123",
             )
             conversation = ConversationRow(
@@ -270,14 +309,24 @@ class TestChatCompletions:
                 deal_id=deal.id,
                 title="Lease review",
             )
-            session.add_all([property_row, deal, work, conversation])
+            session.add_all([
+                property_row,
+                deal,
+                authority_work,
+                table,
+                conversation,
+            ])
             await session.commit()
 
         captured = []
 
         async def _run_pipeline_sync(**kwargs):
             captured.append(kwargs["request"])
-            return {"ok": True}
+            return {
+                "conversation_id": "chat-context-conversation",
+                "message_id": "test-message",
+                "content": "Lease review is ready.",
+            }
 
         base_body = {
             "message": "Review the current-effective lease terms.",
@@ -298,9 +347,8 @@ class TestChatCompletions:
                 json={
                     **base_body,
                     "deal_id": "chat-context-deal",
-                    "professional_context": {
-                        "professional_work_id": "chat-context-work",
-                        "surface": "tabular",
+                    "tabular_context": {
+                        "tabular_id": "chat-context-table",
                     },
                 },
             )
@@ -312,93 +360,73 @@ class TestChatCompletions:
             widened = await test_client.post(
                 "/v1/chat/completions",
                 headers=auth_headers(),
-                json={**base_body, "professional_context": None},
+                json={**base_body, "tabular_context": None},
             )
 
         assert narrowed.status_code == 200, narrowed.text
         assert inherited.status_code == 200, inherited.text
         assert widened.status_code == 200, widened.text
-        assert (
-            captured[0].professional_context.professional_work_id
-            == "chat-context-work"
+        assert captured[0].tabular_context.tabular_id == "chat-context-table"
+        assert captured[0]._execution_context.professional_work_id == (
+            "chat-context-authority-work"
         )
-        assert (
-            captured[1].professional_context.professional_work_id
-            == "chat-context-work"
+        assert captured[1].tabular_context.tabular_id == "chat-context-table"
+        assert captured[1]._execution_context.professional_work_id == (
+            "chat-context-authority-work"
         )
-        assert captured[2].professional_context is None
+        assert captured[2].tabular_context is None
+        assert captured[2]._execution_context is None
 
         async with factory() as session:
             stored = await session.get(ConversationRow, "chat-context-conversation")
-            assert "active_professional_context" not in (stored.metadata_ or {})
+            assert "active_tabular_context" not in (stored.metadata_ or {})
 
     @pytest.mark.asyncio
-    async def test_valuation_component_is_valid_analysis_context(self, test_client):
+    async def test_independent_tabular_is_valid_context_without_a_deal(self, test_client):
         factory = test_client._transport.app.state.session_factory_test
         async with factory() as session:
-            property_row = PropertyRow(
-                id="chat-valuation-property",
+            work = ProfessionalWorkRow(
+                id="chat-independent-work",
                 tenant_id="test-tenant-456",
                 workspace_id="test-ws-001",
-                name="Valuation Context Property",
-                asset_class="office",
-            )
-            deal = DealRow(
-                id="chat-valuation-deal",
-                tenant_id="test-tenant-456",
-                workspace_id="test-ws-001",
-                property_id=property_row.id,
-                name="Valuation Context Deal",
-                deal_type="acquisition",
-                stage="underwriting",
-                currency="USD",
-            )
-            work = DealProfessionalWorkRow(
-                id="chat-valuation-work",
-                tenant_id="test-tenant-456",
-                workspace_id="test-ws-001",
-                deal_id=deal.id,
-                assignment_type="valuation_analysis",
-                subject_type="deal",
-                title="Governed valuation",
-                purpose="Establish an evidence-backed indicated value.",
+                deal_context_id=None,
+                assignment_type="lease_review",
+                title="Lease evidence review",
+                purpose="Establish current lease terms from the supplied evidence.",
                 status="in_progress",
+                expected_outputs=["source-connected lease schedule"],
+                responsibility_manifest={
+                    "cyrenza_produces": ["reviewable work"],
+                    "client_provides": ["evidence"],
+                    "client_retains": ["final authority"],
+                },
                 created_by_user_id="test-user-123",
             )
-            run = DealValuationRunRow(
-                id="chat-valuation-run",
+            table = TabularTableRow(
+                id="chat-independent-table",
                 tenant_id="test-tenant-456",
                 workspace_id="test-ws-001",
-                deal_id=deal.id,
+                deal_id=None,
                 professional_work_id=work.id,
-                valuation_date=date(2026, 8, 24),
-                currency="USD",
-                methods=["direct_capitalization"],
-                source_snapshot={"field_ids": ["noi"]},
-                assumptions={"cap_rate": "0.075"},
-                method_results=[{"indicated_value": "100000000"}],
-                conclusion={"reconciled_value": "100000000"},
-                input_hash="f" * 64,
+                title="Lease evidence review",
+                table_kind="flexible",
+                row_subject_type="document",
+                status="draft",
+                owner_user_id="test-user-123",
                 created_by_user_id="test-user-123",
             )
-            component = DealProfessionalWorkComponentRow(
-                id="chat-valuation-component",
-                tenant_id="test-tenant-456",
-                workspace_id="test-ws-001",
-                deal_id=deal.id,
-                professional_work_id=work.id,
-                component_type="valuation_run",
-                valuation_run_id=run.id,
-                created_by_user_id="test-user-123",
-            )
-            session.add_all([property_row, deal, work, run, component])
+            session.add_all([work, table])
             await session.commit()
 
         captured = {}
 
         async def _run_pipeline_sync(**kwargs):
             captured["request"] = kwargs["request"]
-            return {"ok": True}
+            return {
+                "conversation_id": "test-conversation",
+                "message_id": "test-message",
+                "content": "Lease work is ready.",
+            }
 
         with patch(
             "cyrenza.pipeline.stream.run_pipeline_sync",
@@ -411,21 +439,46 @@ class TestChatCompletions:
                 "/v1/chat/completions",
                 headers=auth_headers(),
                 json={
-                    "message": "Continue the valuation review.",
+                    "message": "Continue establishing the lease terms.",
                     "stream": False,
                     "workspace_id": "test-ws-001",
-                    "deal_id": deal.id,
-                    "professional_context": {
-                        "professional_work_id": work.id,
-                        "surface": "analysis",
-                        "component_id": run.id,
+                    "tabular_context": {
+                        "tabular_id": "chat-independent-table",
                     },
                 },
             )
 
         assert response.status_code == 200, response.text
-        assert captured["request"].professional_context.component_id == run.id
+        assert captured["request"].deal_id is None
+        assert captured["request"].tabular_context.tabular_id == (
+            "chat-independent-table"
+        )
+        assert captured["request"]._execution_context.professional_work_id == (
+            "chat-independent-work"
+        )
 
+    @pytest.mark.asyncio
+    async def test_internal_production_context_is_not_public_api(self, test_client):
+        response = await test_client.post(
+            "/v1/chat/completions",
+            headers=auth_headers(),
+            json={
+                "message": "Continue the valuation review.",
+                "stream": False,
+                "workspace_id": "test-ws-001",
+                "professional_context": {
+                    "professional_work_id": "internal-work",
+                    "surface": "assistant",
+                    "component_id": "internal-component",
+                },
+            },
+        )
+
+        assert response.status_code == 422
+        assert response.json()["detail"][0]["loc"] == [
+            "body",
+            "professional_context",
+        ]
     @pytest.mark.asyncio
     async def test_direct_internal_skill_selection_is_rejected(self, test_client):
         resp = await test_client.post(
@@ -438,5 +491,5 @@ class TestChatCompletions:
                 "agent_id": "cre-underwriting",
             },
         )
-        assert resp.status_code == 403
-        assert "skills are internal" in resp.json()["detail"]
+        assert resp.status_code == 422
+        assert resp.json()["detail"][0]["loc"] == ["body", "agent_id"]

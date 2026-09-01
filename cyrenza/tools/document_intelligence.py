@@ -8,6 +8,7 @@ from sqlalchemy import or_, select
 
 from cyrenza.cre.professional_work import (
     attach_component,
+    ensure_deal_production_work,
     transition_professional_work,
 )
 from cyrenza.models import (
@@ -15,7 +16,6 @@ from cyrenza.models import (
     DealDocumentRelationshipRow,
     DealDocumentRow,
     DealProductionExceptionRow,
-    DealProfessionalWorkRow,
     DealRow,
     DocumentCandidateFactRow,
     DocumentCandidateFactSourceRow,
@@ -60,7 +60,6 @@ class DocumentIntelligenceTool(BaseTool):
                 },
                 "document_id": {"type": "string"},
                 "interpretation_run_id": {"type": "string"},
-                "professional_work_id": {"type": "string"},
                 "admission_status": {
                     "type": "string",
                     "enum": ["candidate", "admitted", "needs_review", "rejected", "stale"],
@@ -128,24 +127,19 @@ class DocumentIntelligenceTool(BaseTool):
                     "document_id is required.",
                     code=ErrorCode.VALIDATION,
                 )
-            work_id = str(args.get("professional_work_id") or ctx.professional_work_id or "")
-            work = (
-                await ctx.db.scalar(
-                    select(DealProfessionalWorkRow).where(
-                        DealProfessionalWorkRow.id == work_id,
-                        DealProfessionalWorkRow.tenant_id == ctx.tenant_id,
-                        DealProfessionalWorkRow.workspace_id == ctx.workspace_id,
-                        DealProfessionalWorkRow.deal_id == deal.id,
-                    )
+            try:
+                work = await ensure_deal_production_work(
+                    ctx.db,
+                    deal=deal,
+                    user_id=ctx.user_id,
+                    professional_work_id=ctx.professional_work_id,
+                    assignment_type="structured_evidence_review",
+                    title=f"Interpret {document.document_kind.replace('_', ' ')}",
+                    purpose="Establish source-connected facts from the selected Deal evidence.",
+                    expected_outputs=["source-connected interpretation"],
                 )
-                if work_id
-                else None
-            )
-            if work is None or work.status in {"completed", "cancelled"}:
-                return ToolResult.error(
-                    "professional_work_id is required before interpreting Deal evidence.",
-                    code=ErrorCode.VALIDATION,
-                )
+            except ValueError as exc:
+                return ToolResult.error(str(exc), code=ErrorCode.VALIDATION)
             run = DealDocumentInterpretationRunRow(
                 tenant_id=ctx.tenant_id,
                 workspace_id=ctx.workspace_id,
@@ -182,7 +176,6 @@ class DocumentIntelligenceTool(BaseTool):
             return ToolResult.success(
                 {
                     "interpretation_run_id": run.id,
-                    "professional_work_id": work.id,
                     "status": "queued",
                 },
                 preview_text=f"Document interpretation queued: {document.document_kind}",

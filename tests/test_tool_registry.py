@@ -1,5 +1,10 @@
 """Cyrenza exposes a small authoritative CRE capability surface."""
 
+from unittest.mock import AsyncMock
+
+import pytest
+
+from cyrenza.tools.base import BaseTool, ToolContext, ToolResult
 from cyrenza.tools.registry import ToolRegistry, init_tool_registry
 
 EXPECTED_TOOL_NAMES = [
@@ -8,11 +13,10 @@ EXPECTED_TOOL_NAMES = [
     "vault_evidence",
     "document_intelligence",
     "evidence_review",
-    "tabular_review",
+    "tabular",
     "deal_analysis",
     "deal_valuation",
     "deal_decision",
-    "professional_work",
     "professional_production",
     "property_surveillance",
     "firm_intelligence",
@@ -47,3 +51,41 @@ def test_registry_can_register_one_domain_tool() -> None:
     assert tool is not None
     registry.register(tool)
     assert registry.get("deal_state") is tool
+
+
+@pytest.mark.asyncio
+async def test_registry_threads_exact_instruction_files_into_tool_context() -> None:
+    """Home attachments reach Tabular as evidence, without creating a Deal."""
+
+    class CaptureContextTool(BaseTool):
+        @property
+        def name(self) -> str:
+            return "capture_context"
+
+        @property
+        def description(self) -> str:
+            return "Capture the exact instruction context for a contract test."
+
+        @property
+        def parameters(self) -> dict:
+            return {"type": "object", "properties": {}, "additionalProperties": False}
+
+        async def execute(self, args: dict, ctx: ToolContext) -> ToolResult:
+            return ToolResult.success({"vault_file_ids": list(ctx.vault_file_ids)})
+
+    registry = ToolRegistry()
+    registry.register(CaptureContextTool())
+    result = await registry.execute(
+        "capture_context",
+        {},
+        tenant_id="tenant-1",
+        user_id="user-1",
+        workspace_id="workspace-1",
+        db=AsyncMock(),
+        redis=AsyncMock(),
+        vault_file_ids=["file-a", "file-b", "file-a"],
+        enforce_authorization=False,
+    )
+
+    assert result.is_error is False
+    assert result.data == {"vault_file_ids": ["file-a", "file-b"]}

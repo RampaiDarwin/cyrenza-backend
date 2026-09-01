@@ -66,14 +66,27 @@ async def validate_oauth_state(state: str, redis) -> dict:
     """
     key = f"{OAUTH_STATE_PREFIX}{state}"
     try:
-        raw = await redis.get(key)
+        # Redis GETDEL is atomic.  The former GET followed by DELETE allowed
+        # two concurrent callbacks to observe and exchange the same state.
+        # OAuth state is a credential, so a non-atomic fallback is unsafe.
+        getdel = getattr(redis, "getdel", None)
+        if callable(getdel):
+            raw = await getdel(key)
+        else:  # compatibility with Redis clients exposing commands directly
+            raw = await redis.execute_command("GETDEL", key)
         if not raw:
             raise ConnectorError(
                 "OAuth state expired or invalid. Please restart the connection flow."
             )
-        # Delete immediately — one-time use
-        await redis.delete(key)
-        return json.loads(raw)
+        context = json.loads(raw)
+        required = {"tenant_id", "user_id", "connector_type", "workspace_id"}
+        if (
+            not isinstance(context, dict)
+            or set(context) != required
+            or any(not isinstance(context[key], str) or not context[key] for key in required)
+        ):
+            raise ConnectorError("OAuth state context is invalid")
+        return context
     except ConnectorError:
         raise
     # rationale: OAuth flow best-effort; typed ConnectorError surfaced to the router on any failure

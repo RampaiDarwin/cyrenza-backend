@@ -320,6 +320,13 @@ async def _detail(session, intake: DealIntakeRow) -> dict[str, Any]:
 
 def _serialize_intake(row: DealIntakeRow) -> dict[str, Any]:
     proposal = dict(row.proposal or {})
+    internal_work = proposal.pop("professional_work", None)
+    if isinstance(internal_work, dict):
+        proposal["instruction"] = (
+            internal_work.get("instructions")
+            or internal_work.get("purpose")
+            or internal_work.get("title")
+        )
     required_questions = _required_questions(row, proposal)
     evidence_summary = dict(row.document_summary or {})
     return {
@@ -344,7 +351,7 @@ def _serialize_intake(row: DealIntakeRow) -> dict[str, Any]:
             "stage": proposal.get("stage"),
             "owner_user_id": proposal.get("assigned_user_id"),
             "evidence_count": int(evidence_summary.get("file_count") or 0),
-            "professional_work": proposal.get("professional_work"),
+            "instruction": proposal.get("instruction"),
         },
         "document_summary": evidence_summary,
         "attention_items": row.attention_items or [],

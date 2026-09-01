@@ -119,6 +119,29 @@ def append_only_audit_statements() -> tuple[str, ...]:
         "CREATE TRIGGER security_audit_events_append_only BEFORE UPDATE OR DELETE "
         "ON security_audit_events FOR EACH ROW "
         "EXECUTE FUNCTION reject_security_audit_mutation()",
+        "CREATE OR REPLACE FUNCTION reject_professional_work_history_mutation() "
+        "RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+        "RAISE EXCEPTION '% is append-only', TG_TABLE_NAME; END; $$",
+        "DROP TRIGGER IF EXISTS professional_work_revisions_append_only "
+        "ON professional_work_revisions",
+        "CREATE TRIGGER professional_work_revisions_append_only "
+        "BEFORE UPDATE OR DELETE ON professional_work_revisions FOR EACH ROW "
+        "EXECUTE FUNCTION reject_professional_work_history_mutation()",
+        "DROP TRIGGER IF EXISTS professional_work_acceptances_append_only "
+        "ON professional_work_acceptances",
+        "CREATE TRIGGER professional_work_acceptances_append_only "
+        "BEFORE UPDATE OR DELETE ON professional_work_acceptances FOR EACH ROW "
+        "EXECUTE FUNCTION reject_professional_work_history_mutation()",
+        "DROP TRIGGER IF EXISTS professional_work_output_acceptances_append_only "
+        "ON professional_work_output_acceptances",
+        "CREATE TRIGGER professional_work_output_acceptances_append_only "
+        "BEFORE UPDATE OR DELETE ON professional_work_output_acceptances FOR EACH ROW "
+        "EXECUTE FUNCTION reject_professional_work_history_mutation()",
+        "DROP TRIGGER IF EXISTS professional_work_economics_events_append_only "
+        "ON professional_work_economics_events",
+        "CREATE TRIGGER professional_work_economics_events_append_only "
+        "BEFORE UPDATE OR DELETE ON professional_work_economics_events FOR EACH ROW "
+        "EXECUTE FUNCTION reject_professional_work_history_mutation()",
     )
 
 

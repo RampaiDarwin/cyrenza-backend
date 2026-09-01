@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"  # nosec B104
     port: int = 8000
     log_level: str = "info"
+    # A real-customer production release is authorized only by a current,
+    # immutable evidence bundle for the exact promoted commit/environment.
+    customer_data_release_manifest: str = ""
+    release_commit_sha: str = ""
 
     # --- Database ---
     database_url: str = "postgresql+asyncpg://cyrenza:cyrenza@localhost:5432/cyrenza"
@@ -199,11 +203,10 @@ class Settings(BaseSettings):
     # so flipping from a 768-dim provider requires the corpus re-index above.
     embedding_model_bedrock: str = "amazon.titan-embed-text-v2:0"
     embedding_dimensions_bedrock: int = 1024
-    # remediation Phase 2: skip the startup precompute of agent-routing
-    # embeddings (one call per agent — hundreds). When False, routing uses the
-    # deterministic keyword fallback until embeddings are computed. Set False
-    # for fast/cheap boots and the Slice-1 e2e (credit memo is pure synthesis,
-    # no RAG) so a free-tier embeddings quota isn't spent just to start.
+    # Precompute one routing embedding per active CRE capability so normal
+    # development and production-like boots exercise semantic composition.
+    # Explicitly set False only for bounded tests that deliberately exercise
+    # deterministic keyword fallback without an embeddings provider.
     precompute_agent_embeddings: bool = True
 
     # --- Vector Store (Weaviate) ---
@@ -240,7 +243,7 @@ class Settings(BaseSettings):
 
     # --- Web Search ---
     parallel_api_key: str = ""  # Primary: Parallel AI
-    serper_api_key: str = ""    # Fallback: Serper
+    serper_api_key: str = ""  # Fallback: Serper
 
     # --- Billing ---
     stripe_api_key: str = ""
@@ -407,7 +410,7 @@ class Settings(BaseSettings):
     # Uploads are cheaper per-request than chat/auth, so they get their
     # own (much higher) bucket. The legacy ``user_rate_limit_rpm``
     # still applies to /v1/chat, /v1/auth, and /v1/api-keys.
-    upload_rate_limit_rpm: int = 120         # per user
+    upload_rate_limit_rpm: int = 120  # per user
     upload_tenant_rate_limit_rpm: int = 360  # per tenant
     # Bulk-upload max files per request. Was hardcoded to 20.
     vault_bulk_upload_max: int = 100
@@ -422,8 +425,8 @@ class Settings(BaseSettings):
 
     # --- Tranche 5: byte-budget rate limiter ---
     # Token-bucket style sliding window. Orthogonal to request-count.
-    upload_bytes_per_min_user: int = 1 * 1024 * 1024 * 1024     # 1 GB/min
-    upload_bytes_per_min_tenant: int = 5 * 1024 * 1024 * 1024   # 5 GB/min
+    upload_bytes_per_min_user: int = 1 * 1024 * 1024 * 1024  # 1 GB/min
+    upload_bytes_per_min_tenant: int = 5 * 1024 * 1024 * 1024  # 5 GB/min
     upload_byte_budget_window_seconds: int = 60
     # Operators can disable enforcement (observe-only) for the first
     # rollout week. When False, check_and_reserve still writes the
@@ -448,7 +451,7 @@ class Settings(BaseSettings):
     # cyrenza/pipeline/stream.py for the runtime audit that records
     # every response where visible_tokens < thinking_tokens.
     default_thinking_budget: int = 10_000  # Default budget_tokens when thinking enabled
-    max_thinking_budget: int = 50_000      # Hard cap per request
+    max_thinking_budget: int = 50_000  # Hard cap per request
 
     # --- File Limits ---
     max_file_size_mb: int = 100
@@ -486,7 +489,7 @@ class Settings(BaseSettings):
     embedding_budget_daily_cap_tokens: int = 5_000_000
 
     # --- Document Extraction ---
-    ocr_enabled: bool = True               # Enable Tesseract OCR for scanned documents
+    ocr_enabled: bool = True  # Enable Tesseract OCR for scanned documents
     # Scanned CRE agreements and appraisals commonly exceed 30 pages. The
     # parser remains resource-bounded, but the document cap must not silently
     # discard ordinary diligence packages.
@@ -496,7 +499,7 @@ class Settings(BaseSettings):
     # empty/garbage — the worst failure mode for a verification product. The
     # vision path (Haiku-tier, token-capped by ocr_vision_max_tokens) is the
     # honest fallback; per-tenant opt-out remains possible via the flag.
-    ocr_vision_llm_fallback: bool = True    # Use vision LLM when Tesseract unavailable
+    ocr_vision_llm_fallback: bool = True  # Use vision LLM when Tesseract unavailable
     # Phase 4 — hard cap on vision-LLM OCR to prevent bill shock on huge
     # scanned PDFs. Accumulated using a rough `len(text) // 4` token
     # estimate. On breach we stop processing remaining pages and return
@@ -518,21 +521,21 @@ class Settings(BaseSettings):
     rerank_model: str = "rerank-v3.5"
 
     # --- RAG Tuning ---
-    rag_hybrid_alpha: float = 0.7           # Semantic vs BM25 weight (1.0 = pure semantic)
-    rag_over_fetch_multiplier: int = 3      # Fetch N * top_k before reranking
-    rag_use_hyde: bool = False              # Hypothetical Document Embeddings
+    rag_hybrid_alpha: float = 0.7  # Semantic vs BM25 weight (1.0 = pure semantic)
+    rag_over_fetch_multiplier: int = 3  # Fetch N * top_k before reranking
+    rag_use_hyde: bool = False  # Hypothetical Document Embeddings
     rag_hierarchical_chunking: bool = True  # Parent-child chunk strategy
-    rag_parent_chunk_size: int = 2048       # Parent chunk tokens
-    rag_child_chunk_size: int = 256         # Child chunk tokens
-    rag_contextual_headers: bool = True     # Prepend document context to chunks
+    rag_parent_chunk_size: int = 2048  # Parent chunk tokens
+    rag_child_chunk_size: int = 256  # Child chunk tokens
+    rag_contextual_headers: bool = True  # Prepend document context to chunks
 
     # --- Vault Scaling ---
     vault_max_files_per_page: int = 200
-    vault_folder_file_limit: int = 1000     # Max files resolved from a folder reference
+    vault_folder_file_limit: int = 1000  # Max files resolved from a folder reference
 
     # --- LLM Fallback & Retry ---
     fallback_model: str = "gpt-5.4"
-    llm_retry_max_attempts: int = 3    # Exponential backoff retries before fallback
+    llm_retry_max_attempts: int = 3  # Exponential backoff retries before fallback
     llm_retry_base_delay: float = 1.0  # Base delay in seconds (1s, 2s, 4s)
 
     # --- Observability ---
@@ -540,9 +543,18 @@ class Settings(BaseSettings):
     otel_endpoint: str = ""
     log_format: str = "json"
     metrics_enabled: bool = True
+    # Prometheus is an operational interface, not a public product endpoint.
+    # A bearer token is required unless an explicitly isolated local/test
+    # environment opts into unauthenticated scraping.
+    metrics_bearer_token: str = ""
+    metrics_allow_unauthenticated: bool = False
+    # Separate HMAC key for pseudonymous tenant metric labels. Empty falls
+    # back to jwt_secret; production secret validation already requires that
+    # value to be deployment-specific.
+    metrics_tenant_hash_secret: str = ""
 
     # --- Circuit Breaker ---
-    circuit_breaker_threshold: int = 5       # Failures before opening
+    circuit_breaker_threshold: int = 5  # Failures before opening
     circuit_breaker_reset_seconds: float = 60  # Seconds before half-open probe
 
     # --- Agent Definitions ---
@@ -553,24 +565,24 @@ class Settings(BaseSettings):
     routing_max_input_chars: int = 4000
 
     # Decision gate thresholds (three-tier model, raw cosine)
-    routing_high_threshold: float = 0.65      # accept without LLM if margin ok
-    routing_medium_threshold: float = 0.45    # accept with medium confidence if margin ok
-    routing_noisy_threshold: float = 0.30     # below this, LLM won't help
-    routing_relative_margin: float = 0.07     # (top - second) / top required for accept
+    routing_high_threshold: float = 0.65  # accept without LLM if margin ok
+    routing_medium_threshold: float = 0.45  # accept with medium confidence if margin ok
+    routing_noisy_threshold: float = 0.30  # below this, LLM won't help
+    routing_relative_margin: float = 0.07  # (top - second) / top required for accept
 
     # Bias (additive, gated)
-    routing_industry_bias_boost: float = 0.08       # only if base score >= 0.50
-    routing_attachment_hint_boost: float = 0.05     # if >=70% attachments match one industry
+    routing_industry_bias_boost: float = 0.08  # only if base score >= 0.50
+    routing_attachment_hint_boost: float = 0.05  # if >=70% attachments match one industry
 
     # LLM tiebreak
     routing_llm_enabled: bool = True
     routing_llm_timeout_seconds: float = 2.0
-    routing_llm_tight_margin_candidates: int = 5    # top-K when margin is tight
-    routing_llm_weak_score_candidates: int = 20     # top-K when score is weak
-    routing_llm_rate_limit_rpm: int = 30            # per tenant
+    routing_llm_tight_margin_candidates: int = 5  # top-K when margin is tight
+    routing_llm_weak_score_candidates: int = 20  # top-K when score is weak
+    routing_llm_rate_limit_rpm: int = 30  # per tenant
 
     # Safety
-    routing_max_latency_ms: int = 1500               # hard ceiling on total routing time
+    routing_max_latency_ms: int = 1500  # hard ceiling on total routing time
     # Seven is the complete governed runtime: Cyrenza plus the active CRE
     # capability packs. A larger floor belonged to the removed specialist-agent
     # architecture and incorrectly marked the intentionally compressed runtime
@@ -585,7 +597,6 @@ class Settings(BaseSettings):
     routing_audit_enabled: bool = True
     routing_audit_redact_messages: bool = False
     routing_audit_retention_days: int = 90
-
 
     # --- Tranche 10 — Professional-Grade Deliverables (10B) ---
     # Editorial reviewer: always on. Every synthesised artifact passes
@@ -655,8 +666,8 @@ class Settings(BaseSettings):
     # whole point.
 
     # --- Connectors ---
-    connector_encryption_key: str = ""      # Fernet base64 key for credential encryption at rest
-    connector_sync_interval: int = 300      # Background sync check interval (seconds)
+    connector_encryption_key: str = ""  # Fernet base64 key for credential encryption at rest
+    connector_sync_interval: int = 300  # Background sync check interval (seconds)
     oauth_callback_base_url: str = "http://localhost:8000"  # Public API URL for OAuth redirects
 
     # --- CORS ---

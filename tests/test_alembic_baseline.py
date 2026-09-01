@@ -191,3 +191,107 @@ async def test_alembic_version_table_carries_head(alembic_applied_engine):
             f"alembic_version reports {row[0]!r}, "
             f"script directory head is {expected_head!r}"
         )
+
+
+@pytest.mark.asyncio
+async def test_work_history_is_physically_append_only(alembic_applied_engine):
+    """Even a privileged connection cannot rewrite reviewed Work history."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy import delete, insert, select, update
+    from sqlalchemy.exc import DBAPIError
+
+    from cyrenza.models import (
+        ProfessionalWorkAcceptanceRow,
+        ProfessionalWorkRevisionRow,
+        ProfessionalWorkRow,
+        TenantRow,
+        UserRow,
+        WorkspaceRow,
+    )
+
+    tenant_id, user_id, workspace_id, work_id = (
+        "history-tenant", "history-user", "history-workspace", "history-work",
+    )
+    async with alembic_applied_engine.begin() as connection:
+        await connection.execute(insert(TenantRow).values(id=tenant_id, name="History", slug="history"))
+        await connection.execute(insert(UserRow).values(
+            id=user_id, tenant_id=tenant_id, email="history@cyrenza.test", role="owner", status="active",
+        ))
+        await connection.execute(insert(WorkspaceRow).values(
+            id=workspace_id, tenant_id=tenant_id, name="History", slug="history", owner_id=user_id,
+        ))
+        await connection.execute(insert(ProfessionalWorkRow).values(
+            id=work_id, tenant_id=tenant_id, workspace_id=workspace_id,
+            assignment_type="lease_review", title="Lease review", purpose="Review effective lease terms",
+            created_by_user_id=user_id,
+        ))
+        await connection.execute(insert(ProfessionalWorkRevisionRow).values(
+            id="history-revision", tenant_id=tenant_id, workspace_id=workspace_id,
+            professional_work_id=work_id, version=1, snapshot={"production_basis": {"exact": True}},
+            change_type="submitted", change_summary="Exact production submitted", changed_by_user_id=user_id,
+        ))
+        await connection.execute(insert(ProfessionalWorkAcceptanceRow).values(
+            id="history-acceptance", tenant_id=tenant_id, workspace_id=workspace_id,
+            professional_work_id=work_id, work_revision_id="history-revision", work_version=1,
+            decision="accepted", note="Reviewed", reviewed_by_user_id=user_id,
+            reviewer_role="Client professional", authority_source="Authenticated review", decided_at=datetime.now(UTC),
+        ))
+    for model, identifier, changes in (
+        (ProfessionalWorkRevisionRow, "history-revision", {"snapshot": {"rewritten": True}}),
+        (ProfessionalWorkAcceptanceRow, "history-acceptance", {"note": "Rewritten"}),
+    ):
+        for statement in (update(model).where(model.id == identifier).values(**changes),
+                          delete(model).where(model.id == identifier)):
+            with pytest.raises(DBAPIError, match="append-only"):
+                async with alembic_applied_engine.begin() as connection:
+                    await connection.execute(statement)
+        async with alembic_applied_engine.connect() as connection:
+            assert await connection.scalar(select(model.id).where(model.id == identifier)) == identifier
+
+
+@pytest.mark.asyncio
+async def test_native_production_owner_scope_and_deal_retention(alembic_applied_engine):
+    """PostgreSQL enforces Work ownership when application checks are bypassed."""
+    from datetime import date
+
+    from sqlalchemy import delete, insert, select
+    from sqlalchemy.exc import IntegrityError
+
+    from cyrenza import models
+
+    tenant, user, workspace, work, deal = "storage-t", "storage-u", "storage-w", "storage-work", "storage-deal"
+    common = {"tenant_id": tenant, "workspace_id": workspace, "professional_work_id": work,
+              "deal_id": deal, "created_by_user_id": user}
+    parents = [
+        (models.TabularTableRow, "storage-table", {"title": "Lease comparison", "owner_user_id": user, "row_subject_type": "document"}),
+        (models.DealUnderwritingRunRow, "storage-analysis", {}),
+        (models.DealValuationRunRow, "storage-value", {"valuation_date": date(2026, 8, 28), "currency": "USD", "input_hash": "a" * 64}),
+        (models.DealDiligenceIssueRow, "storage-finding", {"title": "Lease conflict", "description": "Resolve evidence", "category": "lease", "severity": "high"}),
+        (models.DealProductionDeliverableRow, "storage-output", {"title": "Lease review", "deliverable_type": "lease_abstract"}),
+    ]
+    async with alembic_applied_engine.begin() as connection:
+        await connection.execute(insert(models.TenantRow).values(id=tenant, name="Storage", slug=tenant))
+        await connection.execute(insert(models.UserRow).values(id=user, tenant_id=tenant, email="storage@cyrenza.test"))
+        for identifier in (workspace, "storage-other-workspace"):
+            await connection.execute(insert(models.WorkspaceRow).values(id=identifier, tenant_id=tenant, owner_id=user, name=identifier, slug=identifier))
+        await connection.execute(insert(models.DealRow).values(id=deal, tenant_id=tenant, workspace_id=workspace, name="Optional context", deal_type="acquisition"))
+        await connection.execute(insert(models.ProfessionalWorkRow).values(id=work, tenant_id=tenant, workspace_id=workspace,
+            deal_context_id=deal, assignment_type="lease_review", title="Lease review", purpose="Establish effective lease terms", created_by_user_id=user))
+        for model, identifier, values in parents:
+            await connection.execute(insert(model).values(id=identifier, **common, **values))
+        await connection.execute(insert(models.TabularColumnRow).values(id="storage-column", **{k: v for k, v in common.items() if k != "professional_work_id"},
+            tabular_id="storage-table", key="rent", label="Rent", position=0, mode="extraction", data_type="money"))
+        await connection.execute(delete(models.DealRow).where(models.DealRow.id == deal))
+    async with alembic_applied_engine.connect() as connection:
+        for model, identifier, _ in parents:
+            stored = (await connection.execute(select(model.professional_work_id, model.deal_id).where(model.id == identifier))).one()
+            assert tuple(stored) == (work, None)
+        assert await connection.scalar(select(models.TabularColumnRow.id).where(models.TabularColumnRow.id == "storage-column")) == "storage-column"
+    with pytest.raises(IntegrityError):
+        async with alembic_applied_engine.begin() as connection:
+            await connection.execute(delete(models.ProfessionalWorkRow).where(models.ProfessionalWorkRow.id == work))
+    for model, _, values in parents:
+        with pytest.raises(IntegrityError):
+            async with alembic_applied_engine.begin() as connection:
+                await connection.execute(insert(model).values(**{**common, "workspace_id": "storage-other-workspace", "deal_id": None}, **values))

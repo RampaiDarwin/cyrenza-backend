@@ -15,8 +15,8 @@ from cyrenza.models import (
     DealDiligenceIssueRow,
     DealDocumentRow,
     DealProductionExceptionRow,
-    DealProfessionalWorkRow,
     DealVarianceRow,
+    ProfessionalWorkRow,
 )
 
 
@@ -138,14 +138,16 @@ async def deal_attention_items(
             updated_at=row.updated_at,
         ))
 
-    work_rows = list((await session.scalars(select(DealProfessionalWorkRow).where(
-        DealProfessionalWorkRow.tenant_id == tenant_id,
-        DealProfessionalWorkRow.deal_id == deal_id,
-        DealProfessionalWorkRow.status.notin_({"completed", "accepted", "cancelled"}),
-        DealProfessionalWorkRow.attention_reason.is_not(None),
+    work_rows = list((await session.scalars(select(ProfessionalWorkRow).where(
+        ProfessionalWorkRow.tenant_id == tenant_id,
+        ProfessionalWorkRow.deal_context_id == deal_id,
+        ProfessionalWorkRow.status.notin_({"accepted", "cancelled"}),
+        ProfessionalWorkRow.attention_reason.is_not(None),
     ))).all())
     for row in work_rows:
-        expected_user_id = row.reviewer_user_id if row.status in {"ready_for_review", "in_review"} else row.owner_user_id
+        expected_user_id = (
+            row.reviewer_user_id if row.status == "in_review" else row.owner_user_id
+        )
         items.append(_item(
             object_type="professional_work",
             object_id=row.id,

@@ -7,35 +7,47 @@ reclassify the company or product as a South African entity or geographically
 limited offering.
 
 Cyrenza is building software-delivered professional-production capacity for
-commercial real estate firms. A client delegates a bounded assignment and
-provides the relevant evidence, approved assumptions, and required output.
-Cyrenza's system produces and validates reviewable work; the client's
-professionals provide institutional judgment, approve the work, and retain
-final authority. The product has four user-facing sections:
+commercial real estate firms. A professional gives the Assistant an
+instruction. The Assistant resolves authorized context, obtains what it can,
+performs and validates the work, and returns a result the professional can
+question, correct, accept or reject. The client's professionals retain
+institutional judgment and final authority.
 
-- Home: the Cyrenza assistant and conversation history.
-- Deals: the system of record for CRE transactions and the bounded
-  professional work used to advance them.
-- Vault: firm and Deal documents, extraction, search, and evidence.
-- Firm Intelligence: governed Firm Standards, Deal Precedent, and Performance
-  Learning.
+The canonical product constitution is
+`docs/product/cyrenza_product_constitution.md`. It supersedes earlier product
+documents wherever they conflict.
 
-The interface stays small. Complexity belongs in the backend. A user can start
-work from Home, but Deal state remains authoritative and must be visible in the
-Deals APIs.
+Cyrenza is the company and complete product. It is not the name of an agent or
+backend component. The Assistant is the continuous interaction throughout the
+product.
 
-The domain axes must remain separate:
+The visible product has four entries:
 
-- `deal_type` identifies the transaction or capital matter.
-- `professional_work.assignment_type` identifies the bounded CRE instruction.
-- `professional_work.subject_type` identifies the Deal, Property group,
-  leases, or document set the instruction concerns.
-- `decision_package.decision_gate_type` identifies the human authority event.
+- **New instruction**: a fresh Assistant interaction.
+- **Deals**: find a named commercial matter; opening one continues the same
+  Assistant with that matter already understood.
+- **Vault**: files and folders that professionals explicitly organize and
+  manage; selected material becomes Assistant context.
+- **Firm Intelligence**: the firm's readable, deliberately governed
+  institutional book.
 
-A Deal can link several Properties as a transaction-specific Property group.
-This does not create a Portfolio product. Tabular Reviews, deterministic
-Analysis, diligence findings, and deliverables are native components of
-professional work; Decision gates remain separate.
+The Assistant is the one continuous interaction. Tabular is a global
+structured form of the Assistant's work. It may appear in any instruction or
+Deal when rows and columns are clearer than prose. A Deal does not
+automatically become Tabular.
+The Assistant constructs and changes Tabular from professional instructions;
+professionals do not manage schemas, execution runs or table workflow.
+
+Analysis, diligence, recommendations, documents and Tabular are capabilities
+or result forms, not separate user-facing applications. `Professional Work`,
+`Brief`, workpaper and component records are legacy/internal authority
+constructs under convergence review. Do not extend them into new ownership
+spines or customer-facing terminology.
+
+A Deal is durable commercial context, not Deal-management software. The user
+must not reproduce stages, tasks, components or real-world transaction
+administration in Cyrenza. Deal type, instruction objective, subject and human
+authority event remain distinct internally without becoming product modes.
 
 Internal CRE experts work on Cyrenza, not on client Deals. They define and
 validate evidence contracts, deterministic methods, professional-work
@@ -54,7 +66,8 @@ internal HTTP boundaries.
 
 Core packages:
 
-- `cyrenza/routers/chat.py`, `conversations.py`: Home and the assistant.
+- `cyrenza/routers/chat.py`, `conversations.py`: New instruction and the
+  Assistant.
 - `cyrenza/routers/cre_*.py`: Deals, tabular review, underwriting, diligence,
   decisions, and precedents.
 - `cyrenza/routers/vault.py`, `artifacts.py`, `citations.py`: Vault, work
@@ -94,8 +107,9 @@ pass through every step. Observed Deal experience must never silently become a
 Firm Standard. The governed path is candidate, authorized review, draft policy
 version, and deliberate activation.
 
-Home may invoke these actions through tools using the conversation's active
-`deal_id`. Tools must never invent or ask the model to guess a Deal ID.
+The Assistant may invoke these actions when a conversation has authorized Deal
+context. Tools must never invent or ask the model to guess a Deal ID. The same
+Assistant path must also work without a Deal.
 
 ## CRE Work Products
 
@@ -162,7 +176,8 @@ security.
 ## Engineering Rules
 
 1. If it does not run, it does not exist. No stubs or future directories.
-2. Keep one service and preserve existing ownership boundaries.
+2. Keep one service. Converge duplicated ownership boundaries rather than
+   preserving compatibility architecture indefinitely.
 3. Use deterministic services for extraction, reconciliation, underwriting,
    and decision state. Agents coordinate work; they do not become the source of
    truth for calculations.
@@ -172,12 +187,22 @@ security.
    service.
 7. Artifact reviewer failures fail open; successful blocking findings may
    trigger one synthesis retry.
-8. Every completed artifact is queued for Firm Intelligence ingestion.
-9. Before denying prior firm work, use `firm_knowledge_check`.
-10. Keep generic infrastructure only when it directly powers Home, Deals,
-    Vault, Firm Intelligence, CRE execution, or security.
-11. Do not restore schedules, webhooks, watchers, daily briefs, eval harnesses,
+8. Completed work or artifacts never silently become Firm Intelligence. They
+   may create a candidate, but precedent, performance learning and Standards
+   require deliberate authorized publication.
+9. Before denying prior governed firm knowledge, use the canonical Firm
+   Intelligence retrieval path. Private prior work is not firm knowledge.
+10. Keep generic infrastructure only when it directly powers New instruction,
+    Deals, Vault, Firm Intelligence, Assistant execution, CRE production or
+    security.
+11. Do not restore schedules, webhooks, watchers, daily briefs, generic eval harnesses,
     public benchmarks, drift jobs, prompt-learning loops, or generic workflows.
+12. There must be one canonical Assistant result contract across live
+    streaming, reconnect, reload and later reopening.
+13. There must be one Tabular engine and identity. Deal context is optional
+    context, never a separate Tabular ownership implementation.
+14. The user manages Vault files and folders. Other backend machinery stays
+    quiet unless evidence, judgment, confirmation or failure requires attention.
 
 ## Verification
 

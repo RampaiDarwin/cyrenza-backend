@@ -11,5 +11,9 @@ def test_unit_test_marker_expression_is_one_argument() -> None:
 
     assert gate.argv[marker_index + 1] == (
         "not integration and not chaos and not real_db "
-        "and not real_redis and not e2e"
+        "and not real_redis and not real_weaviate and not vault_infra "
+        "and not e2e"
     )
+    assert "--cov=cyrenza" in gate.argv
+    assert "--cov-branch" in gate.argv
+    assert "--cov-fail-under=65" in gate.argv

@@ -137,7 +137,7 @@ class DealIntakeProposalResponse(BaseModel):
     origin: dict[str, Any] | None = None
     participants: list[dict[str, Any]] = Field(default_factory=list)
     critical_dates: list[dict[str, Any]] = Field(default_factory=list)
-    professional_work: dict[str, Any] | None = None
+    instruction: str | None = None
     duplicate_candidates: list[dict[str, Any]] = Field(default_factory=list)
     duplicate_resolution: Literal["create_new"] | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
@@ -227,7 +227,6 @@ class DealIntakeConfirmationResponse(BaseModel):
     intake: DealIntakeResponse
     deal_id: str
     property_id: str | None = None
-    professional_work_id: str | None = None
 
 
 @router.post("/deal-intakes", status_code=201, response_model=DealIntakeDetailResponse)
@@ -515,17 +514,13 @@ async def confirm_deal_intake(
         session=session,
     )
 
-    deal, property_row, linked, professional_work_id = await confirm_intake(
+    deal, property_row, linked, _professional_work_id = await confirm_intake(
         session,
         intake=intake,
         user_id=auth.user_id,
     )
     if conversation is not None:
         conversation.deal_id = deal.id
-        conversation.metadata_ = {
-            **dict(conversation.metadata_ or {}),
-            "active_professional_context": {"deal_id": deal.id, "surface": "position"},
-        }
     if action is not None:
         action.status = "resolved"
         action.selected_option_id = "confirm"
@@ -545,7 +540,6 @@ async def confirm_deal_intake(
         "intake": _serialize_intake(intake),
         "deal_id": deal.id,
         "property_id": property_row.id if property_row else None,
-        "professional_work_id": professional_work_id,
     }
 
 
@@ -746,6 +740,13 @@ async def _detail_payload(session, intake: DealIntakeRow) -> dict[str, Any]:
 
 def _serialize_intake(row: DealIntakeRow) -> dict[str, Any]:
     proposal = dict(row.proposal or {})
+    internal_work = proposal.pop("professional_work", None)
+    if isinstance(internal_work, dict):
+        proposal["instruction"] = (
+            internal_work.get("instructions")
+            or internal_work.get("purpose")
+            or internal_work.get("title")
+        )
     required_questions = _required_questions(row, proposal)
     evidence_summary = dict(row.document_summary or {})
     return {
@@ -770,7 +771,7 @@ def _serialize_intake(row: DealIntakeRow) -> dict[str, Any]:
             "stage": proposal.get("stage"),
             "owner_user_id": proposal.get("assigned_user_id"),
             "evidence_count": int(evidence_summary.get("file_count") or 0),
-            "professional_work": proposal.get("professional_work"),
+            "instruction": proposal.get("instruction"),
         },
         "document_summary": evidence_summary,
         "attention_items": row.attention_items or [],

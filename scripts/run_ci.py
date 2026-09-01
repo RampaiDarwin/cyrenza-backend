@@ -207,7 +207,10 @@ STANDARD_GATES: list[Gate] = [
         tier="full",
         argv=_pytest(
             'tests/ -m "not integration and not chaos and not real_db '
-            'and not real_redis and not e2e" -q'
+            'and not real_redis and not real_weaviate and not vault_infra '
+            'and not e2e" -n 4 --dist loadfile --tb=short '
+            '--cov=cyrenza --cov-branch --cov-report=term '
+            '--cov-fail-under=65'
         ),
     ),
     Gate(

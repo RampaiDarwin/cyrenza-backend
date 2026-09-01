@@ -31,3 +31,13 @@ def test_runtime_image_is_minimal_and_unprivileged():
 
     runtime = dockerfile.split(" AS runtime", 1)[1]
     assert "build-essential" not in runtime
+
+
+def test_runtime_python_dependencies_come_from_the_frozen_lock():
+    dockerfile = (ROOT / "Dockerfile").read_text()
+
+    assert dockerfile.count("FROM python:3.12.11-slim-bookworm") == 2
+    assert "COPY pyproject.toml uv.lock ./" in dockerfile
+    assert "uv export --frozen --no-dev --no-emit-project" in dockerfile
+    assert "pip install --no-cache-dir --require-hashes" in dockerfile
+    assert "-r requirements.txt" not in dockerfile

@@ -7,8 +7,9 @@ from typing import Any
 
 from sqlalchemy import select
 
+from cyrenza.cre.professional_work import ensure_deal_production_work
 from cyrenza.cre.valuation import ValuationInputError, execute_governed_valuation
-from cyrenza.models import DealProfessionalWorkRow, DealRow, DealValuationRunRow
+from cyrenza.models import DealRow, DealValuationRunRow
 from cyrenza.tools.authorization import ToolAuthorizationRequirement
 from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
@@ -36,7 +37,6 @@ class DealValuationTool(BaseTool):
                     "type": "string", "enum": ["input_schema", "list", "get", "run"],
                 },
                 "valuation_run_id": {"type": "string"},
-                "professional_work_id": {"type": "string"},
                 "valuation_date": {"type": "string", "format": "date"},
                 "currency": {"type": "string"},
                 "methods": {
@@ -119,19 +119,19 @@ class DealValuationTool(BaseTool):
                 return ToolResult.error("Valuation run not found.", code=ErrorCode.NOT_FOUND)
             return ToolResult.success({"run": _run(row)})
         if action == "run":
-            work_id = str(
-                args.get("professional_work_id") or ctx.professional_work_id or ""
-            )
-            work = await ctx.db.scalar(select(DealProfessionalWorkRow).where(
-                DealProfessionalWorkRow.id == work_id,
-                DealProfessionalWorkRow.deal_id == deal.id,
-                DealProfessionalWorkRow.tenant_id == ctx.tenant_id,
-            )) if work_id else None
-            if work is None:
-                return ToolResult.error(
-                    "professional_work_id is required before valuation.",
-                    code=ErrorCode.VALIDATION,
+            try:
+                work = await ensure_deal_production_work(
+                    ctx.db,
+                    deal=deal,
+                    user_id=ctx.user_id,
+                    professional_work_id=ctx.professional_work_id,
+                    assignment_type="valuation_analysis",
+                    title=f"{deal.name} valuation",
+                    purpose="Establish the evidence-backed valuation for this Deal.",
+                    expected_outputs=["valuation analysis"],
                 )
+            except ValueError as exc:
+                return ToolResult.error(str(exc), code=ErrorCode.VALIDATION)
             try:
                 valuation_date = date.fromisoformat(str(args.get("valuation_date") or ""))
             except ValueError:
@@ -203,7 +203,6 @@ def _run(row: DealValuationRunRow) -> dict[str, Any]:
     return {
         "valuation_run_id": row.id,
         "deal_id": row.deal_id,
-        "professional_work_id": row.professional_work_id,
         "status": row.status,
         "review_status": row.review_status,
         "valuation_date": row.valuation_date,

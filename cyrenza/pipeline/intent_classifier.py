@@ -48,6 +48,24 @@ _PREVIEW_CHARS = 3000
 # we coerce to this closed set.
 _INTENTS = ("deliverable", "question", "search", "analysis", "chat")
 
+# A self-contained knowledge question does not need a second model call before
+# Cyrenza can begin answering. The main Assistant still receives its normal
+# ``auto`` tool choice. References to customer context or action verbs remain
+# classifier-bound because they may require an authoritative tool action.
+_PLAIN_QUESTION = re.compile(
+    r"^(?:what|why|when|where|who|define|explain)\b",
+    re.IGNORECASE,
+)
+_CONTEXT_OR_ACTION = re.compile(
+    r"\b(?:"
+    r"this|these|attached|upload|file|document|deal|property|lease|loan|"
+    r"vault|firm|standard|precedent|our|my|research|search|find|compare|"
+    r"draft|create|produce|calculate|analyse|analyze|update|change|add|"
+    r"remove|open|save|archive|restore"
+    r")\b",
+    re.IGNORECASE,
+)
+
 
 @dataclass
 class IntentClassification:
@@ -116,6 +134,16 @@ def _regex_shortcircuit(message: str) -> IntentClassification | None:
     ):
         return IntentClassification(
             intent="chat", confidence=0.95, source="regex_shortcircuit",
+        )
+    if (
+        len(text) <= 240
+        and _PLAIN_QUESTION.search(text)
+        and not _CONTEXT_OR_ACTION.search(text)
+    ):
+        return IntentClassification(
+            intent="question",
+            confidence=0.85,
+            source="regex_shortcircuit",
         )
     return None
 

@@ -50,7 +50,6 @@ class DealAnalysisTool(BaseTool):
                     "enum": ["input_schema", "list_runs", "get_run", "run"],
                 },
                 "run_id": {"type": "string"},
-                "professional_work_id": {"type": "string"},
                 "inputs": {
                     "type": "object",
                     "description": "Deal-type-specific assumptions accepted by input_schema.",
@@ -116,23 +115,13 @@ class DealAnalysisTool(BaseTool):
             or ""
         ).strip()
         if action == "run":
-            professional_work_id = str(
-                args.get("professional_work_id")
-                or ctx.professional_work_id
-                or ""
-            ).strip()
-            if not professional_work_id:
-                return ToolResult.error(
-                    "professional_work_id is required. Scope the assignment before running Analysis.",
-                    code=ErrorCode.VALIDATION,
-                )
             try:
                 governed = await run_governed_analysis(
                     ctx.db,
                     deal=deal,
                     user_id=ctx.user_id,
                     requested=dict(args.get("inputs") or {}),
-                    professional_work_id=professional_work_id,
+                    professional_work_id=ctx.professional_work_id,
                 )
             except UnderwritingReadinessError as exc:
                 return ToolResult.error(

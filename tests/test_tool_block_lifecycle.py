@@ -67,6 +67,15 @@ class _ConversationIdRegistry:
         return ToolResult.success(data={"ok": True})
 
 
+class _VaultContextRegistry:
+    def __init__(self) -> None:
+        self.vault_file_ids: list[str] = []
+
+    async def execute(self, *, vault_file_ids=None, **_) -> ToolResult:
+        self.vault_file_ids = list(vault_file_ids or [])
+        return ToolResult.success(data={"ok": True})
+
+
 class _ExpiredConversation:
     @property
     def id(self):
@@ -141,7 +150,7 @@ async def test_executor_uses_stable_conversation_id_after_domain_commit() -> Non
     async for event in execute_round_tool_calls(
         round_tool_calls=[{
             "id": "tu-stable-conversation",
-            "name": "professional_work",
+            "name": "professional_production",
             "input": {"action": "create"},
         }],
         tool_registry=registry,
@@ -151,6 +160,26 @@ async def test_executor_uses_stable_conversation_id_after_domain_commit() -> Non
             break
 
     assert registry.conversation_id == "stable-conversation-id"
+
+
+@pytest.mark.asyncio
+async def test_executor_threads_resolved_instruction_files_to_domain_tools() -> None:
+    """Folder expansion and direct attachments must survive the SSE boundary."""
+    registry = _VaultContextRegistry()
+    async for ev in execute_round_tool_calls(
+        round_tool_calls=[{
+            "id": "tu-files",
+            "name": "tabular",
+            "input": {"action": "create"},
+        }],
+        tool_registry=registry,
+        attached_vault_file_ids=["file-a", "file-b"],
+        **_stub_args(),
+    ):
+        if isinstance(ev, ToolExecutionOutcome):
+            break
+
+    assert registry.vault_file_ids == ["file-a", "file-b"]
 
 
 @pytest.mark.asyncio

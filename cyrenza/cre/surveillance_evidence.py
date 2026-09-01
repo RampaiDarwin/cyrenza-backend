@@ -1,4 +1,4 @@
-"""Admit Property-surveillance metrics only from authoritative Deal evidence."""
+"""Admit Property-performance metrics from exact Professional Work evidence."""
 
 from __future__ import annotations
 
@@ -7,7 +7,10 @@ from typing import Any
 
 from sqlalchemy import select
 
-from cyrenza.models import ExtractedFieldRow, ExtractedFieldSourceRow
+from cyrenza.models import (
+    ProfessionalWorkFactRow,
+    ProfessionalWorkFactSourceRow,
+)
 
 SURVEILLANCE_SECTIONS = frozenset({
     "actual_metrics",
@@ -45,7 +48,7 @@ async def build_surveillance_metrics(
     session,
     *,
     tenant_id: str,
-    deal_id: str,
+    professional_work_id: str,
     property_id: str,
     metric_bindings: dict[str, str],
 ) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
@@ -66,12 +69,12 @@ async def build_surveillance_metrics(
             raise SurveillanceEvidenceError(f"Missing evidence field for {path}")
         normalized[path] = field_id
     field_ids = list(dict.fromkeys(normalized.values()))
-    rows = list((await session.scalars(select(ExtractedFieldRow).where(
-        ExtractedFieldRow.id.in_(field_ids),
-        ExtractedFieldRow.tenant_id == tenant_id,
-        ExtractedFieldRow.deal_id == deal_id,
-        ExtractedFieldRow.is_current.is_(True),
-        ExtractedFieldRow.review_status.in_(["approved", "system_validated"]),
+    rows = list((await session.scalars(select(ProfessionalWorkFactRow).where(
+        ProfessionalWorkFactRow.id.in_(field_ids),
+        ProfessionalWorkFactRow.tenant_id == tenant_id,
+        ProfessionalWorkFactRow.professional_work_id == professional_work_id,
+        ProfessionalWorkFactRow.is_current.is_(True),
+        ProfessionalWorkFactRow.review_status.in_(["approved", "system_validated"]),
     ))).all())
     fields = {row.id: row for row in rows}
     if len(fields) != len(field_ids):
@@ -88,16 +91,15 @@ async def build_surveillance_metrics(
             raise SurveillanceEvidenceError(
                 f"Evidence field {row.canonical_key} does not match metric {path}"
             )
-    source_rows = list((await session.scalars(select(ExtractedFieldSourceRow).where(
-        ExtractedFieldSourceRow.extracted_field_id.in_(field_ids),
-        ExtractedFieldSourceRow.tenant_id == tenant_id,
-        ExtractedFieldSourceRow.deal_id == deal_id,
+    source_rows = list((await session.scalars(select(ProfessionalWorkFactSourceRow).where(
+        ProfessionalWorkFactSourceRow.professional_work_fact_id.in_(field_ids),
+        ProfessionalWorkFactSourceRow.tenant_id == tenant_id,
     ))).all())
-    sources: dict[str, list[ExtractedFieldSourceRow]] = {
+    sources: dict[str, list[ProfessionalWorkFactSourceRow]] = {
         field_id: [] for field_id in field_ids
     }
     for row in source_rows:
-        sources.setdefault(row.extracted_field_id, []).append(row)
+        sources.setdefault(row.professional_work_fact_id, []).append(row)
     if any(not items for items in sources.values()):
         raise SurveillanceEvidenceError(
             "Every surveillance metric must retain an exact source location"
@@ -118,19 +120,16 @@ async def build_surveillance_metrics(
         field = fields[field_id]
         _set_path(payload, path, field.value)
         source_links[path] = {
-            "field_id": field.id,
+            "professional_work_fact_id": field.id,
             "canonical_key": field.canonical_key,
             "review_status": field.review_status,
             "sources": [
                 {
                     "source_id": source.id,
-                    "deal_document_id": source.deal_document_id,
-                    "page_number": source.page_number,
-                    "sheet_name": source.sheet_name,
-                    "table_name": source.table_name,
-                    "cell_range": source.cell_range,
-                    "row_label": source.row_label,
-                    "bounding_box": source.bounding_box,
+                    "work_evidence_id": source.work_evidence_id,
+                    "vault_file_id": source.vault_file_id,
+                    "vault_file_version": source.vault_file_version,
+                    "source_locator": source.source_locator,
                     "quoted_text": source.quoted_text,
                     "source_hash": source.source_hash,
                 }
@@ -158,16 +157,9 @@ def _set_path(payload: dict[str, Any], path: str, value: Any) -> None:
     current[parts[-1]] = value
 
 
-def _has_exact_locator(source: ExtractedFieldSourceRow) -> bool:
-    return bool(
-        source.page_number is not None
-        or source.bounding_box
-        or source.quoted_text
-        or (
-            source.sheet_name
-            and (source.cell_range or source.table_name or source.row_label)
-        )
-    )
+def _has_exact_locator(source: ProfessionalWorkFactSourceRow) -> bool:
+    locator = source.source_locator or {}
+    return bool(locator or source.quoted_text)
 
 
 def _canonical_matches_path(path: str, canonical_key: str) -> bool:

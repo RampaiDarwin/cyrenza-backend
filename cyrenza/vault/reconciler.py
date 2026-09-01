@@ -149,7 +149,17 @@ async def sweep_orphan_vectors(
     from cyrenza.rag.vector_store import get_vector_store
 
     store = await get_vector_store()
-    vec_sources = await store.list_source_ids(tenant_id)
+    # The document collection also contains Firm Intelligence artifacts.
+    # Vault chunks have an empty ``source_type``; generated institutional
+    # knowledge has an explicit type and must never be treated as an orphaned
+    # Vault file merely because it is absent from ``vault_files``.
+    vec_sources = await store.list_source_ids(tenant_id, source_type="")
+    # Legacy generated artifacts predate the typed metadata. Their durable
+    # namespace is still unambiguous, so exclude it fail-closed as well.
+    vec_sources = {
+        source_id for source_id in vec_sources
+        if not source_id.startswith("artifact:")
+    }
     if not vec_sources:
         return 0
 

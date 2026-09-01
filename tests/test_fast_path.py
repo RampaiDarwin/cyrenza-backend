@@ -58,7 +58,6 @@ async def test_fast_path_chat_intent_suppresses_tools(
     request = ChatRequest(
         message="What is a 338(h)(10) election in M&A?",
         workspace_id="test-ws",
-        agent_id="test-analyst",
     )
 
     from cyrenza.pipeline.intent_classifier import IntentClassification
@@ -118,7 +117,6 @@ async def test_low_confidence_chat_does_not_trigger_fast_path(
     request = ChatRequest(
         message="Tell me about credit risk.",
         workspace_id="test-ws",
-        agent_id="test-analyst",
     )
 
     from cyrenza.pipeline.intent_classifier import IntentClassification
@@ -173,7 +171,6 @@ async def test_artifact_expected_turns_do_not_use_fast_path(
     request = ChatRequest(
         message="Draft an investment memo on the Polaris acquisition.",
         workspace_id="test-ws",
-        agent_id="test-analyst",
     )
 
     from cyrenza.pipeline.intent_classifier import IntentClassification

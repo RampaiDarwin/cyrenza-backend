@@ -16,6 +16,7 @@ from cyrenza.cre.production import (
 from cyrenza.cre.professional_work import (
     attach_component,
     create_professional_work,
+    resolve_deal_work_projection,
     transition_professional_work,
 )
 from cyrenza.cre.taxonomy import (
@@ -32,8 +33,6 @@ from cyrenza.cre.underwriting import (
 )
 from cyrenza.models import (
     DealPolicyEvaluationRow,
-    DealProfessionalWorkComponentRow,
-    DealProfessionalWorkRow,
     DealRow,
     DealUnderwritingRunRow,
 )
@@ -67,8 +66,12 @@ async def run_governed_analysis(
     """Run the Deal-specific engine and bind its output to policy/production."""
 
     if professional_work_id:
-        work = await session.get(DealProfessionalWorkRow, professional_work_id)
-        if work is None or work.tenant_id != deal.tenant_id or work.deal_id != deal.id:
+        work = await resolve_deal_work_projection(
+            session,
+            deal=deal,
+            professional_work_id=professional_work_id,
+        )
+        if work is None:
             raise AnalysisReviewError("Professional work does not belong to the active Deal.")
     else:
         work = await create_professional_work(
@@ -98,16 +101,13 @@ async def run_governed_analysis(
             status="in_progress",
             change_summary="Deterministic Analysis started",
         )
-    executor = (
-        execute_acquisition_underwriting
-        if deal.deal_type == "acquisition"
-        else execute_transaction_underwriting
-    )
+    executor = execute_acquisition_underwriting if deal.deal_type == "acquisition" else execute_transaction_underwriting
     execution = await executor(
         session,
         deal=deal,
         user_id=user_id,
         requested=requested,
+        professional_work_id=work.id,
     )
     await attach_component(
         session,
@@ -141,13 +141,18 @@ async def run_governed_analysis(
 
 
 async def policy_evaluations_for_run(
-    session, run_id: str,
+    session,
+    run_id: str,
 ) -> list[DealPolicyEvaluationRow]:
-    return list((await session.scalars(
-        select(DealPolicyEvaluationRow)
-        .where(DealPolicyEvaluationRow.underwriting_run_id == run_id)
-        .order_by(DealPolicyEvaluationRow.evaluated_at)
-    )).all())
+    return list(
+        (
+            await session.scalars(
+                select(DealPolicyEvaluationRow)
+                .where(DealPolicyEvaluationRow.underwriting_run_id == run_id)
+                .order_by(DealPolicyEvaluationRow.evaluated_at)
+            )
+        ).all()
+    )
 
 
 async def review_governed_analysis(
@@ -192,22 +197,8 @@ async def review_governed_analysis(
         await refresh_underwriting_workbook_review(session, deal=deal, run=run)
     else:
         await refresh_transaction_workbook_review(session, deal=deal, run=run)
-    component = await session.scalar(select(
-        DealProfessionalWorkComponentRow,
-    ).where(
-        DealProfessionalWorkComponentRow.analysis_run_id == run.id,
-    ).limit(1))
-    if component is not None:
-        work = await session.get(DealProfessionalWorkRow, component.professional_work_id)
-        if work is not None and work.status not in {"completed", "cancelled"}:
-            await transition_professional_work(
-                session,
-                work=work,
-                deal=deal,
-                user_id=user_id,
-                status="completed" if review_status == "approved" else "in_progress",
-                change_summary=f"Analysis {review_status}",
-            )
+    # Reviewing one Analysis run does not accept the bounded body of Work.
+    # The authenticated Work submission and acceptance actions remain separate.
     await session.commit()
     await session.refresh(run)
     return run

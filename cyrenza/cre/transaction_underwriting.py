@@ -59,6 +59,7 @@ _HEADER = Font(bold=True)
 
 async def execute_transaction_underwriting(
     session, *, deal: DealRow, user_id: str, requested: dict,
+    professional_work_id: str,
 ) -> UnderwritingExecutionResult:
     if deal.deal_type not in SUPPORTED_TRANSACTION_ENGINES:
         raise ValueError(f"Unsupported deterministic Deal engine: {deal.deal_type}")
@@ -69,6 +70,7 @@ async def execute_transaction_underwriting(
     run = DealUnderwritingRunRow(
         tenant_id=deal.tenant_id,
         workspace_id=deal.workspace_id,
+        professional_work_id=professional_work_id,
         deal_id=deal.id,
         status="running" if readiness["ready"] else "blocked",
         source_snapshot=source_snapshot,

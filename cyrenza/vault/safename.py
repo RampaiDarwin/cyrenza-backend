@@ -29,6 +29,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from pathlib import PurePosixPath, PureWindowsPath
+from urllib.parse import quote
 
 
 class UnsafeFilenameError(ValueError):
@@ -156,6 +157,33 @@ def sanitize_filename(name: str) -> str:
             "filename unrecoverable after byte-length truncation"
         )
     return cleaned
+
+
+def content_disposition(disposition: str, filename: str) -> str:
+    """Return an RFC 6266/5987 header value that is safe for ASGI headers.
+
+    Starlette encodes response headers as latin-1. Vault names and generated
+    work-product titles legitimately contain em dashes, currency symbols and
+    non-Latin characters, so the display name cannot be written directly to a
+    ``filename=`` parameter. Keep an ASCII fallback for legacy clients and
+    carry the complete UTF-8 name in ``filename*``.
+    """
+    if not re.fullmatch(r"[A-Za-z]+", disposition):
+        raise ValueError("invalid Content-Disposition type")
+    if not isinstance(filename, str):
+        raise TypeError("filename must be a string")
+
+    ascii_name = unicodedata.normalize("NFKD", filename)
+    ascii_name = ascii_name.encode("ascii", "ignore").decode("ascii")
+    ascii_name = _CONTROL_CHARS.sub("", ascii_name)
+    ascii_name = ascii_name.replace("\\", "_").replace('"', "'").strip()
+    if not ascii_name:
+        ascii_name = "download"
+    encoded_name = quote(filename, safe="")
+    return (
+        f'{disposition}; filename="{ascii_name}"; '
+        f"filename*=UTF-8''{encoded_name}"
+    )
 
 
 def _truncate_bytes(s: str, max_bytes: int) -> str:

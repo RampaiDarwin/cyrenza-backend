@@ -92,6 +92,19 @@ def test_real_case_requires_permission_and_adjudication(tmp_path: Path) -> None:
         evaluate_document_corpus(manifest)
 
 
+def test_public_contract_party_nouns_do_not_become_labeled_identity_facts() -> None:
+    from cyrenza.cre.document_interpretation import _find_labeled_values
+    from cyrenza.cre.evidence_contracts import evidence_contract
+
+    tenant = evidence_contract("lease").field("lease.tenant_name")
+    assert tenant is not None
+    assert _find_labeled_values("Tenant: Nuance Communications, Inc.", tenant) == [
+        ("Nuance Communications, Inc.", "Tenant: Nuance Communications, Inc."),
+    ]
+    assert _find_labeled_values("Tenant shall pay Base Rent when due.", tenant) == []
+    assert _find_labeled_values("Tenant is not in default under this Lease.", tenant) == []
+
+
 def test_unexecuted_real_case_is_excluded_from_empirical_metrics(
     tmp_path: Path,
 ) -> None:
@@ -169,7 +182,7 @@ def _real_case(tmp_path: Path) -> dict:
             "reviewer_id": "cre-reviewer-1",
             "adjudicated_at": "2026-08-24T10:00:00Z",
             "representation_version": "document-graph-v1",
-            "evidence_contract_version": "2026-08-24.2",
+            "evidence_contract_version": "2026-08-31.1",
         },
         "document_kind": "rent_roll",
         "deal_type": "acquisition",

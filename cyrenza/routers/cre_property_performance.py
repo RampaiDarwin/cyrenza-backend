@@ -24,10 +24,9 @@ from cyrenza.cre.surveillance_evidence import (
     build_surveillance_metrics,
 )
 from cyrenza.models import (
-    DealProfessionalWorkRow,
-    DealPropertyLinkRow,
-    DealRow,
     DealUnderwritingRunRow,
+    ProfessionalWorkRow,
+    ProfessionalWorkSubjectRow,
     PropertyAssetEventRow,
     PropertyBusinessPlanMilestoneRow,
     PropertyCovenantDefinitionRow,
@@ -36,6 +35,7 @@ from cyrenza.models import (
     PropertyRow,
     PropertySurveillanceReviewRow,
 )
+from cyrenza.security.deal_access import require_deal_access
 
 router = APIRouter(tags=["cre-property-performance"])
 
@@ -250,27 +250,21 @@ async def create_performance_period(
 ):
     prop = await _load_property(property_id, auth, session, min_role="editor")
     await require_workspace_member(prop.workspace_id, auth, session, min_role="editor")
-    work = await session.scalar(select(DealProfessionalWorkRow).where(
-        DealProfessionalWorkRow.id == body.professional_work_id,
-        DealProfessionalWorkRow.tenant_id == auth.tenant_id,
-        DealProfessionalWorkRow.workspace_id == prop.workspace_id,
+    work = await session.scalar(select(ProfessionalWorkRow).where(
+        ProfessionalWorkRow.id == body.professional_work_id,
+        ProfessionalWorkRow.tenant_id == auth.tenant_id,
+        ProfessionalWorkRow.workspace_id == prop.workspace_id,
     ))
     if work is None:
         raise HTTPException(404, "Professional work not found")
-    if work.status in {"completed", "cancelled"}:
+    if work.status not in {"scoped", "in_progress", "returned"}:
         raise HTTPException(409, "Closed professional work cannot receive a performance period")
-    deal = await session.scalar(select(DealRow).where(
-        DealRow.id == work.deal_id,
-        DealRow.tenant_id == auth.tenant_id,
-        DealRow.workspace_id == prop.workspace_id,
+    property_subject = await session.scalar(select(ProfessionalWorkSubjectRow.id).where(
+        ProfessionalWorkSubjectRow.professional_work_id == work.id,
+        ProfessionalWorkSubjectRow.subject_type == "property",
+        ProfessionalWorkSubjectRow.property_id == prop.id,
     ))
-    if deal is None:
-        raise HTTPException(404, "Professional work Deal not found")
-    property_link = await session.scalar(select(DealPropertyLinkRow.id).where(
-        DealPropertyLinkRow.deal_id == deal.id,
-        DealPropertyLinkRow.property_id == prop.id,
-    ))
-    if deal.property_id != prop.id and property_link is None:
+    if property_subject is None:
         raise HTTPException(409, "Professional work does not concern this Property")
     duplicate = await session.scalar(
         select(PropertyPerformancePeriodRow).where(
@@ -286,7 +280,7 @@ async def create_performance_period(
         metrics, source_links = await build_surveillance_metrics(
             session,
             tenant_id=auth.tenant_id,
-            deal_id=deal.id,
+            professional_work_id=work.id,
             property_id=prop.id,
             metric_bindings=body.metric_bindings,
         )
@@ -678,8 +672,12 @@ async def _load_period(period_id, prop, auth, session):
 
 
 async def _load_property_deal(deal_id, prop, auth, session):
-    row = await session.get(DealRow, deal_id)
-    if row is None or row.tenant_id != auth.tenant_id or row.property_id != prop.id:
+    row = await require_deal_access(
+        deal_id=deal_id,
+        auth=auth,
+        session=session,
+    )
+    if row.property_id != prop.id:
         raise HTTPException(404, "Property Deal not found")
     return row
 

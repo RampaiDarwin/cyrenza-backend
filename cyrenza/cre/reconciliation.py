@@ -1,6 +1,7 @@
 """Cross-document reconciliation for normalized CRE deal records."""
 from __future__ import annotations
 
+import hashlib
 import re
 from datetime import date
 from decimal import Decimal
@@ -399,6 +400,35 @@ def _tenant_identity(value) -> str:
         normalized,
     )
     return _identity(normalized)
+
+
+def normalized_tenant_identity(value) -> str:
+    """Return the shared conservative tenant key used by reconciliation."""
+    return _tenant_identity(value)
+
+
+def normalized_premises_identity(value) -> str:
+    """Return the shared conservative suite/premises reconciliation key."""
+    return _suite_identity(value)
+
+
+def tenancy_record_key(
+    subject_type: str,
+    *,
+    tenant_name,
+    premises,
+    unresolved_basis: str,
+) -> str:
+    """Create the same professional subject identity in every context."""
+    tenant = normalized_tenant_identity(tenant_name)
+    premises_key = normalized_premises_identity(premises)
+    identity = "|".join((tenant, premises_key)).strip("|")
+    if not identity:
+        identity = "unresolved:" + hashlib.sha256(unresolved_basis.encode()).hexdigest()[:24]
+    record_key = f"{subject_type}:{identity}"
+    if len(record_key) > 160:
+        record_key = f"{subject_type}:" + hashlib.sha256(identity.encode()).hexdigest()
+    return record_key
 
 
 def _record_identity(suite, tenant_name) -> str:

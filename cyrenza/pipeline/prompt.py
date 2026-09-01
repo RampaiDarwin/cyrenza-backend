@@ -136,14 +136,6 @@ def build_system_prompt(
         "explicit accepted risk or authority reserved to a person. A recorded response "
         "does not itself execute an approval, decision, risk acceptance or policy action."
     )
-    if "professional_work" in tools:
-        parts.append(
-            "## BOUNDED PROFESSIONAL WORK\nBefore starting any multi-step CRE "
-            "instruction, call professional_work.create to establish its assignment "
-            "type, subject, purpose, scope, exclusions and expected outputs. Pass the "
-            "returned professional_work_id to every review, Analysis and production "
-            "action. Never hide work inside a generic or automatically created assignment."
-        )
     if "professional_production" in tools:
         parts.append(
             "## PROFESSIONAL PRODUCTION\nUse "

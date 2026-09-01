@@ -80,6 +80,26 @@ class TestMetrics:
         assert isinstance(output, bytes)
         assert b"cyrenza_requests_total" in output
 
+    @pytest.mark.asyncio
+    async def test_metrics_http_endpoint_requires_operational_bearer_token(
+        self,
+        test_client,
+        monkeypatch,
+    ):
+        from cyrenza import app as app_module
+
+        monkeypatch.setattr(app_module.settings, "metrics_bearer_token", "metrics-test-token")
+        monkeypatch.setattr(app_module.settings, "metrics_allow_unauthenticated", False)
+        hidden = await test_client.get("/metrics")
+        assert hidden.status_code == 404
+
+        exposed = await test_client.get(
+            "/metrics",
+            headers={"Authorization": "Bearer metrics-test-token"},
+        )
+        assert exposed.status_code == 200
+        assert "cyrenza_requests_total" in exposed.text
+
     def test_tranche11_p0_counters_registered(self):
         """Every T11.P0 counter is visible in /metrics output after
         at least one tick. The Research Agent observability floor

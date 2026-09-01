@@ -17,13 +17,16 @@ def test_cre_baseline_revision_identifiers():
     assert m.down_revision is None
 
 
-def test_cre_baseline_uses_clean_model_metadata():
-    """The reset baseline intentionally builds an empty DB from metadata."""
+def test_cre_baseline_is_frozen_and_does_not_import_live_schema():
+    """Revision 001 must not change when today's ORM or RLS code changes."""
+    import hashlib
     from pathlib import Path
 
     src = Path("alembic/versions/001_cre_baseline.py").read_text()
-    assert "Base.metadata.create_all" in src
-    assert "Base.metadata.drop_all" in src
+    snapshot = Path("alembic/versions/001_cre_baseline.sql").read_bytes()
+    assert "Base.metadata" not in src
+    assert "rls_policy_statements" not in src
+    assert hashlib.sha256(snapshot).hexdigest() in src
 
 
 def test_audit_table_columns_present():
@@ -54,3 +57,11 @@ def test_audit_outcome_column_string_short():
 
     col = ToolInvocationAuditRow.__table__.columns["outcome"]
     assert col.type.length == 20
+
+
+def test_deliverable_evaluation_status_fits_governed_status_vocabulary():
+    """The longest valid evaluation status must survive PostgreSQL writes."""
+    from cyrenza.models import DeliverableEvaluationRow
+
+    col = DeliverableEvaluationRow.__table__.columns["status"]
+    assert col.type.length >= len("requires_exception_approval")

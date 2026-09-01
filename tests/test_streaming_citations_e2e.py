@@ -52,7 +52,7 @@ async def _provider_events_with_markers(text: str):
     yield BlockStart(block_type="text", block_id="block_0")
     # Emit in 15-char chunks to exercise split-across-chunk-boundary paths.
     for i in range(0, len(text), 15):
-        yield BlockDelta(delta_type="text_delta", text=text[i:i + 15])
+        yield BlockDelta(delta_type="text_delta", text=text[i : i + 15])
     yield BlockStop()
     yield MessageEnd(stop_reason="end_turn", input_tokens=40, output_tokens=120)
 
@@ -68,19 +68,17 @@ def _mock_stream_with_markers(text: str):
 
 @pytest.mark.asyncio
 async def test_prov_marker_is_replaced_with_superscript_in_text_deltas(
-    agent_registry, db_session, mock_redis, auth_context,
+    agent_registry,
+    db_session,
+    mock_redis,
+    auth_context,
 ):
     """PROV marker: ``[PROV:...]`` → ``[^1]`` in text; citation_delta carries structured row."""
     request = ChatRequest(
         message="What does the contract say about termination?",
         workspace_id="test-ws",
-        agent_id="test-analyst",
     )
-    cited_text = (
-        "The agreement allows 30-day termination "
-        "[PROV:chunk-abc123:file-xyz789:12]. "
-        "No penalty applies."
-    )
+    cited_text = "The agreement allows 30-day termination [PROV:chunk-abc123:file-xyz789:12]. No penalty applies."
     mock_fn = _mock_stream_with_markers(cited_text)
 
     with patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=mock_fn):
@@ -100,15 +98,12 @@ async def test_prov_marker_is_replaced_with_superscript_in_text_deltas(
     text_chunks = [
         e["data"]["delta"]["text"]
         for e in parsed
-        if e["event"] == "content_block_delta"
-        and e["data"].get("delta", {}).get("type") == "text_delta"
+        if e["event"] == "content_block_delta" and e["data"].get("delta", {}).get("type") == "text_delta"
     ]
     full_text = "".join(text_chunks)
 
     # Raw marker must never leak to the text stream.
-    assert "[PROV:" not in full_text, (
-        f"Raw PROV marker leaked to client text stream: {full_text!r}"
-    )
+    assert "[PROV:" not in full_text, f"Raw PROV marker leaked to client text stream: {full_text!r}"
     # Canonical superscript rendering.
     assert "[^1]" in full_text
 
@@ -116,8 +111,7 @@ async def test_prov_marker_is_replaced_with_superscript_in_text_deltas(
     citation_deltas = [
         e["data"]["delta"]
         for e in parsed
-        if e["event"] == "content_block_delta"
-        and e["data"].get("delta", {}).get("type") == "citation_delta"
+        if e["event"] == "content_block_delta" and e["data"].get("delta", {}).get("type") == "citation_delta"
     ]
     assert len(citation_deltas) == 1
     cit = citation_deltas[0]["citation"]
@@ -135,6 +129,7 @@ async def test_prov_marker_is_replaced_with_superscript_in_text_deltas(
     assert cit.get("handle"), "wire citation must carry an opaque handle"
     # The handle round-trips back to the raw ids server-side (tenant-bound).
     from cyrenza.security.citation_handle import verify_citation_handle
+
     _payload = verify_citation_handle(cit["handle"], expected_tenant=auth_context.tenant_id)
     assert _payload is not None
     assert _payload["c"] == "chunk-abc123"
@@ -149,13 +144,15 @@ async def test_prov_marker_is_replaced_with_superscript_in_text_deltas(
 
 @pytest.mark.asyncio
 async def test_web_and_fact_markers_use_prefixed_superscripts(
-    agent_registry, db_session, mock_redis, auth_context,
+    agent_registry,
+    db_session,
+    mock_redis,
+    auth_context,
 ):
     """WEB/FACT markers render as ``[^W1]``/``[^F1]`` with kind-specific payload."""
     request = ChatRequest(
         message="What's the latest on the Fed?",
         workspace_id="test-ws",
-        agent_id="test-analyst",
     )
     cited_text = (
         "The Fed held rates steady "
@@ -181,8 +178,7 @@ async def test_web_and_fact_markers_use_prefixed_superscripts(
     text_chunks = [
         e["data"]["delta"]["text"]
         for e in parsed
-        if e["event"] == "content_block_delta"
-        and e["data"].get("delta", {}).get("type") == "text_delta"
+        if e["event"] == "content_block_delta" and e["data"].get("delta", {}).get("type") == "text_delta"
     ]
     full_text = "".join(text_chunks)
 
@@ -194,8 +190,7 @@ async def test_web_and_fact_markers_use_prefixed_superscripts(
     citation_deltas = [
         e["data"]["delta"]["citation"]
         for e in parsed
-        if e["event"] == "content_block_delta"
-        and e["data"].get("delta", {}).get("type") == "citation_delta"
+        if e["event"] == "content_block_delta" and e["data"].get("delta", {}).get("type") == "citation_delta"
     ]
     assert len(citation_deltas) == 2
     kinds = {c["kind"] for c in citation_deltas}
@@ -214,7 +209,10 @@ async def test_web_and_fact_markers_use_prefixed_superscripts(
 
 @pytest.mark.asyncio
 async def test_persisted_message_carries_inline_citations(
-    agent_registry, db_session, mock_redis, auth_context,
+    agent_registry,
+    db_session,
+    mock_redis,
+    auth_context,
 ):
     """``MessageRow.metadata.inline_citations`` matches what the client saw."""
     from sqlalchemy import select
@@ -224,7 +222,6 @@ async def test_persisted_message_carries_inline_citations(
     request = ChatRequest(
         message="Summarise the risk factors.",
         workspace_id="test-ws",
-        agent_id="test-analyst",
     )
     cited_text = (
         "Revenue concentration with three customers drives 60% of sales "
@@ -283,13 +280,15 @@ async def test_persisted_message_carries_inline_citations(
 
 @pytest.mark.asyncio
 async def test_message_without_markers_has_no_citations_field(
-    agent_registry, db_session, mock_redis, auth_context,
+    agent_registry,
+    db_session,
+    mock_redis,
+    auth_context,
 ):
     """Un-cited responses must not emit an empty citations list on message_delta."""
     request = ChatRequest(
         message="What's 2+2?",
         workspace_id="test-ws",
-        agent_id="test-analyst",
     )
     mock_fn = _mock_stream_with_markers("Four.")
 
@@ -311,8 +310,8 @@ async def test_message_without_markers_has_no_citations_field(
     assert "citations" not in msg_delta["data"]
 
     citation_deltas = [
-        e for e in parsed
-        if e["event"] == "content_block_delta"
-        and e["data"].get("delta", {}).get("type") == "citation_delta"
+        e
+        for e in parsed
+        if e["event"] == "content_block_delta" and e["data"].get("delta", {}).get("type") == "citation_delta"
     ]
     assert citation_deltas == []

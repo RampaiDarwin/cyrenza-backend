@@ -1,6 +1,6 @@
 # Current Backend State
 
-**Observed:** 2026-08-27
+**Observed:** 2026-08-31
 
 This records the implemented repository state. It is not a production,
 professional-services, security, or compliance certification. Live identity,
@@ -8,13 +8,18 @@ licensed data and model-provider contracts remain environment-specific.
 
 ## Product Boundary
 
-The current Cyrenza product is one professional CRE production system with four
-user-facing sections:
+The canonical product boundary is defined in
+[`cyrenza_product_constitution.md`](../product/cyrenza_product_constitution.md).
+The visible entries are New instruction, Deals, Vault and Firm Intelligence.
+The Assistant is the continuous interaction throughout them. Answers,
+documents and Tabular are result forms of that interaction, not peer products
+or working modes.
 
-- Home: one Cyrenza Assistant and conversation history.
-- Deals: authoritative transaction state and professional work.
-- Vault: canonical documents and source evidence.
-- Firm Intelligence: reusable firm judgment, precedent and actual outcomes.
+The current repository has not fully converged to that boundary. It still
+contains Deal-owned compatibility routes, Professional Work ownership,
+`ProfessionalBrief*` synthesis storage and classes named `DealTabular*` that
+also serve no-Deal work. Those are recorded below as implemented state, not as
+the target product grammar.
 
 The backend is one FastAPI service. It contains no user-facing agent catalog,
 generic workflow product, or multi-industry runtime. Eight small internal CRE
@@ -25,6 +30,40 @@ function. The runtime must never depend on them to prepare, review, approve,
 clear exceptions for, or manually rescue customer assignments. Unsupported
 production fails explicitly or returns a client-evidence or reserved
 professional-judgment exception to the client's authorized professional.
+
+## Current legacy production ownership and retained Deal context
+
+`ProfessionalWorkRow` now belongs to the firm workspace. Its typed subjects
+may be Deals, Properties, leases or Vault documents. Deal-scoped production APIs
+remain compatibility projections exposing the canonical Work ID; they do not
+own the Work acceptance. Property reporting and lease/amendment interpretation
+have tested no-Deal paths through explicit client acceptance and outputs.
+
+Submission pins production content and exact output versions. Client Work
+acceptance, output acceptance and institutional decision authority remain
+separate. A decision requires immutable acceptance of its exact materials;
+changed calculations, evidence or outputs cannot inherit an older approval.
+Schedule production is closed while its Work is under review, accepted or
+cancelled, including assistant calls and worker execution. Comments do not
+change production and remain available.
+
+This is the current ownership migration state, not the final canonical
+architecture and not a claim that every production family is
+already independently executable for every possible subject. Native Tabular,
+Analysis, valuation, diligence and produced deliverables now store a required
+canonical Work owner and only optional Deal context. Existing Deal routes are
+compatibility projections. An explicit Home instruction can plan and create
+Tabular without a Deal or a preselected assignment: Cyrenza establishes the
+internal Work authority from supplied Vault evidence or a governed logical
+working set. The same table then supports canonical row, column, source and cell
+mutation by table identity. Transaction-specific Analysis and valuation still
+require the Deal context their current deterministic methods depend on. The
+current ownership grammar remains encoded in some contracts. Those contracts
+require convergence around one Assistant result lifecycle before final visual
+and interaction composition can be treated as stable.
+
+Current verification and remaining boundaries are recorded in
+[`work_authority_verification_2026-08-28.md`](../audit/work_authority_verification_2026-08-28.md).
 
 ## Implemented Transaction Spine
 
@@ -52,13 +91,28 @@ immutable; continuing operating performance belongs to the Property.
 The backend supports:
 
 - durable, resumable Deal Intake with SSE progress and idempotent confirmation;
-- Deal list, detail, capability and composed Brief read models;
+- Deal list, detail, capability and composed-result compatibility read models;
 - source-linked rent-roll, lease and operating-statement tables;
 - Deal-type and asset-class-specific native Review schedules;
 - first-class configurable Tabular Reviews with multiple saved reviews per
-  Deal, grouped row sources, typed columns, cell provenance, revisions,
+  Work item, optional Deal context, grouped row sources, typed columns, cell provenance, revisions,
   verification, locking, comments, durable runs, SSE, templates, export and
   controlled promotion;
+- Assistant-led Tabular planning for all eight Deal types plus freely supplied
+  row subjects and typed columns; Home and Deal creation both delegate to the
+  same Work-owned mutation and execution services;
+- governed automatic Tabular working-set construction from Deal evidence,
+  confirmed authority chains, admitted native CRE records and verified
+  Vault/Deal/Firm Intelligence/research context;
+- typed literal-value and quotation admission for extracted Tabular values,
+  confirmed full-document replacement and configured-tolerance reconciliation, active Firm
+  Standard evaluation, expanded deterministic CRE calculations and
+  source-bearing Tabular-to-deliverable production;
+- contract-bound Tabular extraction from admitted fields with exact subject,
+  unit/currency checks and dated field-level amendment chains; authoritative
+  successors cannot be hidden by omitting a row source;
+- exact-value DOCX/PDF comparisons, selected schedules, recorded issue registers
+  and criterion-based recommendations with persisted cell/revision claim evidence;
 - variances and CRE diligence issues;
 - deterministic Analysis for acquisition, refinance, debt placement,
   development, lease transaction, disposition, workout and asset review;
@@ -70,6 +124,9 @@ The backend supports:
 Professional work is durable backend state rather than an ungoverned file.
 The service records:
 
+- one backend-composed workpaper whose ordered sections expose the actual CRE
+  schedules, Analysis, material matters and produced outputs that exist for the
+  assignment, without manufacturing empty frontend modules;
 - deliverable scope, exclusions and responsibility boundary;
 - source cut-off and versioned outputs;
 - deterministic, evidential, policy and professional-judgment evaluations;
@@ -101,6 +158,9 @@ Vault provides canonical files, folder hierarchy, imported source paths,
 Deal/Property links, versions, access controls, signed delivery, Trash and
 restoration. Secure ingestion supports quarantine, ClamAV, trusted object
 storage, parser isolation, OCR, classification, extraction and provenance.
+Folder uploads use a durable idempotent import manifest: nested relative paths
+are preserved, each file has an independent status, partial failures are
+explicit and retries cannot silently create duplicate Vault files.
 
 Firm Intelligence exposes named records, underwriting precedents,
 actual-versus-underwritten comparisons and Deal-ranked comparable precedents.
@@ -115,31 +175,57 @@ wiki.
 - Weaviate native multi-tenancy;
 - local, GCS or S3-compatible object storage;
 - SSE for Assistant, Intake and Tabular progress;
+- a bounded Assistant presentation contract for collections, comparisons,
+  schedules, Analysis, documents, authoritative resources and material
+  attention that normalizes identically during live streaming and reload;
 - Gmail, Outlook, Google Drive, OneDrive and CoStar connector boundaries;
-- 276 typed OpenAPI paths and 350 HTTP operations at this observed revision.
+- 332 typed OpenAPI paths and 417 HTTP operations at this observed revision.
 
-## Verified on 2026-08-27
+## Verified engineering evidence on 2026-08-31
 
-- Python compilation, Ruff and Mypy across 354 source files: clean;
+- Python compilation and Ruff: clean;
+- Mypy: clean across 370 application source files and the 29 commands
+  classified as operational by the executable-script contract;
 - repository-local Bandit medium/high gate: clean;
 - dependency audit: no known vulnerabilities;
 - reviewed OpenAPI lock, backend snapshot, generated frontend types and
   frontend type contract: synchronized;
-- isolated backend suite: 4,516 passed, 41 intentionally skipped and 42
-  infrastructure/e2e cases explicitly deselected;
+- complete mocked/in-process backend suite: 4,930 passed and 39 intentionally
+  skipped in 148 seconds, with 66.49% branch coverage and an ordinary
+  workspace member as the default customer identity;
 - complete deterministic CRE transaction acceptance: passed;
-- real PostgreSQL gate against a disposable database: 14 passed and one
+- most recent real PostgreSQL gate against a disposable database: 17 passed and one
   deliberate environment skip;
 - real Redis gate against a disposable instance: 15 passed;
-- clean local baseline: 109 application tables plus Alembic's version table,
-  five least-privilege database identities, and 232 RLS policies;
-- frontend lint, type check, 152 tests and production build: passed;
+- frozen clean baseline: 131 application tables plus Alembic's version table,
+  five least-privilege database identities, and 276 RLS policies;
+- frontend OpenAPI generation, contract check and type check: passed; the most
+  recent focused workspace regression contained 205 passing tests;
+- real PostgreSQL and Redis results above were rerun against explicitly
+  disposable local boundaries and left no retained test database or Redis
+  records;
+- the guarded local development database was rebuilt from the frozen baseline,
+  started with every durable recovery component healthy, and was repopulated
+  through public APIs with 9 Deals, 11 canonical Work records, 4 conversations,
+  20 current Vault files in 17 folders, and one governed record in each Firm
+  Intelligence family; and
+- the current local `/readyz` remains fail-closed because the Docker-hosted
+  Weaviate endpoint is unresponsive. PostgreSQL, Redis, local object storage,
+  embeddings, chat, supervised workers and every durable recovery drainer are
+  healthy; this is an explicit infrastructure gap, not an application-ready
+  result.
+
+Earlier live acceptance established the following integration paths. They were
+not rerun on 31 August because the corresponding provider/container boundaries
+were unavailable, so they must not be read as current release evidence:
+
 - live Bedrock Assistant SSE: 61 live events, 61 replayed events, durable
   conversation state, and a durable generated title;
 - live acquisition walk: Property and Deal creation, three CRE source files,
-  29 reviewed normalized rows, reconciliation, diligence, deterministic
-  Analysis and XLSX, independent approval, final Decision, active Standard,
-  and Deal Precedent: passed; and
+  bounded Professional Work, source-connected Tabular composition, 29 reviewed
+  normalized rows, reconciliation, diligence, deterministic Analysis and XLSX,
+  backend-composed workpaper, independent approval, final Decision, active
+  Standard and Deal Precedent: passed; and
 - authenticated local browser acceptance: Home, Deals, Vault, Standards, Deal
   Precedent, Performance Learning, persisted conversation reload, and the
   existing Deal-side SidePeek assistant all rendered against the rebuilt
@@ -174,6 +260,22 @@ The document corpus also requires permission references, immutable source
 hashes, CRE ground-truth adjudication, and individual promotion thresholds for
 all 33 document kinds. No document family currently becomes empirically ready
 from generated fixtures alone.
+
+Tabular has an equivalent independent promotion boundary. The
+`tabular-readiness-v1` manifest records working-set precision/recall, material-cell
+accuracy, source support, document-authority resolution, deterministic
+calculations, Standard evaluation, output production, professional acceptance,
+review time and silent false admission. Generated and synthetic schedules prove
+regression behavior only; they cannot promote a Tabular work family. A submitted
+manifest also cannot authenticate its own execution receipts: even passing
+measurements remain `thresholds_met_unverified` until independently verified.
+The read-only `tabular-run-truth-v1` measurement path now verifies actual input
+bytes, durable run receipts, unchanged cell revisions and exact evidence against
+cell-level adjudication. It records execution proof, not independent permission
+or professional ground-truth validation. Literal support remains narrower than
+semantic entailment; contract-bound fields use their own admitted evidence and
+field-specific authority chain. See `tabular_production.md` for executable
+boundaries and the remaining real-document proof requirements.
 
 Connected sources have the same proof boundary. OAuth completion or a healthy
 credential is not enough: the explicit connector verification contract observes

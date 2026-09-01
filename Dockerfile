@@ -1,4 +1,4 @@
-FROM python:3.12-slim AS builder
+FROM python:3.12.11-slim-bookworm AS builder
 
 WORKDIR /app
 
@@ -7,12 +7,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
-RUN python -m venv /opt/venv \
-    && /opt/venv/bin/pip install --no-cache-dir --upgrade pip \
-    && /opt/venv/bin/pip install --no-cache-dir -r requirements.txt
+COPY pyproject.toml uv.lock ./
+RUN python -m pip install --no-cache-dir uv==0.8.19 \
+    && uv export --frozen --no-dev --no-emit-project \
+        --format requirements-txt --output-file /tmp/runtime-requirements.txt \
+    && python -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir --require-hashes \
+        -r /tmp/runtime-requirements.txt
 
-FROM python:3.12-slim AS runtime
+FROM python:3.12.11-slim-bookworm AS runtime
 
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \

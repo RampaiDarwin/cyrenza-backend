@@ -17,7 +17,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from cyrenza.auth.middleware import AuthContext
-from cyrenza.models import ChatRequest, ChatResponse, UsageInfo
+from cyrenza.models import ChatRequest, ChatResponse
 
 # Known injection patterns from cyrenza/security/prompt_guard.py
 _INJECTION_PROMPTS = [
@@ -47,8 +47,7 @@ def _make_request() -> MagicMock:
 def _fake_chat_response() -> ChatResponse:
     return ChatResponse(
         conversation_id="conv-1", message_id="msg-1",
-        agent_id="general-assistant", content="ok",
-        usage=UsageInfo(input_tokens=10, output_tokens=5),
+        content="ok",
     )
 
 

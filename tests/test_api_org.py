@@ -13,7 +13,7 @@ class TestInvitations:
     async def test_invite_user(self, test_client):
         resp = await test_client.post(
             "/v1/org/invitations",
-            headers=auth_headers(),
+            headers=auth_headers(role="admin"),
             json={"email": "newuser@example.com", "role": "member"},
         )
         assert resp.status_code == 201
@@ -41,7 +41,7 @@ class TestInvitations:
 
         resp = await test_client.post(
             "/v1/org/invitations",
-            headers=auth_headers(),
+            headers=auth_headers(role="admin"),
             json={
                 "email": "workspace-invite@example.com",
                 "role": "member",
@@ -59,7 +59,7 @@ class TestInvitations:
 
         listed = await test_client.get(
             "/v1/org/invitations",
-            headers=auth_headers(),
+            headers=auth_headers(role="admin"),
         )
         record = next(
             item for item in listed.json()
@@ -74,7 +74,7 @@ class TestInvitations:
     async def test_invite_rejects_personal_workspace_assignment(self, test_client):
         resp = await test_client.post(
             "/v1/org/invitations",
-            headers=auth_headers(),
+            headers=auth_headers(role="admin"),
             json={
                 "email": "personal-workspace-invite@example.com",
                 "role": "member",
@@ -91,7 +91,7 @@ class TestInvitations:
     async def test_invite_requires_email(self, test_client):
         resp = await test_client.post(
             "/v1/org/invitations",
-            headers=auth_headers(),
+            headers=auth_headers(role="admin"),
             json={"role": "member"},
         )
         assert resp.status_code == 422
@@ -100,7 +100,7 @@ class TestInvitations:
     async def test_invite_invalid_role(self, test_client):
         resp = await test_client.post(
             "/v1/org/invitations",
-            headers=auth_headers(),
+            headers=auth_headers(role="admin"),
             json={"email": "test@example.com", "role": "superuser"},
         )
         assert resp.status_code == 422
@@ -121,12 +121,12 @@ class TestInvitations:
         # Create one first
         await test_client.post(
             "/v1/org/invitations",
-            headers=auth_headers(),
+            headers=auth_headers(role="admin"),
             json={"email": "list@example.com", "role": "member"},
         )
         resp = await test_client.get(
             "/v1/org/invitations",
-            headers=auth_headers(),
+            headers=auth_headers(role="admin"),
         )
         assert resp.status_code == 200
         data = resp.json()
@@ -140,7 +140,7 @@ class TestBulkInvite:
     async def test_bulk_invite(self, test_client):
         resp = await test_client.post(
             "/v1/org/invitations/bulk",
-            headers=auth_headers(),
+            headers=auth_headers(role="admin"),
             json={"emails": ["a@example.com", "b@example.com"], "role": "member"},
         )
         assert resp.status_code == 201
@@ -151,7 +151,7 @@ class TestBulkInvite:
     async def test_bulk_invite_empty(self, test_client):
         resp = await test_client.post(
             "/v1/org/invitations/bulk",
-            headers=auth_headers(),
+            headers=auth_headers(role="admin"),
             json={"emails": [], "role": "member"},
         )
         assert resp.status_code == 422
@@ -160,7 +160,7 @@ class TestBulkInvite:
     async def test_bulk_invite_deduplicates(self, test_client):
         resp = await test_client.post(
             "/v1/org/invitations/bulk",
-            headers=auth_headers(),
+            headers=auth_headers(role="admin"),
             json={"emails": ["dup@example.com", "dup@example.com"], "role": "member"},
         )
         assert resp.status_code == 201

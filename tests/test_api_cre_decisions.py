@@ -177,6 +177,9 @@ async def _seed_completed_underwriting(test_client) -> tuple[str, str]:
             },
             failure_message="The acquisition authority path is not satisfied.",
         )
+        from tests.production_ownership import own_production
+
+        own_production(session, run)
         session.add_all([
             property_row, deal, run, approver, approver_membership,
             policy_set, policy_version, authority_rule,
@@ -230,6 +233,83 @@ async def _seed_completed_underwriting(test_client) -> tuple[str, str]:
         ])
         await session.commit()
     return deal.id, run.id
+
+
+async def _accept_decision_materials(
+    test_client,
+    *,
+    deal_id: str,
+    package: dict,
+    reviewer_user_id: str = "test-user-123",
+) -> str:
+    """Review the bounded Work and accept the exact output before authority acts."""
+
+    from cyrenza.models import (
+        ProfessionalWorkComponentRow,
+        ProfessionalWorkRow,
+    )
+
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        component = await session.scalar(
+            select(ProfessionalWorkComponentRow).where(
+                ProfessionalWorkComponentRow.deliverable_id
+                == package["production_deliverable_id"],
+            )
+        )
+        assert component is not None
+        work = await session.get(
+            ProfessionalWorkRow, component.professional_work_id,
+        )
+        assert work is not None
+        work_id = work.id
+
+    headers = auth_headers(user_id=reviewer_user_id, role="user")
+    detail = await test_client.get(
+        f"/v1/professional-work/{work_id}", headers=headers,
+    )
+    assert detail.status_code == 200, detail.text
+    work_payload = detail.json()["professional_work"]
+    if work_payload["status"] == "in_progress":
+        submitted = await test_client.post(
+            f"/v1/professional-work/{work_id}/submit",
+            headers=headers,
+            json={
+                "expected_version": work_payload["version"],
+                "note": "Submit the produced decision materials for review.",
+            },
+        )
+        assert submitted.status_code == 200, submitted.text
+        work_payload = submitted.json()["professional_work"]
+    if work_payload["status"] == "in_review":
+        accepted = await test_client.post(
+            f"/v1/professional-work/{work_id}/acceptances",
+            headers=headers,
+            json={
+                "expected_version": work_payload["version"],
+                "decision": "accepted",
+                "note": "The bounded decision-materials Work is accepted.",
+                "unresolved_material_matters": [],
+                "reviewer_role": "Authorized client professional",
+                "authority_source": "Authenticated client review",
+            },
+        )
+        assert accepted.status_code == 201, accepted.text
+        assert accepted.json()["professional_work"]["status"] == "accepted"
+
+    output_acceptance = await test_client.post(
+        f"/v1/deals/{deal_id}/production-deliverables/"
+        f"{package['production_deliverable_id']}/versions/"
+        f"{package['production_version_id']}/acceptance",
+        headers=headers,
+        json={
+            "decision": "accepted",
+            "note": "The exact produced decision package is accepted.",
+            "accepted_by_role": "Authorized client professional",
+        },
+    )
+    assert output_acceptance.status_code == 201, output_acceptance.text
+    return work_id
 
 
 @pytest.mark.asyncio
@@ -361,6 +441,23 @@ async def test_ic_package_approvals_and_conditional_final_decision(
     assert second.status_code == 200
     assert second.json()["package"]["status"] == "ready_for_decision"
 
+    materials_missing = await test_client.post(
+        f"/v1/deals/{deal_id}/decision-packages/{package_id}/finalize",
+        headers=auth_headers(),
+        json={
+            "decision": "conditional",
+            "rationale": "Attempt authority before accepting the produced package.",
+            "conditions": ["Complete anchor lease abstraction."],
+        },
+    )
+    assert materials_missing.status_code == 409
+    assert "Professional Work must be accepted" in materials_missing.text
+    await _accept_decision_materials(
+        test_client,
+        deal_id=deal_id,
+        package=payload["package"],
+    )
+
     # The package remains governed by the policy version applied when it was
     # produced. A later policy version must not silently change work already in
     # the firm's approval process.
@@ -452,20 +549,46 @@ async def test_ic_package_approvals_and_conditional_final_decision(
         },
     )
     assert precedent_list.status_code == 200, precedent_list.text
+    # A completed Decision remains private Deal history until an authorized
+    # professional deliberately publishes a bounded snapshot to the firm book.
+    assert precedent_list.json()["total"] == 0
+    published = await test_client.post(
+        f"/v1/firm-intelligence/precedent/{decision['decision_id']}/publish",
+        headers=auth_headers(role="admin"),
+        json={
+            "publication_workspace_id": "test-ws-001",
+            "title": "Lund Pointe conditional acquisition decision",
+            "summary": "The firm approved the acquisition subject to completing the anchor lease review.",
+            "include_fields": [
+                "subject",
+                "rationale",
+                "recommendation",
+                "material_conditions",
+                "headline_economics",
+            ],
+        },
+    )
+    assert published.status_code == 201, published.text
+    publication_id = published.json()["publication_id"]
+    precedent_list = await test_client.get(
+        "/v1/firm-intelligence/precedent",
+        headers=auth_headers(),
+        params={
+            "workspace_id": "test-ws-001",
+            "deal_type": "acquisition",
+            "decision": "conditional",
+        },
+    )
+    assert precedent_list.status_code == 200, precedent_list.text
     assert precedent_list.json()["total"] == 1
-    assert precedent_list.json()["precedents"][0]["precedent_id"] == decision[
-        "decision_id"
-    ]
+    assert precedent_list.json()["precedents"][0]["precedent_id"] == publication_id
     precedent_detail = await test_client.get(
-        f"/v1/firm-intelligence/precedent/{decision['decision_id']}",
+        f"/v1/firm-intelligence/precedent/{publication_id}",
         headers=auth_headers(),
     )
     assert precedent_detail.status_code == 200, precedent_detail.text
-    assert precedent_detail.json()["authority"]["decision_package_id"] == package_id
-    assert precedent_detail.json()["approved_analysis"]["analysis_run_id"] == run_id
-    assert precedent_detail.json()["provenance"]["investment_decision_id"] == decision[
-        "decision_id"
-    ]
+    assert precedent_detail.json()["snapshot"]["decision"] == "conditional"
+    assert precedent_detail.json()["source"]["source_decision_package_id"] == package_id
     activity = await test_client.get(
         f"/v1/deals/{deal_id}/decision-packages/{package_id}/activity",
         headers=auth_headers(),
@@ -601,8 +724,7 @@ async def test_ic_package_approvals_and_conditional_final_decision(
         headers=auth_headers(),
         params={"deal_id": deal_id},
     )
-    assert intelligence.status_code == 200, intelligence.text
-    assert intelligence.json()["records"] == []
+    assert intelligence.status_code == 404
 
     outcome = await test_client.post(
         f"/v1/deals/{deal_id}/outcomes",
@@ -626,13 +748,15 @@ async def test_ic_package_approvals_and_conditional_final_decision(
     ] == 150_000
 
     refreshed = await test_client.get(
-        "/v1/firm-intelligence/records",
+        "/v1/firm-intelligence/outcome-comparisons",
         headers=auth_headers(),
         params={"deal_id": deal_id},
     )
-    assert {
-        row["record_type"] for row in refreshed.json()["records"]
-    } == {"outcome"}
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["count"] == 1
+    assert refreshed.json()["comparisons"][0]["record_id"] == (
+        outcome_record["record_id"]
+    )
 
     comparables = await test_client.get(
         "/v1/deals/deal-comparable-target/comparable-precedents",
@@ -765,6 +889,12 @@ async def test_screening_decision_uses_evidence_without_forcing_analysis(
     assert package["authority"]["mode"] == "authorized_principal"
     assert prepared.json()["underwriting_memo_artifact"] is None
 
+    await _accept_decision_materials(
+        test_client,
+        deal_id=deal_id,
+        package=package,
+    )
+
     finalized = await test_client.post(
         f"/v1/deals/{deal_id}/decision-packages/{package['package_id']}/finalize",
         headers=auth_headers(),
@@ -823,6 +953,9 @@ async def test_package_requires_completed_underwriting_run(test_client) -> None:
             status="blocked",
             created_by_user_id="test-user-123",
         )
+        from tests.production_ownership import own_production
+
+        own_production(session, run)
         session.add_all([property_row, deal, run])
         await session.commit()
 
@@ -969,7 +1102,14 @@ async def test_authorized_principal_can_record_without_invented_committee(
     assert package.status_code == 201, package.text
     assert package.json()["package"]["status"] == "ready_for_decision"
     assert package.json()["checkpoints"] == []
-    package_id = package.json()["package"]["package_id"]
+    package_payload = package.json()["package"]
+    package_id = package_payload["package_id"]
+
+    await _accept_decision_materials(
+        test_client,
+        deal_id=deal_id,
+        package=package_payload,
+    )
 
     decision = await test_client.post(
         f"/v1/deals/{deal_id}/decision-packages/{package_id}/finalize",
@@ -1081,6 +1221,11 @@ async def test_decision_package_does_not_invent_three_required_scenarios(
         },
     )
     assert second.status_code == 200, second.text
+    await _accept_decision_materials(
+        test_client,
+        deal_id=deal_id,
+        package=package,
+    )
     final = await test_client.post(
         f"/v1/deals/{deal_id}/decision-packages/{package['package_id']}/finalize",
         headers=auth_headers(),

@@ -7,16 +7,15 @@ deliverable records that fulfil that instruction.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.cre.taxonomy import (
     DEAL_PROPERTY_ROLES,
     PROFESSIONAL_ASSIGNMENT_SURFACES,
-    PROFESSIONAL_WORK_STATUSES,
     PROFESSIONAL_WORK_SUBJECT_TYPES,
 )
 from cyrenza.models import (
@@ -24,44 +23,28 @@ from cyrenza.models import (
     DealDocumentInterpretationRunRow,
     DealDocumentRow,
     DealProductionDeliverableRow,
-    DealProfessionalWorkComponentRow,
-    DealProfessionalWorkRevisionRow,
-    DealProfessionalWorkRow,
-    DealProfessionalWorkSubjectRow,
     DealPropertyLinkRow,
     DealRow,
-    DealTabularReviewRow,
     DealUnderwritingRunRow,
     DealValuationRunRow,
     LeaseRecordRow,
+    ProfessionalWorkComponentRow,
+    ProfessionalWorkRow,
     PropertyRow,
+    TabularTableRow,
 )
 
-SUBJECT_TARGET_FIELDS = {
-    "property": "property_id",
-    "lease": "lease_record_id",
-    "document": "deal_document_id",
-}
 COMPONENT_TARGETS = {
     "document_interpretation_run": (
         DealDocumentInterpretationRunRow,
         "document_interpretation_run_id",
     ),
-    "tabular_review": (DealTabularReviewRow, "tabular_review_id"),
+    "tabular": (TabularTableRow, "tabular_id"),
     "analysis_run": (DealUnderwritingRunRow, "analysis_run_id"),
     "valuation_run": (DealValuationRunRow, "valuation_run_id"),
     "diligence_issue": (DealDiligenceIssueRow, "diligence_issue_id"),
     "deliverable": (DealProductionDeliverableRow, "deliverable_id"),
 }
-WORK_TRANSITIONS = {
-    "scoped": {"in_progress", "in_review", "cancelled"},
-    "in_progress": {"in_review", "completed", "cancelled"},
-    "in_review": {"in_progress", "completed", "cancelled"},
-    "completed": set(),
-    "cancelled": set(),
-}
-
-
 class ProfessionalWorkConflictError(ValueError):
     """The requested mutation conflicts with authoritative Deal work."""
 
@@ -75,6 +58,26 @@ def natural_surface(assignment_type: str) -> str:
         return PROFESSIONAL_ASSIGNMENT_SURFACES[assignment_type]
     except KeyError as exc:
         raise ValueError(f"Unsupported professional assignment type: {assignment_type}") from exc
+
+
+async def resolve_deal_work_projection(
+    session: AsyncSession,
+    *,
+    deal: DealRow,
+    professional_work_id: str,
+) -> ProfessionalWorkRow | None:
+    """Resolve the one internal authority record for this Deal context."""
+
+    if not professional_work_id:
+        return None
+    return await session.scalar(
+        select(ProfessionalWorkRow).where(
+            ProfessionalWorkRow.id == professional_work_id,
+            ProfessionalWorkRow.tenant_id == deal.tenant_id,
+            ProfessionalWorkRow.workspace_id == deal.workspace_id,
+            ProfessionalWorkRow.deal_context_id == deal.id,
+        )
+    )
 
 
 async def link_property_to_deal(
@@ -189,6 +192,64 @@ async def unlink_property_from_deal(
     await session.flush()
 
 
+async def tabular_work_owners(session, *, review, lock: bool = False) -> list[ProfessionalWorkRow]:
+    statement = select(ProfessionalWorkRow).where(
+        or_(
+            ProfessionalWorkRow.id == review.professional_work_id,
+            ProfessionalWorkRow.id.in_(select(
+                ProfessionalWorkComponentRow.professional_work_id,
+            ).where(ProfessionalWorkComponentRow.tabular_id == review.id)),
+        ),
+        ProfessionalWorkRow.tenant_id == review.tenant_id,
+        ProfessionalWorkRow.workspace_id == review.workspace_id,
+    ).order_by(ProfessionalWorkRow.id).execution_options(populate_existing=True)
+    if lock:
+        statement = statement.with_for_update(of=ProfessionalWorkRow)
+    return list((await session.scalars(statement)).unique().all())
+
+
+async def require_mutable_tabular_work(session, *, review) -> None:
+    owners = await tabular_work_owners(session, review=review, lock=True)
+    if any(work.status in {"in_review", "accepted", "cancelled"} for work in owners):
+        raise ProfessionalWorkConflictError(
+            "Return or open a correction of the owning Work before changing its schedule",
+        )
+
+
+async def ensure_deal_production_work(
+    session, *, deal: DealRow, user_id: str, professional_work_id: str | None,
+    assignment_type: str, title: str, purpose: str, expected_outputs: list[str],
+) -> ProfessionalWorkRow:
+    """Resolve ownership before production; legacy explicit actions also create Work.
+
+    This never creates a Deal. Callers already have an authorized transaction
+    context and an explicit production instruction. Ownership is not inferred
+    later from optional component links.
+    """
+    if professional_work_id:
+        work = await resolve_deal_work_projection(
+            session, deal=deal, professional_work_id=professional_work_id,
+        )
+        if work is None:
+            raise ProfessionalWorkNotFoundError(
+                "Professional work does not belong to this Deal",
+            )
+    else:
+        work = await create_professional_work(
+            session, deal=deal, user_id=user_id, assignment_type=assignment_type,
+            subject_type="deal", title=title, purpose=purpose,
+            expected_outputs=expected_outputs, owner_user_id=user_id,
+        )
+    authority = await session.scalar(select(ProfessionalWorkRow).where(
+        ProfessionalWorkRow.id == work.id,
+        ProfessionalWorkRow.tenant_id == deal.tenant_id,
+        ProfessionalWorkRow.workspace_id == deal.workspace_id,
+    ).with_for_update().execution_options(populate_existing=True))
+    if authority is None or authority.status in {"in_review", "accepted", "cancelled"}:
+        raise ProfessionalWorkConflictError("Submitted, accepted or cancelled Work cannot change production")
+    return authority
+
+
 async def create_professional_work(
     session: AsyncSession,
     *,
@@ -209,7 +270,8 @@ async def create_professional_work(
     reviewer_user_id: str | None = None,
     attention_reason: str | None = None,
     next_action: str | None = None,
-) -> DealProfessionalWorkRow:
+    caller_role: str = "user",
+) -> ProfessionalWorkRow:
     natural_surface(assignment_type)
     if subject_type not in PROFESSIONAL_WORK_SUBJECT_TYPES:
         raise ValueError(f"Unsupported professional work subject type: {subject_type}")
@@ -221,131 +283,95 @@ async def create_professional_work(
     await _validate_subjects(
         session, deal=deal, subject_type=subject_type, subjects=normalized_subjects,
     )
-    row = DealProfessionalWorkRow(
+    from cyrenza.cre.work_authority import create_work
+
+    authority_subjects: list[dict[str, str]] = []
+    authority_evidence: list[dict[str, str]] = []
+    if subject_type == "deal":
+        authority_subjects = [{
+            "subject_type": "deal", "subject_id": deal.id, "role": "primary",
+        }]
+    elif subject_type in {"property", "property_group", "lease"}:
+        authority_subjects = [
+            {
+                "subject_type": str(item["subject_type"]),
+                "subject_id": str(item["subject_id"]),
+                "role": str(item.get("role") or "supporting"),
+            }
+            for item in normalized_subjects
+        ]
+    else:
+        for item in normalized_subjects:
+            document = await session.get(DealDocumentRow, str(item["subject_id"]))
+            if document is None:
+                raise ProfessionalWorkNotFoundError("Document is not part of this Deal")
+            authority_subjects.append({
+                "subject_type": "document",
+                "subject_id": document.vault_file_id,
+                "role": str(item.get("role") or "supporting"),
+            })
+            authority_evidence.append({
+                "vault_file_id": document.vault_file_id,
+                "role": str(item.get("role") or "supporting"),
+            })
+
+    declared_outputs = list(expected_outputs or [])
+    if not declared_outputs:
+        declared_outputs = [{
+            "tabular": "source-connected professional schedule",
+            "assistant": "reviewable professional result",
+        }[natural_surface(assignment_type)]]
+    authority_work = await create_work(
+        session,
         tenant_id=deal.tenant_id,
         workspace_id=deal.workspace_id,
-        deal_id=deal.id,
+        user_id=user_id,
         assignment_type=assignment_type,
-        subject_type=subject_type,
-        title=title.strip(),
-        purpose=purpose.strip(),
+        title=title,
+        purpose=purpose,
         instructions=instructions,
-        status="scoped",
-        scope=dict(scope or {}),
-        exclusions=list(exclusions or []),
-        expected_outputs=list(expected_outputs or []),
+        subjects=authority_subjects,
+        evidence=authority_evidence,
+        expected_outputs=declared_outputs,
+        responsibility_manifest={
+            "completion_standard": "reviewable_work",
+            "cyrenza_produces": ["source-connected reviewable professional work"],
+            "client_provides": ["complete evidence", "approved assumptions"],
+            "client_retains": ["professional judgment", "final authority"],
+        },
+        scope=scope,
+        exclusions=exclusions,
+        deal_context_id=deal.id,
         source_cutoff_at=source_cutoff_at,
         due_at=due_at,
         owner_user_id=owner_user_id,
         reviewer_user_id=reviewer_user_id,
         attention_reason=attention_reason,
         next_action=next_action,
-        version=1,
-        created_by_user_id=user_id,
+        caller_role=caller_role,
     )
-    session.add(row)
-    await session.flush()
-    await _replace_subjects(
-        session, work=row, subjects=normalized_subjects, user_id=user_id,
-    )
-    await _record_revision(
-        session,
-        work=row,
-        subjects=await list_work_subjects(session, work=row),
-        user_id=user_id,
-        change_summary="Professional work scoped",
-    )
-    return row
-
-
-async def update_professional_work(
-    session: AsyncSession,
-    *,
-    work: DealProfessionalWorkRow,
-    deal: DealRow,
-    user_id: str,
-    changes: dict[str, Any],
-    expected_version: int,
-    change_summary: str,
-) -> DealProfessionalWorkRow:
-    if work.version != expected_version:
-        raise ProfessionalWorkConflictError(
-            f"Professional work changed from version {expected_version} to {work.version}",
-        )
-    if work.status in {"completed", "cancelled"}:
-        raise ProfessionalWorkConflictError(
-            "Completed or cancelled professional work cannot be changed",
-        )
-    subjects = changes.pop("subjects", None)
-    next_subject_type = str(changes.get("subject_type") or work.subject_type)
-    if subjects is not None:
-        await _validate_subjects(
-            session, deal=deal, subject_type=next_subject_type, subjects=subjects,
-        )
-    elif "subject_type" in changes and next_subject_type != work.subject_type:
-        raise ValueError("Changing subject_type requires replacement subjects")
-    next_status = changes.get("status")
-    if next_status is not None:
-        if next_status not in PROFESSIONAL_WORK_STATUSES:
-            raise ValueError(f"Unsupported professional work status: {next_status}")
-        if next_status != work.status and next_status not in WORK_TRANSITIONS[work.status]:
-            raise ProfessionalWorkConflictError(
-                f"Professional work cannot move from {work.status} to {next_status}",
-            )
-    if "assignment_type" in changes:
-        natural_surface(str(changes["assignment_type"]))
-    next_due_at = changes.get("due_at", work.due_at)
-    next_source_cutoff_at = changes.get("source_cutoff_at", work.source_cutoff_at)
-    if (
-        next_due_at is not None
-        and next_source_cutoff_at is not None
-        and next_due_at < next_source_cutoff_at
-    ):
-        raise ValueError("due_at cannot precede source_cutoff_at")
-    for field_name, value in changes.items():
-        setattr(work, field_name, value)
-    if next_status == "in_progress" and work.started_at is None:
-        work.started_at = datetime.now(UTC)
-    if next_status == "completed":
-        work.completed_at = datetime.now(UTC)
-    work.version += 1
-    if subjects is not None:
-        await _replace_subjects(session, work=work, subjects=subjects, user_id=user_id)
-    await session.flush()
-    await _record_revision(
-        session,
-        work=work,
-        subjects=await list_work_subjects(session, work=work),
-        user_id=user_id,
-        change_summary=change_summary,
-    )
-    return work
-
-
-async def list_work_subjects(
-    session: AsyncSession,
-    *,
-    work: DealProfessionalWorkRow,
-) -> list[DealProfessionalWorkSubjectRow]:
-    return list((await session.scalars(
-        select(DealProfessionalWorkSubjectRow)
-        .where(DealProfessionalWorkSubjectRow.professional_work_id == work.id)
-        .order_by(DealProfessionalWorkSubjectRow.position)
-    )).all())
+    return authority_work
 
 
 async def attach_component(
     session: AsyncSession,
     *,
-    work: DealProfessionalWorkRow,
+    work: ProfessionalWorkRow,
     component_type: str,
     component_id: str,
     role: str,
     user_id: str,
-) -> DealProfessionalWorkComponentRow:
-    if work.status in {"completed", "cancelled"}:
+) -> ProfessionalWorkComponentRow:
+    authority_work = await session.scalar(
+        select(ProfessionalWorkRow).where(
+            ProfessionalWorkRow.id == work.id,
+        ).with_for_update().execution_options(populate_existing=True),
+    )
+    if authority_work is None or authority_work.status in {
+        "in_review", "accepted", "cancelled",
+    }:
         raise ProfessionalWorkConflictError(
-            "Completed or cancelled professional work cannot receive components",
+            "Submitted, accepted or cancelled Work cannot receive new components",
         )
     try:
         model, target_field = COMPONENT_TARGETS[component_type]
@@ -355,14 +381,19 @@ async def attach_component(
     if (
         component is None
         or component.tenant_id != work.tenant_id
-        or component.deal_id != work.deal_id
+        or component.deal_id != work.deal_context_id
     ):
         raise ProfessionalWorkNotFoundError(
             f"{component_type.replace('_', ' ').title()} does not belong to this Deal",
         )
-    target_column = getattr(DealProfessionalWorkComponentRow, target_field)
-    existing = await session.scalar(select(DealProfessionalWorkComponentRow).where(
-        DealProfessionalWorkComponentRow.professional_work_id == work.id,
+    direct_owner = getattr(component, "professional_work_id", None)
+    if direct_owner is not None and direct_owner != work.id:
+        raise ProfessionalWorkConflictError(
+            f"{component_type.replace('_', ' ').title()} is owned by different Professional Work",
+        )
+    target_column = getattr(ProfessionalWorkComponentRow, target_field)
+    existing = await session.scalar(select(ProfessionalWorkComponentRow).where(
+        ProfessionalWorkComponentRow.professional_work_id == work.id,
         target_column == component_id,
     ))
     if existing is not None:
@@ -370,52 +401,71 @@ async def attach_component(
     values = {
         "tenant_id": work.tenant_id,
         "workspace_id": work.workspace_id,
-        "deal_id": work.deal_id,
         "professional_work_id": work.id,
         "component_type": component_type,
         "role": role,
         "created_by_user_id": user_id,
         target_field: component_id,
     }
-    row = DealProfessionalWorkComponentRow(**values)
+    row = ProfessionalWorkComponentRow(**values)
     session.add(row)
     await session.flush()
+    if component_type == "document_interpretation_run":
+        from cyrenza.cre.work_authority import admit_evidence
+
+        interpretation = component
+        document = await session.get(
+            DealDocumentRow, interpretation.deal_document_id,
+        )
+        if document is not None:
+            await admit_evidence(
+                session,
+                work=authority_work,
+                user_id=user_id,
+                caller_role="user",
+                vault_file_id=document.vault_file_id,
+                role="primary" if document.is_primary else "supporting",
+                reason="Evidence admitted through document interpretation",
+            )
     return row
 
 
 async def transition_professional_work(
     session: AsyncSession,
     *,
-    work: DealProfessionalWorkRow,
+    work: ProfessionalWorkRow,
     deal: DealRow,
     user_id: str,
     status: str,
     change_summary: str,
-) -> DealProfessionalWorkRow:
+) -> ProfessionalWorkRow:
     """Advance a native work component and its owning instruction together."""
-    if work.status == status:
+    authority = await session.get(ProfessionalWorkRow, work.id)
+    if authority is None:
+        raise ProfessionalWorkConflictError(
+            "The authoritative Professional Work record is unavailable",
+        )
+    projected_status = "completed" if authority.status == "accepted" else authority.status
+    if projected_status == status:
         return work
-    return await update_professional_work(
+    from cyrenza.cre.work_authority import submit_work, update_work
+
+    if status == "in_review":
+        return await submit_work(
+            session,
+            work=authority,
+            user_id=user_id,
+            expected_version=authority.version,
+            note=change_summary,
+        )
+    return await update_work(
         session,
-        work=work,
-        deal=deal,
+        work=authority,
         user_id=user_id,
         changes={"status": status},
-        expected_version=work.version,
+        expected_version=authority.version,
         change_summary=change_summary,
     )
-
-
-async def list_work_components(
-    session: AsyncSession,
-    *,
-    work: DealProfessionalWorkRow,
-) -> list[DealProfessionalWorkComponentRow]:
-    return list((await session.scalars(
-        select(DealProfessionalWorkComponentRow)
-        .where(DealProfessionalWorkComponentRow.professional_work_id == work.id)
-        .order_by(DealProfessionalWorkComponentRow.created_at)
-    )).all())
 
 
 async def _validate_subjects(
@@ -477,100 +527,6 @@ async def _validate_subjects(
                 raise ProfessionalWorkNotFoundError("Document is not part of this Deal")
 
 
-async def _replace_subjects(
-    session: AsyncSession,
-    *,
-    work: DealProfessionalWorkRow,
-    subjects: list[dict[str, str]],
-    user_id: str,
-) -> None:
-    existing = await list_work_subjects(session, work=work)
-    for row in existing:
-        await session.delete(row)
-    for position, item in enumerate(subjects):
-        native_type = str(item["subject_type"])
-        target_field = SUBJECT_TARGET_FIELDS[native_type]
-        values = {
-            "tenant_id": work.tenant_id,
-            "workspace_id": work.workspace_id,
-            "deal_id": work.deal_id,
-            "professional_work_id": work.id,
-            "subject_type": native_type,
-            "role": str(item.get("role") or ("primary" if position == 0 else "supporting")),
-            "position": position,
-            "created_by_user_id": user_id,
-            target_field: str(item["subject_id"]),
-        }
-        session.add(DealProfessionalWorkSubjectRow(**values))
-    await session.flush()
-
-
-async def _record_revision(
-    session: AsyncSession,
-    *,
-    work: DealProfessionalWorkRow,
-    subjects: list[DealProfessionalWorkSubjectRow],
-    user_id: str,
-    change_summary: str,
-) -> None:
-    snapshot = {
-        "assignment_type": work.assignment_type,
-        "subject_type": work.subject_type,
-        "title": work.title,
-        "purpose": work.purpose,
-        "instructions": work.instructions,
-        "status": work.status,
-        "scope": work.scope or {},
-        "exclusions": work.exclusions or [],
-        "expected_outputs": work.expected_outputs or [],
-        "source_cutoff_at": work.source_cutoff_at.isoformat() if work.source_cutoff_at else None,
-        "due_at": work.due_at.isoformat() if work.due_at else None,
-        "owner_user_id": work.owner_user_id,
-        "reviewer_user_id": work.reviewer_user_id,
-        "attention_reason": work.attention_reason,
-        "next_action": work.next_action,
-        "subjects": [serialize_subject(row) for row in subjects],
-    }
-    session.add(DealProfessionalWorkRevisionRow(
-        tenant_id=work.tenant_id,
-        workspace_id=work.workspace_id,
-        deal_id=work.deal_id,
-        professional_work_id=work.id,
-        version=work.version,
-        snapshot=snapshot,
-        change_summary=change_summary,
-        changed_by_user_id=user_id,
-    ))
-    await session.flush()
-
-
-def serialize_subject(row: DealProfessionalWorkSubjectRow) -> dict[str, Any]:
-    subject_id = row.property_id or row.lease_record_id or row.deal_document_id
-    return {
-        "subject_id": subject_id,
-        "subject_type": row.subject_type,
-        "role": row.role,
-        "position": row.position,
-    }
-
-
-def serialize_component(row: DealProfessionalWorkComponentRow) -> dict[str, Any]:
-    component_id = (
-        row.document_interpretation_run_id
-        or row.tabular_review_id
-        or row.analysis_run_id
-        or row.valuation_run_id
-        or row.diligence_issue_id
-        or row.deliverable_id
-    )
-    return {
-        "component_id": component_id,
-        "component_type": row.component_type,
-        "role": row.role,
-        "created_at": row.created_at,
-    }
-
-
 __all__ = [
     "ProfessionalWorkConflictError",
     "ProfessionalWorkNotFoundError",
@@ -578,12 +534,8 @@ __all__ = [
     "create_professional_work",
     "link_property_to_deal",
     "list_deal_property_links",
-    "list_work_components",
-    "list_work_subjects",
     "natural_surface",
-    "serialize_component",
-    "serialize_subject",
+    "resolve_deal_work_projection",
     "transition_professional_work",
     "unlink_property_from_deal",
-    "update_professional_work",
 ]

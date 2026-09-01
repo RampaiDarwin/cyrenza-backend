@@ -5,6 +5,7 @@ OAuth state management, and store_and_ingest helper.
 
 from __future__ import annotations
 
+import json
 from unittest.mock import AsyncMock
 
 import pytest
@@ -262,15 +263,11 @@ class TestOAuthState:
             stored[key] = value
             return True
 
-        async def mock_get(key):
-            return stored.get(key)
-
-        async def mock_delete(key):
-            stored.pop(key, None)
+        async def mock_getdel(key):
+            return stored.pop(key, None)
 
         mock_redis.set = mock_set
-        mock_redis.get = mock_get
-        mock_redis.delete = mock_delete
+        mock_redis.getdel = mock_getdel
 
         state = await generate_oauth_state("t-1", "u-1", "google_drive", "ws-1", mock_redis)
         assert isinstance(state, str)
@@ -289,15 +286,11 @@ class TestOAuthState:
         async def mock_set(key, value, ex=None):
             stored[key] = value
 
-        async def mock_get(key):
-            return stored.get(key)
-
-        async def mock_delete(key):
-            stored.pop(key, None)
+        async def mock_getdel(key):
+            return stored.pop(key, None)
 
         mock_redis.set = mock_set
-        mock_redis.get = mock_get
-        mock_redis.delete = mock_delete
+        mock_redis.getdel = mock_getdel
 
         state = await generate_oauth_state("t-1", "u-1", "gmail", "ws-1", mock_redis)
         await validate_oauth_state(state, mock_redis)
@@ -305,3 +298,22 @@ class TestOAuthState:
         # Second use should fail
         with pytest.raises(ConnectorError, match="expired"):
             await validate_oauth_state(state, mock_redis)
+
+    async def test_state_is_consumed_atomically(self):
+        from cyrenza.connectors.oauth import validate_oauth_state
+
+        context = {
+            "tenant_id": "t-1",
+            "user_id": "u-1",
+            "connector_type": "gmail",
+            "workspace_id": "ws-1",
+        }
+        mock_redis = AsyncMock()
+        mock_redis.getdel = AsyncMock(side_effect=[json.dumps(context), None])
+
+        assert (await validate_oauth_state("one-time", mock_redis)) == context
+        with pytest.raises(ConnectorError, match="expired"):
+            await validate_oauth_state("one-time", mock_redis)
+        assert mock_redis.getdel.await_count == 2
+        mock_redis.get.assert_not_awaited()
+        mock_redis.delete.assert_not_awaited()

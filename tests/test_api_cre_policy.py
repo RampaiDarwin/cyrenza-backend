@@ -84,6 +84,9 @@ async def _seed_policy_deal(test_client) -> tuple[str, str]:
             completed_at=datetime.now(UTC),
             created_by_user_id="test-user-123",
         )
+        from tests.production_ownership import own_production
+
+        own_production(session, run)
         session.add_all([prop, deal, file, document, run])
         await session.flush()
         session.add_all(
@@ -203,13 +206,12 @@ async def test_versioned_firm_policy_evaluation_and_exception(test_client):
     assert activated.json()["version"]["status"] == "active"
     assert len(activated.json()["rules"]) == 3
 
-    generic_records = await test_client.get(
+    retired_generic_records = await test_client.get(
         "/v1/firm-intelligence/records",
         headers=headers,
         params={"record_type": "criteria"},
     )
-    assert generic_records.status_code == 200, generic_records.text
-    assert generic_records.json()["records"] == []
+    assert retired_generic_records.status_code == 404
 
     standards = await test_client.get(
         "/v1/firm-intelligence/standards",
@@ -234,6 +236,12 @@ async def test_versioned_firm_policy_evaluation_and_exception(test_client):
     )
     assert standard_detail.status_code == 200, standard_detail.text
     assert len(standard_detail.json()["rules"]) == 3
+    publication = standard_detail.json()["publication"]
+    assert publication["title"] == "South Africa Acquisition Policy"
+    assert publication["applicability"]["deal_types"] == ["acquisition"]
+    assert len(publication["expectations"]) == 3
+    assert all(item["how_cyrenza_applies"] for item in publication["expectations"])
+    assert "professional judgment" in publication["application_note"]
 
     immutable = await test_client.post(
         f"/v1/workspaces/test-ws-001/firm-policy-sets/{policy_set_id}/versions/{version_id}/rules",

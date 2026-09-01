@@ -12,6 +12,7 @@ Covers:
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import text
 
 # Import models so Base.metadata is populated before db_session's
 # create_all runs — pytest fixture ordering doesn't guarantee an
@@ -170,6 +171,35 @@ class TestSnapshotHelpers:
         )
         assert snap is None
 
+    async def test_recovery_marks_abandoned_stream_interrupted(self, db_session):
+        session = db_session
+        await sp.start_snapshot(
+            session=session, stream_id="test-stream-stale",
+            tenant_id="test-tenant-456",
+            conversation_id="conv-1", message_id="msg-stale",
+            user_id="test-user-123", agent_id="x", model=None,
+        )
+        await session.execute(
+            text(
+                "UPDATE streaming_message_snapshots "
+                "SET updated_at = '2020-01-01 00:00:00' "
+                "WHERE stream_id = 'test-stream-stale'"
+            )
+        )
+        recovered = await sp.recover_stale_stream_snapshots(
+            session=session,
+            stale_after_seconds=30,
+        )
+        assert recovered == 1
+        snap = await sp.fetch_snapshot(
+            session=session,
+            stream_id="test-stream-stale",
+            tenant_id="test-tenant-456",
+            user_id="test-user-123",
+        )
+        assert snap is not None
+        assert snap["status"] == "interrupted"
+
 
 # ---------------------------------------------------------------------------
 # Endpoint tests: GET /v1/chat/completions/{stream_id}/state
@@ -224,7 +254,11 @@ class TestStateEndpoint:
         body = r.json()
         assert body["status"] == "streaming"
         assert body["content"] == "partial..."
-        assert body["agent_id"] == "contract-review"
+        assert body["results"] == []
+        assert "agent_id" not in body
+        assert "model" not in body
+        assert "tool_calls" not in body
+        assert "thinking_content" not in body
 
     async def test_state_endpoint_projects_private_tool_state(self, test_client):
         await self._seed(
@@ -252,17 +286,52 @@ class TestStateEndpoint:
             headers=auth_headers(),
         )
         assert response.status_code == 200, response.text
-        assert response.json()["tool_calls"] == [{
-            "tool_use_id": "tool-1",
-            "tool_name": "vault_evidence",
-            "is_error": False,
-            "display_label": "Searching Vault",
+        body = response.json()
+        assert body["results"] == [{
+            "result_id": body["results"][0]["result_id"],
+            "kind": "presentation",
             "presentation": {
                 "kind": "collection",
                 "title": "Evidence",
                 "columns": [{"key": "document", "label": "Document"}],
                 "rows": [{"values": {"document": "Lease.pdf"}}],
             },
+        }]
+        assert body["results"][0]["result_id"].startswith("result-")
+        serialized = str(body)
+        assert "vault_evidence" not in serialized
+        assert "private model input" not in serialized
+        assert "contract-review" not in serialized
+
+    async def test_state_endpoint_restores_document_result(self, test_client):
+        document = {
+            "artifact_id": "artifact-1",
+            "title": "Credit memorandum",
+            "format": "docx",
+            "filename": "Credit memorandum.docx",
+            "download_url": "/v1/artifacts/artifact-1/download",
+            "size_bytes": 1200,
+            "artifact_type": "credit_memo",
+        }
+        await self._seed(
+            "ep-stream-document",
+            content="The memorandum is ready.",
+            tool_calls=[{
+                "id": "private-tool-id",
+                "name": "professional_production",
+                "input": {"private": True},
+                "artifact": document,
+            }],
+        )
+        response = await test_client.get(
+            "/v1/chat/completions/ep-stream-document/state",
+            headers=auth_headers(),
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["results"] == [{
+            "result_id": "artifact-1",
+            "kind": "document",
+            "document": document,
         }]
 
     async def test_state_endpoint_returns_completed(self, test_client):

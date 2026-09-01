@@ -117,7 +117,9 @@ async def firm_knowledge_search(
                 source_ids=source_ids,
             ))
 
-    if settings.enabled or firm_only:
+    # The legacy artifact corpus is disabled. ``firm_only`` narrows an enabled
+    # corpus; it must never bypass the explicit-publication gate.
+    if settings.enabled:
         firm_hits = await store.search(
             query_vector=query_vector,
             tenant_id=tenant_id,

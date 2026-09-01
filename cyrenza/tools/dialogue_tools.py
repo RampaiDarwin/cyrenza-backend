@@ -188,7 +188,7 @@ class RequestUserActionTool(BaseTool):
             conversation_id=ctx.conversation_id,
             message_id=ctx.message_id,
             deal_id=ctx.deal_id,
-            professional_work_id=ctx.professional_work_id,
+            authority_work_id=ctx.professional_work_id,
             action_kind=action_kind,
             reason=reason,
             prompt_text=prompt[:500],

@@ -19,8 +19,11 @@ async def test_acquisition_from_documents_to_firm_intelligence(
     )
     from cyrenza.cre.rent_roll_ingestion import ingest_rent_roll_document
     from cyrenza.models import (
+        ConversationRow,
         DealDocumentRow,
+        DealProductionDeliverableRow,
         DealRow,
+        DealUnderwritingRunRow,
         FirmPolicyRuleRow,
         FirmPolicySetRow,
         FirmPolicyVersionRow,
@@ -196,11 +199,19 @@ async def test_acquisition_from_documents_to_firm_intelligence(
             },
             failure_message="Independent investment approval is incomplete.",
         )
+        conversation = ConversationRow(
+            id="transaction-e2e-conversation",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            user_id="test-user-123",
+            deal_id=deal.id,
+            title="Harbour Exchange acquisition",
+        )
         session.add_all([
             property_row, deal, rent_file, statement_file, lease_file,
             rent_document, statement_document, lease_document,
             approver, approver_membership,
-            policy_set, policy_version, authority_rule,
+            policy_set, policy_version, authority_rule, conversation,
         ])
         await session.commit()
 
@@ -290,8 +301,7 @@ async def test_acquisition_from_documents_to_firm_intelligence(
     from cyrenza.tools.deal_analysis import DealAnalysisTool
     from cyrenza.tools.deal_decision import DealDecisionTool
     from cyrenza.tools.firm_intelligence import FirmIntelligenceTool
-    from cyrenza.tools.professional_work import ProfessionalWorkTool
-    from cyrenza.tools.tabular_review import DealReviewTool
+    from cyrenza.tools.tabular import TabularTool
 
     async with factory() as assistant_session:
         assistant_ctx = ToolContext(
@@ -303,8 +313,43 @@ async def test_acquisition_from_documents_to_firm_intelligence(
             deal_id="deal-transaction-e2e",
             tenant_role="admin",
             enforce_authorization=True,
+            conversation_id="transaction-e2e-conversation",
         )
-        review_tool = DealReviewTool()
+
+        async def _submit_and_accept_work(work_id: str, *, note: str):
+            detail = await test_client.get(
+                f"/v1/professional-work/{work_id}", headers=auth_headers(),
+            )
+            assert detail.status_code == 200, detail.text
+            assert detail.json()["professional_work"]["status"] == "in_progress"
+            submitted = await test_client.post(
+                f"/v1/professional-work/{work_id}/submit",
+                headers=auth_headers(),
+                json={
+                    "expected_version": detail.json()["professional_work"]["version"],
+                    "note": note,
+                },
+            )
+            assert submitted.status_code == 200, submitted.text
+            accepted = await test_client.post(
+                f"/v1/professional-work/{work_id}/acceptances",
+                headers=auth_headers(
+                    user_id="transaction-e2e-approver", role="user",
+                ),
+                json={
+                    "expected_version": submitted.json()["professional_work"]["version"],
+                    "decision": "accepted",
+                    "note": f"Accepted: {note}",
+                    "unresolved_material_matters": [],
+                    "reviewer_role": "Investment Committee Member",
+                    "authority_source": "Authenticated client review",
+                },
+            )
+            assert accepted.status_code == 201, accepted.text
+            assert accepted.json()["professional_work"]["status"] == "accepted"
+            return accepted.json()["acceptance"]
+
+        review_tool = TabularTool()
         for table_name in ("rent-roll", "operating-statement", "leases"):
             table = await review_tool.safe_execute({
                 "action": "get_table", "table_name": table_name,
@@ -363,25 +408,16 @@ async def test_acquisition_from_documents_to_firm_intelligence(
             "cyrenza.vault.storage.store_artifact",
             AsyncMock(return_value=("artifacts/test/output", "https://signed/output")),
         )
-        work_tool = ProfessionalWorkTool()
-        analysis_work = await work_tool.safe_execute({
-            "action": "create",
-            "assignment_type": "acquisition_analysis",
-            "subject_type": "deal",
-            "title": "Harbour Exchange acquisition analysis",
-            "purpose": "Underwrite the acquisition from reviewed Deal evidence.",
-            "expected_outputs": ["underwriting_model"],
-        }, assistant_ctx)
-        assert analysis_work.is_error is False, analysis_work.error_message
-        analysis_work_id = analysis_work.data["professional_work_id"]
         analysis_tool = DealAnalysisTool()
         analysis = await analysis_tool.safe_execute({
             "action": "run",
-            "professional_work_id": analysis_work_id,
             "inputs": {"cap_rate": "0.08", "annual_rate": "0.09"},
         }, assistant_ctx)
         assert analysis.is_error is False, analysis.error_message
         run_id = analysis.data["run"]["run_id"]
+        analysis_run = await assistant_session.get(DealUnderwritingRunRow, run_id)
+        assert analysis_run is not None
+        analysis_work_id = analysis_run.professional_work_id
         assert analysis.data["run"]["status"] == "completed"
         analysis_review = await test_client.post(
             f"/v1/deals/deal-transaction-e2e/analysis/runs/{run_id}/review",
@@ -392,22 +428,17 @@ async def test_acquisition_from_documents_to_firm_intelligence(
             },
         )
         assert analysis_review.status_code == 200, analysis_review.text
-
-        decision_work = await work_tool.safe_execute({
-            "action": "create",
-            "assignment_type": "decision_materials",
-            "subject_type": "deal",
-            "title": "Harbour Exchange investment decision materials",
-            "purpose": "Prepare the evidence-backed investment package.",
-            "expected_outputs": ["investment_committee_memo"],
-        }, assistant_ctx)
-        assert decision_work.is_error is False, decision_work.error_message
-        decision_work_id = decision_work.data["professional_work_id"]
+        analysis_acceptance = await _submit_and_accept_work(
+            analysis_work_id,
+            note="Submit the reviewed deterministic acquisition analysis.",
+        )
+        assert analysis_acceptance["reviewed_by_user_id"] == (
+            "transaction-e2e-approver"
+        )
 
         decision_tool = DealDecisionTool()
         package = await decision_tool.safe_execute({
             "action": "prepare",
-            "professional_work_id": decision_work_id,
             "underwriting_run_id": run_id,
             "recommendation": "approve",
             "executive_summary": (
@@ -429,6 +460,37 @@ async def test_acquisition_from_documents_to_firm_intelligence(
         assert package.is_error is False, package.error_message
         package_id = package.data["package"]["package_id"]
         checkpoint_id = package.data["checkpoints"][0]["checkpoint_id"]
+        decision_deliverable_id = package.data["package"]["production_deliverable_id"]
+        decision_deliverable = await assistant_session.get(
+            DealProductionDeliverableRow,
+            decision_deliverable_id,
+        )
+        assert decision_deliverable is not None
+        decision_work_id = decision_deliverable.professional_work_id
+
+        decision_materials_acceptance = await _submit_and_accept_work(
+            decision_work_id,
+            note="Submit the evidence-backed investment decision materials.",
+        )
+        assert decision_materials_acceptance["reviewed_by_user_id"] == (
+            "transaction-e2e-approver"
+        )
+
+        decision_materials_output = package.data["package"]
+        output_acceptance = await test_client.post(
+            "/v1/deals/deal-transaction-e2e/production-deliverables/"
+            f"{decision_materials_output['production_deliverable_id']}/versions/"
+            f"{decision_materials_output['production_version_id']}/acceptance",
+            headers=auth_headers(
+                user_id="transaction-e2e-approver", role="user",
+            ),
+            json={
+                "decision": "accepted",
+                "note": "Accepted the exact evidence-backed decision package.",
+                "accepted_by_role": "Investment Committee Member",
+            },
+        )
+        assert output_acceptance.status_code == 201, output_acceptance.text
 
         approval = await test_client.patch(
             f"/v1/deals/deal-transaction-e2e/decision-packages/{package_id}"
@@ -455,6 +517,32 @@ async def test_acquisition_from_documents_to_firm_intelligence(
         )
         assert final.status_code == 200, final.text
 
+        published = await test_client.post(
+            "/v1/firm-intelligence/precedent/"
+            f"{final.json()['decision']['decision_id']}/publish",
+            headers=auth_headers(role="admin"),
+            json={
+                "publication_workspace_id": "test-ws-001",
+                "title": "Harbour Exchange acquisition decision",
+                "summary": "The firm approved the acquisition on its reconciled operating case and recorded conditions.",
+                "include_fields": [
+                    "subject",
+                    "rationale",
+                    "recommendation",
+                    "material_conditions",
+                    "headline_economics",
+                ],
+            },
+        )
+        assert published.status_code == 201, published.text
+
+        accepted_decision_work = await test_client.get(
+            f"/v1/professional-work/{decision_work_id}", headers=auth_headers(),
+        )
+        assert accepted_decision_work.json()["professional_work"]["status"] == (
+            "accepted"
+        )
+
         intelligence = await FirmIntelligenceTool().safe_execute({
             "action": "search",
             "record_types": [
@@ -465,13 +553,13 @@ async def test_acquisition_from_documents_to_firm_intelligence(
         assert intelligence.is_error is False, intelligence.error_message
         records = intelligence.data["records"]
         assert intelligence.data["canonical_count"] == len(records)
-        assert intelligence.data["legacy_record_count"] == 0
+        assert "legacy_record_count" not in intelligence.data
         assert {record["family"] for record in records} == {
             "standards", "precedent",
         }
         assert all(record["citation_marker"].startswith("[FIRM:") for record in records)
         assert any(
             record["record_kind"] == "precedent"
-            and record["deal_id"] == "deal-transaction-e2e"
+            and record["title"] == "Harbour Exchange acquisition decision"
             for record in records
         )

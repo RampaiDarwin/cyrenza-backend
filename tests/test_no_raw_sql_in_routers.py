@@ -45,12 +45,11 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     "batches.py": 0,
     "billing.py": 0,
     "chat.py": 0,
-    # 2026-05-20 — opaque citation-handle resolver. One typed
-    # SELECT against VaultFileRow keyed by (id, tenant_id) for the
-    # preview-url endpoint.
-    "citations.py": 1,
+    # Citation preview delegates to the canonical Vault authorization helper;
+    # no direct SQL remains in the router.
+    "citations.py": 0,
     "connectors.py": 2,
-    "conversations.py": 5,
+    "conversations.py": 4,
     "cre_intake.py": 0,
     "cre_decisions.py": 0,
     "cre_deals.py": 0,
@@ -72,7 +71,7 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     # 2026-07-02 — bumped 1→2: the /readyz readiness gate added a second
     # `SELECT 1` Postgres liveness probe alongside the pre-existing /health
     # one. A connectivity ping is not business SQL a typed helper can wrap.
-    "health.py": 2,
+    "health.py": 1,
     "org.py": 9,
     "platform/__init__.py": 0,
     "platform/_common.py": 1,
@@ -80,7 +79,7 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     "platform/tenants.py": 4,
     "templates.py": 1,
     "users.py": 1,
-    "vault.py": 5,
+    "vault.py": 4,
     "word_addin.py": 0,
     "workspaces.py": 0,
 }

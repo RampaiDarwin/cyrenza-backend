@@ -18,9 +18,10 @@ from cyrenza.cre.surveillance_evidence import (
     build_surveillance_metrics,
 )
 from cyrenza.models import (
-    DealProfessionalWorkRow,
     DealRow,
     DealUnderwritingRunRow,
+    ProfessionalWorkRow,
+    ProfessionalWorkSubjectRow,
     PropertyCovenantResultRow,
     PropertyPerformancePeriodRow,
     PropertyRow,
@@ -58,14 +59,13 @@ class PropertySurveillanceTool(BaseTool):
                     ],
                 },
                 "period_id": {"type": "string"},
-                "professional_work_id": {"type": "string"},
                 "period_start": {"type": "string"},
                 "period_end": {"type": "string"},
                 "period_type": {"type": "string"},
                 "metric_bindings": {
                     "type": "object",
                     "description": (
-                        "Map section.metric_path to a current admitted extracted_field_id."
+                        "Map section.metric_path to a current admitted Professional Work fact ID."
                     ),
                     "additionalProperties": {"type": "string"},
                 },
@@ -82,10 +82,11 @@ class PropertySurveillanceTool(BaseTool):
         return ToolAuthorizationRequirement("editor", "record_property_performance")
 
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
-        deal, prop = await _active_property(ctx)
-        if deal is None or prop is None:
+        deal, prop, work = await _active_property_context(ctx, args)
+        if prop is None:
             return ToolResult.error(
-                "The active Deal is not linked to a Property.", code=ErrorCode.VALIDATION,
+                "The active Professional Work or Deal is not linked to one Property.",
+                code=ErrorCode.VALIDATION,
             )
         action = str(args.get("action") or "")
         if action in {"approve_period", "add_covenant", "open_lifecycle_deal"}:
@@ -107,24 +108,14 @@ class PropertySurveillanceTool(BaseTool):
             })
         if action == "record_period":
             try:
-                work_id = str(
-                    args.get("professional_work_id")
-                    or ctx.professional_work_id
-                    or ""
-                )
-                work = await ctx.db.scalar(select(DealProfessionalWorkRow).where(
-                    DealProfessionalWorkRow.id == work_id,
-                    DealProfessionalWorkRow.tenant_id == ctx.tenant_id,
-                    DealProfessionalWorkRow.deal_id == deal.id,
-                )) if work_id else None
-                if work is None or work.status in {"completed", "cancelled"}:
+                if work is None or work.status not in {"scoped", "in_progress", "returned"}:
                     raise ValueError(
-                        "professional_work_id is required before recording surveillance"
+                        "Source-connected Property facts are required before recording surveillance"
                     )
                 metric_payload, source_links = await build_surveillance_metrics(
                     ctx.db,
                     tenant_id=ctx.tenant_id,
-                    deal_id=deal.id,
+                    professional_work_id=work.id,
                     property_id=prop.id,
                     metric_bindings=dict(args.get("metric_bindings") or {}),
                 )
@@ -174,6 +165,11 @@ class PropertySurveillanceTool(BaseTool):
                 await ctx.db.commit()
                 return ToolResult.success({"results": [_covenant_result(row) for row in rows]})
             if action == "run_surveillance":
+                if deal is None:
+                    return ToolResult.error(
+                        "An approved Deal underwriting baseline is required for surveillance comparison.",
+                        code=ErrorCode.VALIDATION,
+                    )
                 run = await ctx.db.get(
                     DealUnderwritingRunRow, str(args.get("baseline_underwriting_run_id") or ""),
                 )
@@ -200,15 +196,38 @@ class PropertySurveillanceTool(BaseTool):
         return ToolResult.error("Unsupported Property action.", code=ErrorCode.VALIDATION)
 
 
-async def _active_property(ctx):
-    if not ctx.deal_id:
-        return None, None
+async def _active_property_context(ctx, args):
+    work_id = str(ctx.professional_work_id or "")
+    work = await ctx.db.scalar(select(ProfessionalWorkRow).where(
+        ProfessionalWorkRow.id == work_id,
+        ProfessionalWorkRow.tenant_id == ctx.tenant_id,
+        ProfessionalWorkRow.workspace_id == ctx.workspace_id,
+    )) if work_id else None
+    deal_id = work.deal_context_id if work else ctx.deal_id
     deal = await ctx.db.scalar(select(DealRow).where(
-        DealRow.id == ctx.deal_id, DealRow.tenant_id == ctx.tenant_id,
+        DealRow.id == deal_id,
+        DealRow.tenant_id == ctx.tenant_id,
         DealRow.workspace_id == ctx.workspace_id,
+    )) if deal_id else None
+    property_ids: list[str] = []
+    if work is not None:
+        property_ids = list((await ctx.db.scalars(select(
+            ProfessionalWorkSubjectRow.property_id,
+        ).where(
+            ProfessionalWorkSubjectRow.professional_work_id == work.id,
+            ProfessionalWorkSubjectRow.subject_type == "property",
+            ProfessionalWorkSubjectRow.property_id.is_not(None),
+        ).order_by(ProfessionalWorkSubjectRow.position))).all())
+    if not property_ids and deal and deal.property_id:
+        property_ids = [deal.property_id]
+    if len(property_ids) != 1:
+        return deal, None, work
+    prop = await ctx.db.scalar(select(PropertyRow).where(
+        PropertyRow.id == property_ids[0],
+        PropertyRow.tenant_id == ctx.tenant_id,
+        PropertyRow.workspace_id == ctx.workspace_id,
     ))
-    prop = await ctx.db.get(PropertyRow, deal.property_id) if deal and deal.property_id else None
-    return deal, prop
+    return deal, prop, work
 
 
 async def _period_row(ctx, prop, row_id):
@@ -225,7 +244,7 @@ def _period(row):
     return {
         "period_id": row.id, "period_start": row.period_start,
         "period_end": row.period_end, "period_type": row.period_type,
-        "status": row.status, "professional_work_id": row.professional_work_id,
+        "status": row.status,
         "actual_metrics": row.actual_metrics or {},
         "budget_metrics": row.budget_metrics or {},
         "business_plan_metrics": row.business_plan_metrics or {},

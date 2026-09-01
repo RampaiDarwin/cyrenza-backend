@@ -672,6 +672,14 @@ async def confirm_intake(
         ).all()
     )
     linked: list[tuple[Any, VaultFileRow, Any | None]] = []
+    from cyrenza.models import UserRow
+    confirming_user = await session.get(UserRow, user_id)
+    if (
+        confirming_user is None
+        or confirming_user.tenant_id != intake.tenant_id
+        or confirming_user.status != "active"
+    ):
+        raise HTTPException(403, "The confirming professional is no longer active")
     for intake_file in intake_files:
         vault_file = await session.get(VaultFileRow, intake_file.vault_file_id)
         if vault_file is None:
@@ -694,6 +702,7 @@ async def confirm_intake(
             vault_file_id=intake_file.vault_file_id,
             document_kind=intake_file.document_kind,
             linked_by_user_id=user_id,
+            linked_by_tenant_role=confirming_user.role,
             metadata={
                 "deal_intake_id": intake.id,
                 "source_provider": intake_file.source_provider,

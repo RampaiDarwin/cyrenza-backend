@@ -9,8 +9,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -32,9 +34,17 @@ if os.getenv("CYRENZA_ROUTING_CALIBRATED") != "1":
     os.environ["ANTHROPIC_API_KEY"] = ""
     os.environ["OPENAI_API_KEY"] = ""
 os.environ["STORAGE_BACKEND"] = "local"
-os.environ["LOCAL_STORAGE_PATH"] = "/tmp/cyrenza-test-vault"
+_worker_id = os.getenv("PYTEST_XDIST_WORKER", "master")
+os.environ["LOCAL_STORAGE_PATH"] = f"/tmp/cyrenza-test-vault-{_worker_id}"
 
 TEST_JWT_SECRET = os.environ["JWT_SECRET"]
+
+
+def _delete_sqlite_clone(database_path: Path) -> None:
+    """Release one per-test database immediately instead of at session exit."""
+
+    for suffix in ("", "-journal", "-wal", "-shm"):
+        Path(f"{database_path}{suffix}").unlink(missing_ok=True)
 
 # ---------------------------------------------------------------------------
 # Hermetic settings (2026-07-02). Unit tests used to inherit the developer's
@@ -60,23 +70,98 @@ if os.getenv("CYRENZA_ROUTING_CALIBRATED") != "1":
     _hermetic_settings.auth_provider = "local"
 
 
-@pytest_asyncio.fixture
-async def db_session():
-    """In-memory async SQLite session for testing."""
+@pytest_asyncio.fixture(scope="session")
+async def sqlite_database_templates(tmp_path_factory):
+    """Build the SQLite schema once, then clone isolated databases per test.
+
+    The former endpoint fixture created all application tables and performed a
+    bcrypt hash for every test. With thousands of endpoint cases, setup rather
+    than application behavior dominated the suite. Immutable template files
+    preserve function-level isolation while paying schema and identity setup
+    once per pytest worker.
+    """
+
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
     import cyrenza.models  # noqa: F401 — create_all only sees imported models
     from cyrenza.db import Base
+    from cyrenza.models import (
+        TenantRow,
+        UserRow,
+        WorkspaceMemberRow,
+        WorkspaceRow,
+    )
 
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    root = tmp_path_factory.mktemp("sqlite-templates")
+    blank_path = root / "blank.db"
+    seeded_path = root / "seeded.db"
+    engine = create_async_engine(f"sqlite+aiosqlite:///{blank_path}")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    await engine.dispose()
+
+    shutil.copyfile(blank_path, seeded_path)
+    seeded_engine = create_async_engine(f"sqlite+aiosqlite:///{seeded_path}")
+    session_factory = async_sessionmaker(seeded_engine, expire_on_commit=False)
+    import bcrypt
+
+    password_hash = bcrypt.hashpw(b"TestPass123!", bcrypt.gensalt()).decode()
+    async with session_factory() as session:
+        session.add_all([
+            TenantRow(
+                id="test-tenant-456",
+                name="Test Tenant",
+                slug="test-tenant",
+                plan="enterprise",
+            ),
+            UserRow(
+                id="test-user-123",
+                tenant_id="test-tenant-456",
+                email="test@cyrenza.com",
+                username="testuser",
+                password_hash=password_hash,
+                role="user",
+                status="active",
+                email_verified=True,
+            ),
+            WorkspaceRow(
+                id="test-ws-001",
+                tenant_id="test-tenant-456",
+                name="Test Workspace",
+                slug="test-workspace",
+                owner_id="test-user-123",
+                is_personal=True,
+            ),
+            WorkspaceMemberRow(
+                id="test-wm-001",
+                tenant_id="test-tenant-456",
+                workspace_id="test-ws-001",
+                user_id="test-user-123",
+                role="owner",
+            ),
+        ])
+        await session.commit()
+    await seeded_engine.dispose()
+    return {"blank": blank_path, "seeded": seeded_path}
+
+
+@pytest_asyncio.fixture
+async def db_session(sqlite_database_templates, tmp_path):
+    """Isolated async SQLite session cloned from a prepared schema."""
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    database_path = tmp_path / "unit.db"
+    shutil.copyfile(sqlite_database_templates["blank"], database_path)
+    engine = create_async_engine(f"sqlite+aiosqlite:///{database_path}")
 
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
-    async with session_factory() as session:
-        yield session
-
-    await engine.dispose()
+    try:
+        async with session_factory() as session:
+            yield session
+    finally:
+        await engine.dispose()
+        _delete_sqlite_clone(database_path)
 
 
 @pytest_asyncio.fixture
@@ -86,17 +171,19 @@ async def mock_redis():
     redis.get = AsyncMock(return_value=None)
     redis.set = AsyncMock(return_value=True)
     redis.delete = AsyncMock(return_value=True)
+    redis.incr = AsyncMock(return_value=1)
+    redis.expire = AsyncMock(return_value=True)
+    redis.ping = AsyncMock(return_value=True)
     return redis
 
 
-@pytest.fixture
-def agent_registry(tmp_path):
+@pytest.fixture(scope="session")
+def agent_registry(tmp_path_factory):
     """Registry loaded with test agent YAMLs."""
     from cyrenza.agents.registry import AgentRegistry
 
     # Create a minimal test agent YAML
-    agent_dir = tmp_path / "agents"
-    agent_dir.mkdir()
+    agent_dir = tmp_path_factory.mktemp("test-agents")
 
     test_agent = {
         "agent_id": "test-analyst",
@@ -116,7 +203,7 @@ def agent_registry(tmp_path):
             {"tool_id": "vault_evidence"},
             {"tool_id": "document_intelligence"},
             {"tool_id": "evidence_review"},
-            {"tool_id": "tabular_review"},
+            {"tool_id": "tabular"},
             {"tool_id": "deal_analysis"},
             {"tool_id": "deal_valuation"},
             {"tool_id": "deal_decision"},
@@ -268,7 +355,7 @@ def auth_context():
         user_id="test-user-123",
         tenant_id="test-tenant-456",
         email="test@cyrenza.com",
-        role="admin",
+        role="user",
     )
 
 
@@ -276,7 +363,7 @@ def make_test_token(
     user_id: str = "test-user-123",
     tenant_id: str = "test-tenant-456",
     email: str = "test@cyrenza.com",
-    role: str = "admin",
+    role: str = "user",
     expires_minutes: int = 60,
 ) -> str:
     """Create a valid JWT for testing API endpoints."""
@@ -295,106 +382,66 @@ def make_test_token(
 def auth_headers(
     user_id: str = "test-user-123",
     tenant_id: str = "test-tenant-456",
-    role: str = "admin",
+    role: str = "user",
 ) -> dict[str, str]:
     """Return Authorization headers with a valid JWT.
 
-    ``role`` defaults to ``"admin"`` for back-compat with existing tests
-    that don't care about workspace-membership checks (admin bypass means
-    they continue to pass without test rewrites). Pass ``role="user"``
-    explicitly when testing membership / workspace-role enforcement —
-    tenant admins bypass the workspace gate by design.
+    The default identity is an ordinary user with an explicit owner membership
+    in the seeded personal workspace. Tests for firm-administrator authority
+    must pass ``role="admin"`` explicitly; ordinary endpoint coverage must not
+    silently bypass workspace authorization.
     """
     token = make_test_token(user_id=user_id, tenant_id=tenant_id, role=role)
     return {"Authorization": f"Bearer {token}"}
 
 
+@pytest.fixture(scope="session")
+def test_app(agent_registry):
+    """Build the immutable FastAPI routing graph once per pytest worker."""
+
+    from cyrenza.app import create_app
+
+    app = create_app()
+    app.state.agent_registry = agent_registry
+    app.state.inline_tabular_runs_test = True
+    return app
+
+
 @pytest_asyncio.fixture
-async def test_client(agent_registry):
-    """AsyncClient wrapping the FastAPI app for endpoint testing."""
+async def test_client(
+    test_app,
+    sqlite_database_templates,
+    tmp_path,
+    mock_redis,
+):
+    """AsyncClient with an isolated clone of the prepared endpoint database."""
+
     from httpx import ASGITransport, AsyncClient
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-    from cyrenza.app import create_app
-    from cyrenza.db import Base
     from cyrenza.llm.providers import close_llm_providers
     from cyrenza.rag.vector_store import close_vector_store
 
-    # ASGITransport does not run the application's lifespan. Keep the
-    # process-wide vector-store singleton isolated between endpoint tests and
-    # explicitly mirror the production shutdown hook in fixture teardown.
+    # ASGITransport does not run lifespan. Keep process-wide external clients
+    # isolated, while reusing the expensive immutable app and database schema.
     await close_llm_providers()
     await close_vector_store()
+    app = test_app
 
-    # Create test app with in-memory DB
-    app = create_app()
-
-    # Override DB to in-memory SQLite
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
+    database_path = tmp_path / "endpoint.db"
+    shutil.copyfile(sqlite_database_templates["seeded"], database_path)
+    engine = create_async_engine(f"sqlite+aiosqlite:///{database_path}")
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
-    # Seed test tenant + user
-    import bcrypt
-
-    from cyrenza.models import TenantRow, UserRow, WorkspaceRow
-
-    async with session_factory() as session:
-        tenant = TenantRow(
-            id="test-tenant-456",
-            name="Test Tenant",
-            slug="test-tenant",
-            plan="enterprise",
-        )
-        session.add(tenant)
-
-        pw = bcrypt.hashpw(b"TestPass123!", bcrypt.gensalt()).decode()
-        user = UserRow(
-            id="test-user-123",
-            tenant_id="test-tenant-456",
-            email="test@cyrenza.com",
-            username="testuser",
-            password_hash=pw,
-            role="admin",
-            status="active",
-            email_verified=True,
-        )
-        session.add(user)
-
-        workspace = WorkspaceRow(
-            id="test-ws-001",
-            tenant_id="test-tenant-456",
-            name="Test Workspace",
-            slug="test-workspace",
-            owner_id="test-user-123",
-            is_personal=True,
-        )
-        session.add(workspace)
-        await session.commit()
-
-    # Inject test dependencies
-    app.state.agent_registry = agent_registry
     # Expose the test session_factory on app.state so tests can seed
     # data through direct DB access without re-creating a fixture.
     # Read by tests via `test_client._transport.app.state.session_factory_test`
     # (httpx.AsyncClient with ASGITransport exposes `_transport.app`).
     app.state.session_factory_test = session_factory
-
     # Override get_session to use our test DB
     async def _test_get_session():
         async with session_factory() as session:
             yield session
-
-    # Override get_redis with mock
-    mock_redis = AsyncMock()
-    mock_redis.get = AsyncMock(return_value=None)
-    mock_redis.set = AsyncMock(return_value=True)
-    mock_redis.delete = AsyncMock(return_value=True)
-    mock_redis.incr = AsyncMock(return_value=1)
-    mock_redis.expire = AsyncMock(return_value=True)
-    mock_redis.ping = AsyncMock(return_value=True)
 
     # Override FastAPI dependencies
     from cyrenza.db import get_identity_session as _orig_get_identity_session
@@ -414,16 +461,18 @@ async def test_client(agent_registry):
     _db_module.get_redis = lambda: mock_redis
 
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        yield client
-
-    # Restore
-    app.dependency_overrides.clear()
-    _db_module.get_session = original_get_session
-    _db_module.get_redis = original_get_redis
-    await close_llm_providers()
-    await close_vector_store()
-    await engine.dispose()
+    try:
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            yield client
+    finally:
+        # Restore process-wide state before deleting this test's database.
+        app.dependency_overrides.clear()
+        _db_module.get_session = original_get_session
+        _db_module.get_redis = original_get_redis
+        await close_llm_providers()
+        await close_vector_store()
+        await engine.dispose()
+        _delete_sqlite_clone(database_path)
 
 
 class MockAnthropicStream:

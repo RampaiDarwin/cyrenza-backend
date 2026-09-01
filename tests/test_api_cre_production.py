@@ -164,11 +164,11 @@ async def test_professional_production_review_acceptance_and_metrics(test_client
     assert version["source_snapshot"]["document_count"] == 1
     assert version["source_snapshot"]["documents"][0]["content_hash"] == "a" * 64
     assert version["output_snapshot"]["artifact"]["artifact_id"] == artifact_id
-    work_in_review = await test_client.get(
-        f"/v1/deals/{deal_id}/professional-work/{professional_work_id}",
+    active_work = await test_client.get(
+        f"/v1/professional-work/{professional_work_id}",
         headers=headers,
     )
-    assert work_in_review.json()["professional_work"]["status"] == "in_review"
+    assert active_work.json()["professional_work"]["status"] == "in_progress"
 
     legacy_internal_review = await test_client.post(
         f"/v1/deals/{deal_id}/production-deliverables/{deliverable_id}/versions/{version_id}/review-sessions",
@@ -318,11 +318,39 @@ async def test_professional_production_review_acceptance_and_metrics(test_client
     assert manifest["manifest_hash"]
     assert manifest["acceptance"]["institution_retains_final_authority"] is True
     assert len(manifest["professional_reviews"]) == 2
-    completed_work = await test_client.get(
-        f"/v1/deals/{deal_id}/professional-work/{professional_work_id}",
+    work_after_output_acceptance = await test_client.get(
+        f"/v1/professional-work/{professional_work_id}",
         headers=headers,
     )
-    assert completed_work.json()["professional_work"]["status"] == "completed"
+    assert work_after_output_acceptance.json()["professional_work"]["status"] == (
+        "in_progress"
+    )
+
+    submitted_work = await test_client.post(
+        f"/v1/professional-work/{professional_work_id}/submit",
+        headers=headers,
+        json={
+            "expected_version": work_after_output_acceptance.json()[
+                "professional_work"
+            ]["version"],
+            "note": "Submit the complete source-connected work for review.",
+        },
+    )
+    assert submitted_work.status_code == 200, submitted_work.text
+    accepted_work = await test_client.post(
+        f"/v1/professional-work/{professional_work_id}/acceptances",
+        headers=headers,
+        json={
+            "expected_version": submitted_work.json()["professional_work"]["version"],
+            "decision": "accepted",
+            "note": "Accepted as the completed bounded acquisition assignment.",
+            "unresolved_material_matters": [],
+            "reviewer_role": "Acquisitions Director",
+            "authority_source": "Authenticated client review",
+        },
+    )
+    assert accepted_work.status_code == 201, accepted_work.text
+    assert accepted_work.json()["professional_work"]["status"] == "accepted"
 
     delegation = await test_client.post(
         f"/v1/deals/{deal_id}/production-deliverables/{deliverable_id}/versions/"

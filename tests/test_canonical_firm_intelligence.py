@@ -10,10 +10,12 @@ import pytest
 from cyrenza.cre.firm_policy import active_policy_versions_for_deal
 from cyrenza.cre.property_performance import compare_property_performance
 from cyrenza.models import (
-    DealProfessionalWorkRow,
     DealRow,
+    FirmIntelligenceRecordRow,
     FirmPolicySetRow,
     FirmPolicyVersionRow,
+    ProfessionalWorkRow,
+    ProfessionalWorkSubjectRow,
     PropertyPerformancePeriodRow,
     PropertyRow,
     UserRow,
@@ -80,7 +82,18 @@ async def test_published_standard_is_firm_wide_and_assistant_canonical(
             activated_at=datetime.now(UTC),
             created_by_user_id="test-user-123",
         )
-        session.add_all([workspace, property_row, deal, policy_set, version])
+        ungoverned = FirmIntelligenceRecordRow(
+            id="ungoverned-generic-record",
+            tenant_id="test-tenant-456",
+            workspace_id=workspace.id,
+            record_type="criteria",
+            title="Unreviewed acquisition criterion",
+            summary="Must not enter the canonical firm library.",
+            content={},
+        )
+        session.add_all([
+            workspace, property_row, deal, policy_set, version, ungoverned,
+        ])
         await session.commit()
 
         applicable = await active_policy_versions_for_deal(session, deal=deal)
@@ -88,6 +101,18 @@ async def test_published_standard_is_firm_wide_and_assistant_canonical(
 
         result = await FirmIntelligenceTool().safe_execute(
             {"action": "search", "family": "standards", "limit": 10},
+            ToolContext(
+                tenant_id="test-tenant-456",
+                workspace_id=workspace.id,
+                user_id="test-user-123",
+                db=session,
+                redis=AsyncMock(),
+                tenant_role="member",
+                enforce_authorization=True,
+            ),
+        )
+        all_result = await FirmIntelligenceTool().safe_execute(
+            {"action": "search", "limit": 10},
             ToolContext(
                 tenant_id="test-tenant-456",
                 workspace_id=workspace.id,
@@ -110,6 +135,10 @@ async def test_published_standard_is_firm_wide_and_assistant_canonical(
         "/firm-intelligence/standards/firm-wide-standard-version"
     )
     assert canonical["citation_marker"].startswith("[FIRM:")
+    assert all_result.is_error is False, all_result.error_message
+    assert "ungoverned-generic-record" not in {
+        row["record_id"] for row in all_result.data["records"]
+    }
 
     dimensions = await test_client.get(
         "/v1/firm-intelligence/dimensions",
@@ -199,20 +228,35 @@ async def test_performance_learning_excludes_drafts_and_keeps_direction(
             status="active",
             currency="GBP",
         )
-        work = DealProfessionalWorkRow(
+        work = ProfessionalWorkRow(
             id="performance-governance-work",
             tenant_id="test-tenant-456",
             workspace_id="test-ws-001",
-            deal_id=deal.id,
+            deal_context_id=deal.id,
             assignment_type="asset_strategy_review",
-            subject_type="property",
             title="Quarterly asset review",
             purpose="Establish actual performance against the accepted case.",
             status="in_progress",
             scope={},
             exclusions=[],
             expected_outputs=["performance review"],
+            responsibility_manifest={
+                "cyrenza_produces": ["performance review"],
+                "client_provides": ["reporting evidence"],
+                "client_retains": ["asset-management authority"],
+            },
             owner_user_id="test-user-123",
+            created_by_user_id="test-user-123",
+        )
+        subject = ProfessionalWorkSubjectRow(
+            id="performance-governance-subject",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            professional_work_id=work.id,
+            subject_type="property",
+            property_id=property_row.id,
+            role="primary",
+            position=0,
             created_by_user_id="test-user-123",
         )
         draft = PropertyPerformancePeriodRow(
@@ -243,7 +287,7 @@ async def test_performance_learning_excludes_drafts_and_keeps_direction(
             approved_at=datetime.now(UTC),
             created_by_user_id="test-user-123",
         )
-        session.add_all([property_row, deal, work, draft, approved])
+        session.add_all([property_row, deal, work, subject, draft, approved])
         await session.commit()
 
     response = await test_client.get(
@@ -251,9 +295,9 @@ async def test_performance_learning_excludes_drafts_and_keeps_direction(
         headers=auth_headers(),
     )
     assert response.status_code == 200, response.text
-    assert [row["performance_id"] for row in response.json()["performance"]] == [
-        "performance-governance-approved",
-    ]
+    # Approval keeps the period authoritative in its source workspace; it is
+    # not Firm Intelligence until a completed review is deliberately published.
+    assert response.json()["performance"] == []
     draft_detail = await test_client.get(
         "/v1/firm-intelligence/performance/performance-governance-draft",
         headers=auth_headers(),

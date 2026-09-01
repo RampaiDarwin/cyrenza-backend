@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import pytest
-from fastapi import HTTPException
 
 from cyrenza.auth.middleware import AuthContext
-from cyrenza.models import ChatRequest, ProfessionalWorkContext
-from cyrenza.routers.chat import _validate_professional_context
+from cyrenza.models import AssistantTabularContext, ChatRequest
+from cyrenza.routers.chat import _validate_tabular_context
 from tests.conftest import auth_headers
 
 
@@ -29,7 +28,12 @@ async def _property(test_client, name: str, code: str) -> dict:
 
 
 @pytest.mark.asyncio
-async def test_multi_property_deal_and_first_class_professional_work(test_client):
+async def test_multi_property_deal_uses_one_authority_and_one_tabular_identity(test_client):
+    from unittest.mock import AsyncMock
+
+    from cyrenza.tools.base import ToolContext
+    from cyrenza.tools.review_tools import TabularAssistantTool
+
     first = await _property(test_client, "North Logistics", "NORTH-LOG")
     second = await _property(test_client, "South Logistics", "SOUTH-LOG")
     third = await _property(test_client, "East Logistics", "EAST-LOG")
@@ -44,7 +48,8 @@ async def test_multi_property_deal_and_first_class_professional_work(test_client
             "deal_type": "acquisition",
             "property_id": first["property_id"],
             "additional_property_ids": [
-                second["property_id"], third["property_id"],
+                second["property_id"],
+                third["property_id"],
             ],
             "currency": "ZAR",
         },
@@ -52,22 +57,18 @@ async def test_multi_property_deal_and_first_class_professional_work(test_client
     assert created.status_code == 201, created.text
     deal_id = created.json()["deal"]["deal_id"]
     assert [row["property_id"] for row in created.json()["properties"]] == [
-        first["property_id"], second["property_id"], third["property_id"],
+        first["property_id"],
+        second["property_id"],
+        third["property_id"],
     ]
 
-    properties = await test_client.get(
-        f"/v1/deals/{deal_id}/properties", headers=headers,
-    )
-    assert properties.status_code == 200, properties.text
-    assert properties.json()["subject_scope"] == "multi_property"
-    assert properties.json()["primary_property_id"] == first["property_id"]
-
     work = await test_client.post(
-        f"/v1/deals/{deal_id}/professional-work",
+        "/v1/professional-work",
         headers=headers,
         json={
+            "workspace_id": "test-ws-001",
+            "deal_context_id": deal_id,
             "assignment_type": "lease_review",
-            "subject_type": "property_group",
             "subjects": [
                 {"subject_type": "property", "subject_id": first["property_id"], "role": "primary"},
                 {"subject_type": "property", "subject_id": second["property_id"], "role": "supporting"},
@@ -75,7 +76,12 @@ async def test_multi_property_deal_and_first_class_professional_work(test_client
             ],
             "title": "Three-Property Current-Effective Lease Review",
             "purpose": "Establish current-effective lease terms across the three acquisition assets.",
-            "expected_outputs": ["saved_tabular_review", "lease_exception_schedule"],
+            "expected_outputs": ["source-connected lease schedule"],
+            "responsibility_manifest": {
+                "cyrenza_produces": ["source-connected lease review"],
+                "client_provides": ["complete lease evidence"],
+                "client_retains": ["professional judgment and final authority"],
+            },
             "owner_user_id": "test-user-123",
             "reviewer_user_id": "test-user-123",
             "attention_reason": "Two amendment chains require confirmation.",
@@ -83,28 +89,43 @@ async def test_multi_property_deal_and_first_class_professional_work(test_client
         },
     )
     assert work.status_code == 201, work.text
-    work_id = work.json()["professional_work"]["professional_work_id"]
-    assert work.json()["professional_work"]["natural_surface"] == "tabular"
-    assert len(work.json()["professional_work"]["subjects"]) == 3
-    assert work.json()["professional_work"]["needs_attention"] is True
-    assert work.json()["professional_work"]["action_required_by_user_id"] == (
-        "test-user-123"
-    )
+    authority_work = work.json()["professional_work"]
+    work_id = authority_work["professional_work_id"]
+    assert authority_work["deal_context_id"] == deal_id
+    assert len(authority_work["subjects"]) == 3
 
-    tabular = await test_client.post(
-        f"/v1/deals/{deal_id}/tabular-reviews",
-        headers=headers,
-        json={
-            "workspace_id": "test-ws-001",
-            "title": "Current-Effective Lease Schedule",
-            "purpose": "Review base leases and amendments across the Deal.",
-            "row_subject_type": "tenant",
-            "professional_work_id": work_id,
-        },
-    )
-    assert tabular.status_code == 201, tabular.text
-    assert tabular.json()["professional_work_id"] == work_id
-    review_id = tabular.json()["id"]
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        tabular = await TabularAssistantTool().safe_execute(
+            {
+                "action": "create",
+                "title": "Current-Effective Lease Schedule",
+                "purpose": "Review base leases and amendments across the Deal.",
+                "row_subject_type": "tenant",
+                "columns": [{
+                    "key": "tenant",
+                    "label": "Tenant",
+                    "mode": "manual",
+                    "data_type": "text",
+                }],
+            },
+            ToolContext(
+                tenant_id="test-tenant-456",
+                workspace_id="test-ws-001",
+                user_id="test-user-123",
+                db=session,
+                redis=AsyncMock(),
+                tenant_role="admin",
+                deal_id=deal_id,
+                professional_work_id=work_id,
+            ),
+        )
+        assert tabular.is_error is False, tabular.error_message
+        tabular_id = tabular.data["tabular_id"]
+
+    grid = await test_client.get(f"/v1/tabular/{tabular_id}/grid", headers=headers)
+    assert grid.status_code == 200, grid.text
+    assert grid.json()["tabular"]["title"] == "Current-Effective Lease Schedule"
 
     factory = test_client._transport.app.state.session_factory_test
     async with factory() as context_session:
@@ -112,13 +133,9 @@ async def test_multi_property_deal_and_first_class_professional_work(test_client
             workspace_id="test-ws-001",
             message="Review the remaining lease exceptions.",
             deal_id=deal_id,
-            professional_context=ProfessionalWorkContext(
-                professional_work_id=work_id,
-                surface="tabular",
-                component_id=review_id,
-            ),
+            tabular_context=AssistantTabularContext(tabular_id=tabular_id),
         )
-        await _validate_professional_context(
+        await _validate_tabular_context(
             request,
             AuthContext(
                 user_id="test-user-123",
@@ -127,63 +144,14 @@ async def test_multi_property_deal_and_first_class_professional_work(test_client
             ),
             context_session,
         )
-        invalid = request.model_copy(update={
-            "professional_context": ProfessionalWorkContext(
-                professional_work_id=work_id,
-                surface="analysis",
-            ),
-        })
-        with pytest.raises(HTTPException) as exc_info:
-            await _validate_professional_context(
-                invalid,
-                AuthContext(
-                    user_id="test-user-123",
-                    tenant_id="test-tenant-456",
-                    role="admin",
-                ),
-                context_session,
-            )
-        assert exc_info.value.status_code == 409
-
-    detail = await test_client.get(
-        f"/v1/deals/{deal_id}/professional-work/{work_id}", headers=headers,
-    )
-    assert detail.status_code == 200, detail.text
-    assert detail.json()["professional_work"]["component_counts"] == {
-        "tabular_review": 1,
-    }
-    assert detail.json()["professional_work"]["status"] == "in_progress"
-    assert detail.json()["professional_work"]["version"] == 2
-
-    updated = await test_client.patch(
-        f"/v1/deals/{deal_id}/professional-work/{work_id}",
-        headers=headers,
-        json={
-            "expected_version": 2,
-            "change_summary": "Submit the agreed lease review.",
-            "status": "in_review",
-        },
-    )
-    assert updated.status_code == 200, updated.text
-    assert updated.json()["professional_work"]["version"] == 3
-    assert updated.json()["professional_work"]["capabilities"]["can_review"] is True
-    assert updated.json()["professional_work"]["next_action"] == (
-        "Confirm the controlling renewal provisions."
-    )
-    revisions = await test_client.get(
-        f"/v1/deals/{deal_id}/professional-work/{work_id}/revisions",
-        headers=headers,
-    )
-    assert [row["version"] for row in revisions.json()] == [3, 2, 1]
+        assert request._execution_context is not None
+        assert request._execution_context.professional_work_id == work_id
+        assert request._execution_context.component_id == tabular_id
 
     deal = await test_client.get(f"/v1/deals/{deal_id}", headers=headers)
     assert deal.status_code == 200, deal.text
     assert len(deal.json()["properties"]) == 3
-    brief_work = deal.json()["brief"]["professional_work"]
-    assert len(brief_work) == 1
-    assert brief_work[0]["professional_work_id"] == work_id
-    assert brief_work[0]["assignment_type"] == "lease_review"
-    assert deal.json()["brief"]["decision_gates"] == []
+    assert "professional_work" not in deal.json()
 
     promote_primary = await test_client.patch(
         f"/v1/deals/{deal_id}/properties/{second['property_id']}",
@@ -191,14 +159,18 @@ async def test_multi_property_deal_and_first_class_professional_work(test_client
         json={"is_primary": True},
     )
     assert promote_primary.status_code == 200, promote_primary.text
-    remove_old_primary = await test_client.delete(
-        f"/v1/deals/{deal_id}/properties/{first['property_id']}", headers=headers,
-    )
-    assert remove_old_primary.status_code == 204, remove_old_primary.text
-    cannot_remove_current_primary = await test_client.delete(
-        f"/v1/deals/{deal_id}/properties/{second['property_id']}", headers=headers,
-    )
-    assert cannot_remove_current_primary.status_code == 409
+    assert (
+        await test_client.delete(
+            f"/v1/deals/{deal_id}/properties/{first['property_id']}",
+            headers=headers,
+        )
+    ).status_code == 204
+    assert (
+        await test_client.delete(
+            f"/v1/deals/{deal_id}/properties/{second['property_id']}",
+            headers=headers,
+        )
+    ).status_code == 409
 
 
 @pytest.mark.asyncio
@@ -222,17 +194,19 @@ async def test_learning_requires_review_and_only_promotes_to_draft_standard(test
             created_by_user_id="test-user-123",
         )
         session.add(event)
-        session.add(FirmIntelligenceRecordRow(
-            id="decision-precedent-standard-candidate",
-            tenant_id="test-tenant-456",
-            workspace_id="test-ws-001",
-            record_type="decision",
-            title="Approved logistics acquisition",
-            summary="Committee approved the acquisition subject to lease-chain confirmation.",
-            content={"decision": "approved", "conditions": ["Confirm all amendments"]},
-            source_links={"decision_package_id": "decision-package-example"},
-            created_by_user_id="test-user-123",
-        ))
+        session.add(
+            FirmIntelligenceRecordRow(
+                id="decision-precedent-standard-candidate",
+                tenant_id="test-tenant-456",
+                workspace_id="test-ws-001",
+                record_type="decision",
+                title="Approved logistics acquisition",
+                summary="Committee approved the acquisition subject to lease-chain confirmation.",
+                content={"decision": "approved", "conditions": ["Confirm all amendments"]},
+                source_links={"decision_package_id": "decision-package-example"},
+                created_by_user_id="test-user-123",
+            )
+        )
         await session.commit()
 
     headers = auth_headers()
@@ -341,7 +315,8 @@ async def test_learning_requires_review_and_only_promotes_to_draft_standard(test
     version_id = promoted.json()["draft_version"]["policy_version_id"]
 
     active_standards = await test_client.get(
-        "/v1/firm-intelligence/standards", headers=headers,
+        "/v1/firm-intelligence/standards",
+        headers=headers,
     )
     assert active_standards.status_code == 200, active_standards.text
     assert active_standards.json()["total"] == 0
@@ -353,7 +328,8 @@ async def test_learning_requires_review_and_only_promotes_to_draft_standard(test
     )
     assert activated.status_code == 200, activated.text
     active_standards = await test_client.get(
-        "/v1/firm-intelligence/standards", headers=headers,
+        "/v1/firm-intelligence/standards",
+        headers=headers,
     )
     assert active_standards.json()["total"] == 1
     assert active_standards.json()["standards"][0]["rule_count"] == 1

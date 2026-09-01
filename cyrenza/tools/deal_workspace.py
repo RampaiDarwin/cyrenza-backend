@@ -126,6 +126,14 @@ class DealStateTool(BaseTool):
             DealRow,
             PropertyRow,
         )
+        from cyrenza.security.walls import excluded_entity_ids_for_user
+
+        excluded_deal_ids = await excluded_entity_ids_for_user(
+            user_id=ctx.user_id,
+            tenant_id=ctx.tenant_id,
+            entity_type="deal",
+            db=ctx.db,
+        )
 
         if action == "compare":
             requested_ids = list(dict.fromkeys(
@@ -140,6 +148,11 @@ class DealStateTool(BaseTool):
                 return ToolResult.error(
                     "Compare no more than eight Deals at once.",
                     code=ErrorCode.VALIDATION,
+                )
+            if set(requested_ids) & set(excluded_deal_ids):
+                return ToolResult.error(
+                    "One or more Deals are not visible in this workspace.",
+                    code=ErrorCode.NOT_FOUND,
                 )
             rows = (await ctx.db.execute(
                 select(DealRow, PropertyRow).outerjoin(
@@ -196,6 +209,8 @@ class DealStateTool(BaseTool):
             DealRow.tenant_id == ctx.tenant_id,
             DealRow.workspace_id == ctx.workspace_id,
         )
+        if excluded_deal_ids:
+            stmt = stmt.where(DealRow.id.notin_(excluded_deal_ids))
         if query:
             search = f"%{query}%"
             stmt = stmt.where(or_(

@@ -8,10 +8,10 @@ import pytest
 from cyrenza.cre.context import build_active_context_manifest, build_deal_context
 from cyrenza.models import (
     DealDocumentRow,
-    DealProfessionalWorkRow,
     DealRow,
     DealVarianceRow,
     ProfessionalWorkContext,
+    ProfessionalWorkRow,
     PropertyRow,
 )
 
@@ -107,25 +107,29 @@ async def test_deal_context_carries_bounded_professional_work_focus(test_client)
             stage="due_diligence",
             currency="ZAR",
         )
-        work = DealProfessionalWorkRow(
-            id="focused-work",
+        authority_work = ProfessionalWorkRow(
+            id="focused-authority-work",
             tenant_id="test-tenant-456",
             workspace_id="test-ws-001",
-            deal_id=deal.id,
+            deal_context_id=deal.id,
             assignment_type="lease_review",
-            subject_type="deal",
             title="Current-Effective Lease Review",
             purpose="Establish current-effective terms.",
             status="in_progress",
+            responsibility_manifest={
+                "cyrenza_produces": ["source-connected lease review"],
+                "client_provides": ["complete lease evidence"],
+                "client_retains": ["professional judgment and authority"],
+            },
             owner_user_id="test-user-123",
             reviewer_user_id="test-user-123",
             next_action="Confirm the remaining amendment chains.",
             created_by_user_id="test-user-123",
         )
-        db_session.add_all([property_row, deal, work])
+        db_session.add_all([property_row, deal, authority_work])
         await db_session.flush()
         focus = ProfessionalWorkContext(
-            professional_work_id=work.id,
+            professional_work_id=authority_work.id,
             surface="tabular",
         )
 
@@ -134,6 +138,7 @@ async def test_deal_context_carries_bounded_professional_work_focus(test_client)
             tenant_id=deal.tenant_id,
             workspace_id=deal.workspace_id,
             deal_id=deal.id,
+            user_id="test-user-123",
             professional_context=focus,
         )
         payload = json.loads(text.splitlines()[-1])
@@ -142,11 +147,12 @@ async def test_deal_context_carries_bounded_professional_work_focus(test_client)
             tenant_id=deal.tenant_id,
             workspace_id=deal.workspace_id,
             deal_id=deal.id,
+            user_id="test-user-123",
             professional_context=focus,
         )
 
-    assert payload["professional_work"][0]["professional_work_id"] == work.id
+    assert payload["professional_work"][0]["professional_work_id"] == authority_work.id
     assert payload["current_professional_context"]["surface"] == "tabular"
     assert manifest["firm"]["firm_id"] == deal.tenant_id
     assert manifest["deal"]["deal_id"] == deal.id
-    assert manifest["professional_work"]["title"] == work.title
+    assert manifest["professional_work"]["title"] == authority_work.title

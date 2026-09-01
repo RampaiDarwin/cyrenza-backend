@@ -115,19 +115,43 @@ async def test_live_upload_quarantine_scan_promote_ocr_and_download(
         vault_parser_require_seccomp=(
             os.environ.get("CYRENZA_TEST_PARSER_SECCOMP") == "1"
         ),
+        weaviate_url=os.environ.get(
+            "CYRENZA_TEST_WEAVIATE_URL", "http://127.0.0.1:8080",
+        ),
+        weaviate_api_key=os.environ.get("CYRENZA_TEST_WEAVIATE_API_KEY", ""),
+        weaviate_grpc_port=int(
+            os.environ.get("CYRENZA_TEST_WEAVIATE_GRPC_PORT", "50051"),
+        ),
     )
     health = await check_clamav_health(settings)
     assert health.signature_age_seconds <= 48 * 3600
     client = _s3_client(settings)
     client.create_bucket(Bucket=quarantine_bucket)
     client.create_bucket(Bucket=trusted_bucket)
+    client.put_bucket_versioning(
+        Bucket=trusted_bucket,
+        VersioningConfiguration={"Status": "Enabled"},
+    )
 
     def clean_test_buckets() -> None:
         for bucket in (quarantine_bucket, trusted_bucket):
             try:
-                objects = client.list_objects_v2(Bucket=bucket).get("Contents", [])
-                for item in objects:
-                    client.delete_object(Bucket=bucket, Key=item["Key"])
+                versions = client.list_object_versions(Bucket=bucket)
+                retained = [
+                    *versions.get("Versions", []),
+                    *versions.get("DeleteMarkers", []),
+                ]
+                if retained:
+                    client.delete_objects(
+                        Bucket=bucket,
+                        Delete={
+                            "Objects": [
+                                {"Key": item["Key"], "VersionId": item["VersionId"]}
+                                for item in retained
+                            ],
+                            "Quiet": True,
+                        },
+                    )
                 client.delete_bucket(Bucket=bucket)
             except Exception:
                 # The primary failure is more useful than cleanup noise when an
@@ -142,10 +166,34 @@ async def test_live_upload_quarantine_scan_promote_ocr_and_download(
     if settings.vault_parser_isolation_mode == "bubblewrap":
         sandbox_controls = await validate_linux_parser_sandbox()
         assert all(sandbox_controls.values())
-    monkeypatch.setattr(
-        "cyrenza.rag.ingestion.ingest_document",
-        AsyncMock(return_value=1),
-    )
+    platform_stack = os.environ.get("CYRENZA_PLATFORM_STACK") == "1"
+    if platform_stack:
+        from cyrenza.rag.vector_store import close_vector_store
+
+        await close_vector_store()
+        monkeypatch.setattr("cyrenza.rag.ingestion.get_settings", lambda: settings)
+        monkeypatch.setattr("cyrenza.rag.vector_store.get_settings", lambda: settings)
+
+        async def deterministic_embeddings(texts: list[str]) -> list[list[float]]:
+            return [
+                [
+                    1.0,
+                    float("RENT" in text.upper()),
+                    float("LEASE" in text.upper()),
+                    0.5,
+                ]
+                for text in texts
+            ]
+
+        monkeypatch.setattr(
+            "cyrenza.rag.ingestion.async_embed_batch",
+            deterministic_embeddings,
+        )
+    else:
+        monkeypatch.setattr(
+            "cyrenza.rag.ingestion.ingest_document",
+            AsyncMock(return_value=1),
+        )
     monkeypatch.setattr(
         "cyrenza.knowledge.document_graph.extract_and_store_entities",
         AsyncMock(return_value=0),
@@ -241,6 +289,35 @@ async def test_live_upload_quarantine_scan_promote_ocr_and_download(
         assert bytes(downloaded) == payload
         assert hashlib.sha256(downloaded).hexdigest() == row.content_hash
 
+        if platform_stack:
+            from cyrenza.rag.vector_store import get_vector_store
+
+            store = await get_vector_store()
+            results = await store.search(
+                query_vector=[1.0, 1.0, 1.0, 0.5],
+                tenant_id=tenant_id,
+                query_text="Atlantic Quarter monthly rent lease expiry",
+                source_ids=[row.id],
+                top_k=10,
+                min_score=0.0,
+            )
+            assert results
+            assert {result["source_id"] for result in results} == {row.id}
+            assert any("ATLANTIC" in result["content"].upper() for result in results)
+
+    if platform_stack:
+        from redis.asyncio import from_url as redis_from_url
+
+        redis_url = os.environ["CYRENZA_TEST_REDIS_URL"]
+        redis = redis_from_url(redis_url, decode_responses=True)
+        key = f"platform-proof:{tenant_id}:{uploaded.file_id}"
+        try:
+            assert await redis.set(key, uploaded.file_id, ex=60, nx=True) is True
+            assert await redis.get(key) == uploaded.file_id
+        finally:
+            await redis.delete(key)
+            await redis.aclose()
+
     quarantine_objects = client.list_objects_v2(
         Bucket=quarantine_bucket,
     ).get("Contents", [])
@@ -249,4 +326,72 @@ async def test_live_upload_quarantine_scan_promote_ocr_and_download(
     ).get("Contents", [])
     assert quarantine_objects == []
     assert len(trusted_objects) == 1
+    # Prove that the exact trusted Vault object can be recovered through the
+    # versioned-storage contract rather than merely re-uploaded from a client.
+    trusted_key = trusted_objects[0]["Key"]
+    retained_versions = client.list_object_versions(
+        Bucket=trusted_bucket,
+        Prefix=trusted_key,
+    ).get("Versions", [])
+    assert len(retained_versions) == 1
+    client.delete_object(Bucket=trusted_bucket, Key=trusted_key)
+    from botocore.exceptions import ClientError
+
+    with pytest.raises(ClientError):
+        client.head_object(Bucket=trusted_bucket, Key=trusted_key)
+    delete_markers = client.list_object_versions(
+        Bucket=trusted_bucket,
+        Prefix=trusted_key,
+    ).get("DeleteMarkers", [])
+    assert len(delete_markers) == 1
+    client.delete_object(
+        Bucket=trusted_bucket,
+        Key=trusted_key,
+        VersionId=delete_markers[0]["VersionId"],
+    )
+    restored_payload = client.get_object(
+        Bucket=trusted_bucket,
+        Key=trusted_key,
+    )["Body"].read()
+    assert restored_payload == payload
+    assert hashlib.sha256(restored_payload).hexdigest() == row.content_hash
+
+    if platform_stack:
+        from cyrenza.rag.vector_store import (
+            COLLECTION_NAME,
+            close_vector_store,
+            get_vector_store,
+        )
+
+        store = await get_vector_store()
+        backup_id = f"cyrenza-recovery-{run_id}"
+        created = store._client.backup.create(
+            backup_id=backup_id,
+            backend="filesystem",
+            include_collections=[COLLECTION_NAME],
+            wait_for_completion=True,
+        )
+        assert "SUCCESS" in str(created.status).upper()
+        store._client.collections.delete(COLLECTION_NAME)
+        assert store._client.collections.exists(COLLECTION_NAME) is False
+        restored = store._client.backup.restore(
+            backup_id=backup_id,
+            backend="filesystem",
+            include_collections=[COLLECTION_NAME],
+            wait_for_completion=True,
+        )
+        assert "SUCCESS" in str(restored.status).upper()
+        assert store._client.collections.exists(COLLECTION_NAME) is True
+        restored_results = await store.search(
+            query_vector=[1.0, 1.0, 1.0, 0.5],
+            tenant_id=tenant_id,
+            query_text="Atlantic Quarter monthly rent lease expiry",
+            source_ids=[row.id],
+            top_k=10,
+            min_score=0.0,
+        )
+        assert restored_results
+        assert {result["source_id"] for result in restored_results} == {row.id}
+        await store.delete_by_source(uploaded.file_id, tenant_id)
+        await close_vector_store()
     await engine.dispose()

@@ -9,114 +9,31 @@ from tests.conftest import auth_headers
 
 
 @pytest.mark.asyncio
-async def test_firm_intelligence_accepts_relationship_and_outcome_records(
+async def test_ungoverned_generic_firm_intelligence_surface_is_retired(
     test_client,
 ) -> None:
-    for record_type, title in (
-        ("relationship", "Seller relationship: Meridian Properties"),
-        ("outcome", "Lund Pointe year-one operating result"),
-    ):
-        response = await test_client.post(
-            "/v1/firm-intelligence/records",
-            headers=auth_headers(),
-            json={
-                "workspace_id": "test-ws-001",
-                "record_type": record_type,
-                "title": title,
-                "summary": "Verified CRE firm knowledge.",
-                "content": {"status": "verified"},
-                "source_links": {"artifact_id": f"{record_type}-artifact"},
-                "tags": ["south_africa", "retail"],
-                "asset_class": "retail",
-                "country_code": "za",
-            },
-        )
-        assert response.status_code == 201, response.text
-        assert response.json()["record"]["location"]["country_code"] == "ZA"
-
+    payload = {
+        "workspace_id": "test-ws-001",
+        "record_type": "criteria",
+        "title": "Ungoverned criteria",
+        "summary": "Must not become firm knowledge.",
+    }
+    created = await test_client.post(
+        "/v1/firm-intelligence/records",
+        headers=auth_headers(),
+        json=payload,
+    )
     listed = await test_client.get(
         "/v1/firm-intelligence/records",
         headers=auth_headers(),
-        params={"record_type": "outcome", "q": "year-one"},
     )
-    assert listed.status_code == 200
-    assert listed.json()["count"] == 1
-    assert listed.json()["records"][0]["record_type"] == "outcome"
-
-
-@pytest.mark.asyncio
-async def test_firm_intelligence_supports_product_families_and_multiple_types(
-    test_client,
-) -> None:
-    expected_by_family = {
-        "firm_playbook": {"assumption", "benchmark", "criteria"},
-        "precedents": {"decision", "risk", "relationship"},
-        "outcomes": {"outcome"},
-    }
-    for record_type in {
-        record_type
-        for family_types in expected_by_family.values()
-        for record_type in family_types
-    }:
-        created = await test_client.post(
-            "/v1/firm-intelligence/records",
-            headers=auth_headers(),
-            json={
-                "workspace_id": "test-ws-001",
-                "record_type": record_type,
-                "title": f"Firm Intelligence {record_type}",
-                "summary": f"Verified {record_type} record.",
-                "content": {"decision": "approved"},
-            },
-        )
-        assert created.status_code == 201, created.text
-
-    for family, expected_types in expected_by_family.items():
-        listed = await test_client.get(
-            "/v1/firm-intelligence/records",
-            headers=auth_headers(),
-            params={"family": family, "limit": 20},
-        )
-        assert listed.status_code == 200, listed.text
-        assert {
-            record["record_type"] for record in listed.json()["records"]
-        } == expected_types
-
-    selected = await test_client.get(
-        "/v1/firm-intelligence/records",
+    detail = await test_client.get(
+        "/v1/firm-intelligence/records/arbitrary-record",
         headers=auth_headers(),
-        params=[
-            ("record_types", "decision"),
-            ("record_types", "outcome"),
-        ],
     )
-    assert selected.status_code == 200, selected.text
-    assert {
-        record["record_type"] for record in selected.json()["records"]
-    } == {"decision", "outcome"}
-
-    narrowed = await test_client.get(
-        "/v1/firm-intelligence/records",
-        headers=auth_headers(),
-        params=[
-            ("family", "precedents"),
-            ("record_types", "risk"),
-            ("record_types", "relationship"),
-        ],
-    )
-    assert narrowed.status_code == 200, narrowed.text
-    assert {
-        record["record_type"] for record in narrowed.json()["records"]
-    } == {"risk", "relationship"}
-
-    no_overlap = await test_client.get(
-        "/v1/firm-intelligence/records",
-        headers=auth_headers(),
-        params={"family": "firm_playbook", "record_type": "outcome"},
-    )
-    assert no_overlap.status_code == 200, no_overlap.text
-    assert no_overlap.json()["records"] == []
-    assert no_overlap.json()["total"] == 0
+    assert created.status_code == 404
+    assert listed.status_code == 404
+    assert detail.status_code == 404
 
 
 @pytest.mark.asyncio
@@ -235,41 +152,6 @@ async def test_firm_intelligence_is_cross_workspace_filterable_and_resolves_link
             decision, outcome,
         ])
         await session.commit()
-
-    listed = await test_client.get(
-        "/v1/firm-intelligence/records",
-        headers=auth_headers(),
-        params={
-            "record_type": "decision",
-            "decision": "approved",
-            "asset_class": "logistics",
-            "deal_type": "acquisition",
-            "country_code": "za",
-            "effective_from": "2026-01-01T00:00:00Z",
-            "limit": 1,
-        },
-    )
-    assert listed.status_code == 200, listed.text
-    payload = listed.json()
-    assert payload["total"] == 1
-    assert payload["has_more"] is False
-    record = payload["records"][0]
-    assert record["references"]["workspace"] == {
-        "workspace_id": "firm-intelligence-secondary",
-        "name": "Cape Town Acquisitions",
-    }
-    assert record["references"]["deal"]["name"] == (
-        "Harbour Logistics Acquisition"
-    )
-    assert record["references"]["property"]["name"] == (
-        "Harbour Logistics Park"
-    )
-    assert record["references"]["artifacts"][0]["title"] == (
-        "Approved Investment Committee Memo"
-    )
-    assert record["references"]["vault_files"][0]["filename"] == (
-        "Final Rent Roll.xlsx"
-    )
 
     comparisons = await test_client.get(
         "/v1/firm-intelligence/outcome-comparisons",

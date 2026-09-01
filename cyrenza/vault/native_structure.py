@@ -350,15 +350,67 @@ def _inspect_eml(raw_bytes: bytes) -> dict[str, Any]:
     )
 
 
+_HTML_BLOCK_TAGS = frozenset({
+    "address", "article", "aside", "blockquote", "div", "dl", "dt", "dd",
+    "figcaption", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6",
+    "header", "li", "main", "nav", "ol", "p", "pre", "section", "ul",
+})
+_HTML_IGNORED_TAGS = frozenset({"script", "style", "noscript", "svg"})
+
+
 class _VisibleTextParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
-        self.parts: list[str] = []
+        self.lines: list[str] = []
+        self.current: list[str] = []
+        self.ignored_depth = 0
+        self.table_row_depth = 0
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        del attrs
+        tag = tag.casefold()
+        if tag in _HTML_IGNORED_TAGS:
+            self.ignored_depth += 1
+            return
+        if self.ignored_depth:
+            return
+        if tag == "tr":
+            self._flush()
+            self.table_row_depth += 1
+        elif tag == "br":
+            self._flush()
+        elif tag in _HTML_BLOCK_TAGS and not self.table_row_depth:
+            self._flush()
+
+    def handle_endtag(self, tag: str) -> None:
+        tag = tag.casefold()
+        if tag in _HTML_IGNORED_TAGS:
+            self.ignored_depth = max(0, self.ignored_depth - 1)
+            return
+        if self.ignored_depth:
+            return
+        if tag == "tr":
+            self._flush()
+            self.table_row_depth = max(0, self.table_row_depth - 1)
+        elif tag in _HTML_BLOCK_TAGS and not self.table_row_depth:
+            self._flush()
 
     def handle_data(self, data: str) -> None:
+        if self.ignored_depth:
+            return
         value = re.sub(r"\s+", " ", data).strip()
         if value:
-            self.parts.append(value)
+            self.current.append(value)
+
+    def _flush(self) -> None:
+        value = " ".join(self.current).strip()
+        if value:
+            self.lines.append(value)
+        self.current.clear()
+
+    def close(self) -> None:
+        super().close()
+        self._flush()
 
 
 def _html_visible_text(value: str) -> str:
@@ -368,7 +420,9 @@ def _html_visible_text(value: str) -> str:
         parser.close()
     except (ValueError, AssertionError):
         return value
-    return "\n".join(parser.parts)
+    # Blank-line separation makes each visible HTML block a stable canonical
+    # paragraph instead of merging an entire filing into one evidence node.
+    return "\n\n".join(parser.lines)
 
 
 def _office_package_features(raw_bytes: bytes, *, root: str) -> dict[str, Any]:

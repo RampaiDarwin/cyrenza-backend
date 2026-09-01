@@ -19,7 +19,7 @@ class TestGetUserProfile:
         assert data["email"] == "test@cyrenza.com"
         assert data["tenant_id"] == "test-tenant-456"
         assert data["status"] == "active"
-        assert data["role"] == "admin"
+        assert data["role"] == "user"
         assert data["updated_at"]
 
     @pytest.mark.asyncio

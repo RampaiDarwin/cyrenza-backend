@@ -63,6 +63,9 @@ class ToolContext:
     message_id: str | None = None       # Links artifact to assistant message
     deal_id: str | None = None          # Active CRE deal, when the action is deal-scoped
     professional_work_id: str | None = None
+    # Exact Vault files supplied with the current instruction. Domain tools may
+    # admit them deliberately; merely attaching a file does not create a Deal.
+    vault_file_ids: tuple[str, ...] = ()
     active_surface: str | None = None
     active_component_id: str | None = None
     active_selection: dict[str, Any] | None = None

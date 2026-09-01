@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from difflib import SequenceMatcher
 from email.utils import parsedate_to_datetime
@@ -43,7 +44,8 @@ from cyrenza.models import (
     DocumentCandidateFactSourceRow,
     ExtractedFieldRow,
     ExtractedFieldSourceRow,
-    LeaseRecordRow,
+    ProfessionalWorkComponentRow,
+    ProfessionalWorkRow,
     VaultFileRow,
 )
 from cyrenza.tools.vault.table_normalizer import parse_number
@@ -53,6 +55,11 @@ logger = structlog.get_logger(__name__)
 _ADMISSION_CONFIDENCE = 0.88
 _MODEL_ADMISSION_CONFIDENCE = 0.92
 _SEMANTIC_HEADER_THRESHOLD = 0.78
+_STRICT_LABEL_KEYS = frozenset({
+    "lease.tenant_name", "lease.landlord", "lease.premises", "lease.suite",
+    "loan.account_number", "loan.borrower", "loan.lender",
+    "property.parcel_id", "property.address", "property.name",
+})
 _PROFESSIONAL_JUDGMENT_FINDINGS = frozenset(
     {
         "authoritative_value_conflict",
@@ -98,6 +105,8 @@ class CandidateInput:
     period: dict[str, Any] = field(default_factory=dict)
     definition: str | None = None
     alternatives: list[dict[str, Any]] = field(default_factory=list)
+    additional_sources: tuple[tuple[str, str], ...] = ()
+    validation_findings: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -375,18 +384,18 @@ async def _interpret(
     )
     _apply_cross_candidate_checks(persisted)
     admitted_count = 0
-    for candidate, source, spec in persisted:
+    for candidate, sources, spec in persisted:
         if candidate.validation_status != "passed":
             continue
         admitted = await _admit_candidate(
             session,
             candidate=candidate,
-            source=source,
+            sources=sources,
             spec=spec,
         )
         admitted_count += int(admitted)
 
-    observed_keys = {candidate.canonical_key for candidate, _source, _spec in persisted}
+    observed_keys = {candidate.canonical_key for candidate, _sources, _spec in persisted}
     missing_required = sorted(contract.required_keys - observed_keys)
     if missing_required:
         generated_exceptions["interpretation:required_coverage"] = {
@@ -402,7 +411,7 @@ async def _interpret(
             },
         }
     review_candidates = [
-        candidate for candidate, _source, _spec in persisted if candidate.validation_status == "requires_review"
+        candidate for candidate, _sources, _spec in persisted if candidate.validation_status == "requires_review"
     ]
     if review_candidates:
         generated_exceptions["interpretation:candidate_review"] = {
@@ -450,7 +459,7 @@ async def _interpret(
         session,
         document=document,
         contract=contract,
-        candidates=[candidate for candidate, _source, _spec in persisted],
+        candidates=[candidate for candidate, _sources, _spec in persisted],
     )
     if relationship_inference.ambiguous:
         generated_exceptions["interpretation:relationship_ambiguity"] = {
@@ -476,7 +485,7 @@ async def _interpret(
         document=document,
         run=run,
         outcome=outcome,
-        candidates=[candidate for candidate, _source, _spec in persisted],
+        candidates=[candidate for candidate, _sources, _spec in persisted],
         admitted_count=admitted_count,
         generated_exceptions=generated_exceptions,
         metrics={
@@ -493,7 +502,7 @@ async def _interpret(
                 "ambiguous": relationship_inference.ambiguous,
                 "alternatives": list(relationship_inference.alternatives),
             },
-            "extraction_methods": sorted({candidate.extraction_method for candidate, _source, _spec in persisted}),
+            "extraction_methods": sorted({candidate.extraction_method for candidate, _sources, _spec in persisted}),
         },
     )
 
@@ -561,6 +570,30 @@ def _extract_deterministic_candidates(
 ) -> list[CandidateInput]:
     candidates = _extract_table_candidates(canonical, contract)
     candidates.extend(_extract_narrative_candidates(canonical, contract))
+    if contract.document_kind == "lease":
+        from cyrenza.cre.lease_economics import extract_lease_economics
+
+        candidates.extend(
+            CandidateInput(
+                canonical_key=item.canonical_key,
+                value=item.value,
+                display_value=item.display_value,
+                data_type=item.data_type,
+                source_node_id=item.source.node_id,
+                quoted_text=item.source.quoted_text,
+                extraction_method=item.extraction_method,
+                confidence=item.confidence,
+                currency=item.currency,
+                effective_date=item.effective_date,
+                period=item.period,
+                additional_sources=tuple(
+                    (source.node_id, source.quoted_text)
+                    for source in item.additional_sources
+                ),
+                validation_findings=list(item.validation_findings),
+            )
+            for item in extract_lease_economics(canonical)
+        )
     return candidates
 
 
@@ -671,6 +704,7 @@ def _extract_narrative_candidates(
     contract: EvidenceContract,
 ) -> list[CandidateInput]:
     result: list[CandidateInput] = []
+    established_identity_keys: set[str] = set()
     pages_with_regions = {str(node.get("parent_id")) for node in canonical.nodes if node.get("kind") == "region"}
     nodes = [
         node
@@ -695,17 +729,17 @@ def _extract_narrative_candidates(
     for node in nodes:
         text = str(node.get("text") or "")
         for spec in contract.fields:
-            match = _find_labeled_value(text, spec)
-            if match is None and spec.data_type == "list" and spec.requires_professional_review:
-                match = _find_material_clause(text, spec)
-            if match is None:
+            if spec.key in established_identity_keys:
                 continue
-            raw_value, quote = match
-            value, display, currency = _coerce_value(raw_value, spec)
-            if value is None:
-                continue
-            result.append(
-                CandidateInput(
+            matches = _find_labeled_values(text, spec)
+            if not matches and spec.data_type == "list" and spec.requires_professional_review:
+                clause = _find_material_clause(text, spec)
+                matches = [clause] if clause else []
+            for raw_value, quote in matches:
+                value, display, currency = _coerce_value(raw_value, spec)
+                if value is None:
+                    continue
+                result.append(CandidateInput(
                     canonical_key=spec.key,
                     value=value,
                     display_value=display,
@@ -716,8 +750,10 @@ def _extract_narrative_candidates(
                     confidence=0.90,
                     unit=spec.unit,
                     currency=currency,
-                )
-            )
+                ))
+                if spec.key in _STRICT_LABEL_KEYS:
+                    established_identity_keys.add(spec.key)
+                    break
     return result
 
 
@@ -747,22 +783,42 @@ def _find_labeled_value(
     text: str,
     spec: EvidenceFieldSpec,
 ) -> tuple[str, str] | None:
+    matches = _find_labeled_values(text, spec)
+    return matches[0] if matches else None
+
+
+def _find_labeled_values(text: str, spec: EvidenceFieldSpec) -> list[tuple[str, str]]:
+    matches: list[tuple[int, int, str, str]] = []
     for alias in sorted(spec.aliases, key=len, reverse=True):
         if len(_normalize(alias)) < 3:
             continue
         label = re.escape(alias).replace(r"\ ", r"\s+")
         value_pattern = _value_pattern(spec.data_type)
         separator = (
-            r"(?:[:=\-]|\bis\b|\bof\b)\s*" if spec.data_type in {"text", "list"} else r"(?:[:=\-]|\bis\b|\bof\b)?\s*"
+            r"(?:[:=\-]|\bis\b|\bof\b|\bmeans\b|\bshall\s+be\b)\s*"
+            if spec.data_type in {"text", "list"}
+            else r"(?:[:=\-]|\bis\b|\bof\b|\bmeans\b|\bshall\s+be\b)?\s*"
         )
+        if spec.key in _STRICT_LABEL_KEYS:
+            # Party and subject nouns recur throughout contracts ("Tenant
+            # shall...", "Premises are..."). Deterministic admission requires
+            # an actual label; broader semantic identity remains model-assisted.
+            separator = r"(?:[:=])\s*"
+        if spec.data_type == "list" and spec.requires_professional_review:
+            # "Minimum DSCR shall be 1.25x" is an obligation, not a list
+            # whose value is just "1.25x". Preserve the complete clause.
+            separator = r"(?:[:=\-]|\bis\b|\bof\b)\s*"
+        prefix = r"^\s*" if spec.key in _STRICT_LABEL_KEYS else r"(?<!\w)"
         pattern = re.compile(
-            rf"(?P<label>{label})\s*{separator}(?P<value>{value_pattern})",
-            re.IGNORECASE,
+            rf"{prefix}(?P<label>{label})[\"”]?\s*(?:\([^\n)]{{1,40}}\))?\s*"
+            rf"{separator}(?P<value>{value_pattern})",
+            re.IGNORECASE | re.MULTILINE,
         )
-        match = pattern.search(text)
-        if match:
-            return match.group("value").strip(), match.group(0).strip()
-    return None
+        for match in pattern.finditer(text):
+            if any(match.start() < end and start < match.end() for start, end, _, _ in matches):
+                continue
+            matches.append((match.start(), match.end(), match.group("value").strip(), match.group(0).strip()))
+    return [(value, quote) for _, _, value, quote in sorted(matches)]
 
 
 def _value_pattern(data_type: str) -> str:
@@ -793,24 +849,28 @@ def _coerce_value(
     if spec.data_type == "list" and isinstance(raw, list):
         values = [str(value).strip() for value in raw if str(value).strip()]
         return (values, "; ".join(values), None) if values else (None, None, None)
-    text = str(raw or "").strip()
+    text = str(raw if raw is not None else "").strip()
     if not text:
         return None, None, None
     currency = _currency(text)
     if spec.data_type == "money":
         number = parse_number(text)
-        return (float(number), text, currency) if number is not None else (None, text, currency)
+        return (float(number), text, currency) if number is not None and math.isfinite(float(number)) else (None, text, currency)
     if spec.data_type in {"decimal", "percentage"}:
         number = parse_number(text)
         if number is None:
             return None, text, currency
         value = Decimal(str(number))
+        if not value.is_finite():
+            return None, text, currency
         if spec.data_type == "percentage" and ("%" in text or abs(value) > 1):
             value /= Decimal("100")
         return float(value), text, currency
     if spec.data_type == "integer":
         number = parse_number(text)
-        return (int(number), text, currency) if number is not None else (None, text, currency)
+        if number is None or not math.isfinite(float(number)) or Decimal(str(number)) != Decimal(str(number)).to_integral_value():
+            return None, text, currency
+        return int(number), text, currency
     if spec.data_type == "boolean":
         normalized = _normalize(text)
         if normalized in {"yes", "true", "1"}:
@@ -1162,8 +1222,13 @@ def _bind_candidate_scopes(
             }
         )
         if matches:
+            if len(matches) > 1:
+                for candidate in candidates:
+                    if candidate.scope_type != "document_row":
+                        candidate.scope_type = "unresolved_subject"
+                        candidate.scope_id = None
+                return
             values.append((key, "|".join(matches)))
-            break
     if not values:
         return
     signature = json.dumps(values, separators=(",", ":"), ensure_ascii=True)
@@ -1233,7 +1298,7 @@ async def _persist_and_validate_candidates(
             data_type=item.data_type,
             unit=item.unit,
             currency=item.currency,
-            effective_date=item.effective_date,
+            effective_date=item.effective_date or document.effective_date,
             period=item.period,
             definition=item.definition,
             extraction_method=item.extraction_method,
@@ -1241,6 +1306,19 @@ async def _persist_and_validate_candidates(
             alternatives=item.alternatives,
         )
         findings = _candidate_findings(item, node=node, spec=spec)
+        if item.effective_date and item.effective_date != document.effective_date:
+            source_quotes = [
+                item.quoted_text,
+                *(quote for _node_id, quote in item.additional_sources),
+            ]
+            quoted_dates = {
+                _parse_date(match.group(0))
+                for quote in source_quotes
+                for match in re.finditer(_value_pattern("date"), quote)
+            }
+            if item.effective_date not in quoted_dates:
+                findings.append({"code": "semantic_effective_date_unresolved", "severity": "blocking",
+                                 "detail": "The proposed effective date is not established by this document or quotation."})
         if canonical.status != "complete":
             findings.append(
                 {
@@ -1252,16 +1330,21 @@ async def _persist_and_validate_candidates(
                     ),
                 }
             )
-        current = await session.scalar(
+        existing_fields = list((await session.scalars(
             select(ExtractedFieldRow)
             .where(
                 ExtractedFieldRow.deal_id == document.deal_id,
                 ExtractedFieldRow.canonical_key == item.canonical_key,
                 ExtractedFieldRow.scope_type == item.scope_type,
                 ExtractedFieldRow.scope_id == item.scope_id,
-                ExtractedFieldRow.is_current.is_(True),
             )
-            .limit(1)
+        )).all())
+        current = next(
+            (
+                field for field in existing_fields
+                if _candidate_overlaps_field(item, field)
+            ),
+            None,
         )
         if current is not None and not _values_equal(current.value, item.value):
             findings.append(
@@ -1285,27 +1368,55 @@ async def _persist_and_validate_candidates(
         candidate.admission_status = "needs_review" if findings else "candidate"
         session.add(candidate)
         await session.flush()
-        locator = dict(node.get("locator") or {})
-        source = DocumentCandidateFactSourceRow(
-            tenant_id=document.tenant_id,
-            workspace_id=document.workspace_id,
-            deal_id=document.deal_id,
-            candidate_fact_id=candidate.id,
-            deal_document_id=document.id,
-            canonical_node_id=item.source_node_id,
-            page_number=locator.get("page"),
-            sheet_name=locator.get("sheet"),
-            table_name=(f"table:{locator['table']}" if locator.get("table") is not None else None),
-            row_label=(str(locator.get("row")) if locator.get("row") is not None else None),
-            column_label=locator.get("column_label"),
-            cell_range=locator.get("cell_range"),
-            bounding_box=({"coordinates": locator.get("bounding_box")} if locator.get("bounding_box") else None),
-            source_locator=locator,
-            quoted_text=item.quoted_text,
-            source_hash=str(node.get("source_hash") or ""),
-        )
-        session.add(source)
-        persisted.append((candidate, source, spec))
+        sources: list[DocumentCandidateFactSourceRow] = []
+        references = [
+            (item.source_node_id, item.quoted_text),
+            *list(item.additional_sources),
+        ]
+        seen_references: set[tuple[str, str]] = set()
+        for source_node_id, quoted_text in references:
+            if (source_node_id, quoted_text) in seen_references:
+                continue
+            seen_references.add((source_node_id, quoted_text))
+            source_node = by_id.get(source_node_id)
+            if source_node is None:
+                _block_candidate(candidate, {
+                    "code": "supporting_source_not_resolved",
+                    "severity": "blocking",
+                    "detail": "A supporting source node is unavailable.",
+                })
+                continue
+            normalized_node = " ".join(str(source_node.get("text") or "").split())
+            normalized_quote = " ".join(str(quoted_text or "").split())
+            if not normalized_quote or normalized_quote not in normalized_node:
+                _block_candidate(candidate, {
+                    "code": "supporting_source_quote_not_resolved",
+                    "severity": "blocking",
+                    "detail": "Supporting evidence does not resolve inside its cited node.",
+                })
+                continue
+            locator = dict(source_node.get("locator") or {})
+            source = DocumentCandidateFactSourceRow(
+                tenant_id=document.tenant_id,
+                workspace_id=document.workspace_id,
+                deal_id=document.deal_id,
+                candidate_fact_id=candidate.id,
+                deal_document_id=document.id,
+                canonical_node_id=source_node_id,
+                page_number=locator.get("page"),
+                sheet_name=locator.get("sheet"),
+                table_name=(f"table:{locator['table']}" if locator.get("table") is not None else None),
+                row_label=(str(locator.get("row")) if locator.get("row") is not None else None),
+                column_label=locator.get("column_label"),
+                cell_range=locator.get("cell_range"),
+                bounding_box=({"coordinates": locator.get("bounding_box")} if locator.get("bounding_box") else None),
+                source_locator=locator,
+                quoted_text=quoted_text,
+                source_hash=str(source_node.get("source_hash") or ""),
+            )
+            session.add(source)
+            sources.append(source)
+        persisted.append((candidate, sources, spec))
     await session.flush()
     return persisted
 
@@ -1316,9 +1427,12 @@ def _candidate_findings(
     node: dict[str, Any],
     spec: EvidenceFieldSpec,
 ) -> list[dict[str, Any]]:
-    findings = []
-    node_text = _normalize(str(node.get("text") or ""))
-    quote = _normalize(item.quoted_text)
+    findings = list(item.validation_findings)
+    if item.scope_type == "unresolved_subject":
+        findings.append({"code": "semantic_subject_ambiguous", "severity": "blocking",
+                         "detail": "Several source subjects match; segment and resolve the evidence before admission."})
+    node_text = " ".join(str(node.get("text") or "").casefold().split())
+    quote = " ".join(item.quoted_text.casefold().split())
     if not quote or quote not in node_text:
         findings.append(
             {
@@ -1327,6 +1441,34 @@ def _candidate_findings(
                 "detail": "Quoted evidence does not resolve inside the cited canonical node.",
             }
         )
+    # Verify the field/value relationship, not merely quotation membership.
+    if not spec.requires_professional_review:
+        if item.extraction_method.startswith("deterministic_lease_"):
+            from cyrenza.cre.lease_economics import validate_lease_observation
+
+            established, source_currency = validate_lease_observation(
+                canonical_key=item.canonical_key,
+                value=item.value,
+                quoted_text=item.quoted_text,
+            )
+        else:
+            matched = _find_labeled_value(item.quoted_text, spec)
+            established, _, source_currency = _coerce_value(matched[0], spec) if matched else (None, None, None)
+        if node.get("kind") == "table_cell":
+            header = str((node.get("locator") or {}).get("column_label") or "")
+            if any(_text_similarity(header, alias) >= _SEMANTIC_HEADER_THRESHOLD for alias in spec.aliases):
+                established, _, source_currency = _coerce_value(node.get("text"), spec)
+        if established is None or not _values_equal(established, item.value):
+            findings.append({
+                "code": "semantic_field_not_established", "severity": "blocking",
+                "detail": "The cited field label, value, and evidence contract do not establish the same fact.",
+            })
+        if item.currency and source_currency and item.currency != source_currency:
+            findings.append({"code": "semantic_currency_mismatch", "severity": "blocking",
+                             "detail": "Candidate currency disagrees with its cited field."})
+        if spec.unit and item.unit != spec.unit:
+            findings.append({"code": "semantic_unit_mismatch", "severity": "blocking",
+                             "detail": "Candidate unit disagrees with the evidence contract."})
     minimum = _MODEL_ADMISSION_CONFIDENCE if item.extraction_method == "model_contract" else _ADMISSION_CONFIDENCE
     if item.confidence < minimum:
         findings.append(
@@ -1352,6 +1494,7 @@ def _candidate_findings(
                 "detail": "Candidate has no typed value.",
             }
         )
+    findings.extend(_candidate_period_findings(item))
     attributes = dict(node.get("attributes") or {})
     source_confidence = attributes.get("confidence")
     if source_confidence is not None and float(source_confidence) < 0.82:
@@ -1401,10 +1544,115 @@ def _candidate_exception_route(
     return "system_production"
 
 
+def _candidate_period_bounds(candidate) -> tuple[date | None, date | None]:
+    period = dict(getattr(candidate, "period", None) or {})
+    if not period:
+        return None, None
+    return (
+        _parse_date(str(period.get("start_date") or "")),
+        _parse_date(str(period.get("end_date") or "")),
+    )
+
+
+def _candidate_period_findings(item: CandidateInput) -> list[dict[str, Any]]:
+    period = dict(item.period or {})
+    if not period:
+        return []
+    start, end = _candidate_period_bounds(item)
+    if start is None or end is None or start > end:
+        return [{
+            "code": "candidate_period_invalid",
+            "severity": "blocking",
+            "detail": "The evidence period is missing, reversed, or not a valid date range.",
+        }]
+    if item.effective_date is not None and item.effective_date != start:
+        return [{
+            "code": "candidate_period_effective_date_mismatch",
+            "severity": "blocking",
+            "detail": "The candidate effective date does not equal its evidence-period start.",
+        }]
+    quotes = [
+        item.quoted_text,
+        *(quote for _node_id, quote in item.additional_sources),
+    ]
+    quoted_dates = {
+        parsed
+        for quote in quotes
+        for match in re.finditer(_value_pattern("date"), quote)
+        if (parsed := _parse_date(match.group(0))) is not None
+    }
+    if start not in quoted_dates:
+        return [{
+            "code": "candidate_period_start_not_established",
+            "severity": "blocking",
+            "detail": "The evidence does not establish the proposed period start.",
+        }]
+    if period.get("end_date_derivation") == "day_before_next_period":
+        next_start = _parse_date(str(period.get("next_period_start") or ""))
+        if next_start is None or next_start not in quoted_dates or end != next_start - timedelta(days=1):
+            return [{
+                "code": "candidate_period_end_derivation_invalid",
+                "severity": "blocking",
+                "detail": "The initial rent period end is not established by the next scheduled period.",
+            }]
+    elif end not in quoted_dates:
+        return [{
+            "code": "candidate_period_end_not_established",
+            "severity": "blocking",
+            "detail": "The evidence does not establish the proposed period end.",
+        }]
+    return []
+
+
+def _date_ranges_overlap(
+    left_start: date | None,
+    left_end: date | None,
+    right_start: date | None,
+    right_end: date | None,
+) -> bool:
+    minimum = date.min
+    maximum = date.max
+    return max(left_start or minimum, right_start or minimum) <= min(
+        left_end or maximum,
+        right_end or maximum,
+    )
+
+
+def _candidate_rows_overlap(left, right) -> bool:
+    left_start, left_end = _candidate_period_bounds(left)
+    right_start, right_end = _candidate_period_bounds(right)
+    if left_start is None and left_end is None:
+        return True
+    if right_start is None and right_end is None:
+        return True
+    return _date_ranges_overlap(left_start, left_end, right_start, right_end)
+
+
+def _candidate_overlaps_field(candidate: CandidateInput, field: ExtractedFieldRow) -> bool:
+    start, end = _candidate_period_bounds(candidate)
+    if start is None and end is None:
+        return bool(field.is_current)
+    return _date_ranges_overlap(start, end, field.effective_date, field.valid_to)
+
+
 def _apply_cross_candidate_checks(persisted) -> None:
     by_scope: dict[tuple[str, str | None], dict[str, DocumentCandidateFactRow]] = {}
+    competing: dict[tuple[str, str | None, str], list[DocumentCandidateFactRow]] = {}
     for candidate, _source, _spec in persisted:
+        competing.setdefault((candidate.scope_type, candidate.scope_id, candidate.canonical_key), []).append(candidate)
         by_scope.setdefault((candidate.scope_type, candidate.scope_id), {})[candidate.canonical_key] = candidate
+    for candidates in competing.values():
+        if any(
+            not _values_equal(left.value, right.value)
+            and _candidate_rows_overlap(left, right)
+            for index, left in enumerate(candidates)
+            for right in candidates[index + 1:]
+        ):
+            for candidate in candidates:
+                _block_candidate(candidate, {
+                    "code": "conflicting_values_in_subject", "severity": "blocking",
+                    "detail": "Several values describe the same field and subject; resolve period, definition or authority before admission.",
+                })
     for values in by_scope.values():
         monthly = values.get("lease.base_rent_monthly")
         annual = values.get("lease.base_rent_annual")
@@ -1602,12 +1850,79 @@ async def _admit_candidate(
     session,
     *,
     candidate: DocumentCandidateFactRow,
-    source: DocumentCandidateFactSourceRow,
+    sources: list[DocumentCandidateFactSourceRow],
     spec: EvidenceFieldSpec,
     human_approved: bool = False,
 ) -> bool:
+    if not sources:
+        return False
     if spec.requires_professional_review and not human_approved:
         return False
+    field: ExtractedFieldRow | None = None
+    period_start, period_end = _candidate_period_bounds(candidate)
+    if period_start is not None or period_end is not None:
+        existing_fields = list((await session.scalars(
+            select(ExtractedFieldRow).where(
+                ExtractedFieldRow.deal_id == candidate.deal_id,
+                ExtractedFieldRow.canonical_key == candidate.canonical_key,
+                ExtractedFieldRow.scope_type == candidate.scope_type,
+                ExtractedFieldRow.scope_id == candidate.scope_id,
+            )
+        )).all())
+        overlapping = [
+            field for field in existing_fields
+            if _date_ranges_overlap(
+                period_start,
+                period_end,
+                field.effective_date,
+                field.valid_to,
+            )
+        ]
+        field = next(
+            (
+                row for row in overlapping
+                if row.effective_date == period_start
+                and row.valid_to == period_end
+                and _values_equal(row.value, candidate.value)
+            ),
+            None,
+        )
+        if field is None and overlapping:
+            return False
+        if field is None:
+            today = datetime.now(UTC).date()
+            field = ExtractedFieldRow(
+                tenant_id=candidate.tenant_id,
+                deal_id=candidate.deal_id,
+                canonical_key=candidate.canonical_key,
+                scope_type=candidate.scope_type,
+                scope_id=candidate.scope_id,
+                value=candidate.value,
+                display_value=candidate.display_value,
+                data_type=candidate.data_type,
+                unit=candidate.unit,
+                currency=candidate.currency,
+                confidence=candidate.confidence,
+                extraction_method=candidate.extraction_method,
+                review_status=("approved" if human_approved else "system_validated"),
+                effective_date=period_start,
+                valid_to=period_end,
+                is_current=(
+                    (period_start is None or period_start <= today)
+                    and (period_end is None or today <= period_end)
+                ),
+            )
+            session.add(field)
+            await session.flush()
+        await _attach_admitted_field_sources(
+            session,
+            candidate=candidate,
+            field=field,
+            sources=sources,
+        )
+        candidate.admission_status = "admitted"
+        candidate.admitted_field_id = field.id
+        return True
     current = await session.scalar(
         select(ExtractedFieldRow)
         .where(
@@ -1630,6 +1945,8 @@ async def _admit_candidate(
             authority = await session.scalar(
                 select(DealDocumentRelationshipRow)
                 .where(
+                    DealDocumentRelationshipRow.tenant_id == candidate.tenant_id,
+                    DealDocumentRelationshipRow.deal_id == candidate.deal_id,
                     DealDocumentRelationshipRow.from_document_id == candidate.deal_document_id,
                     DealDocumentRelationshipRow.to_document_id.in_(source_document_ids),
                     DealDocumentRelationshipRow.relationship_type.in_(
@@ -1640,12 +1957,21 @@ async def _admit_candidate(
                         }
                     ),
                     DealDocumentRelationshipRow.status == "confirmed",
+                    DealDocumentRelationshipRow.confirmed_by_user_id.is_not(None),
+                    DealDocumentRelationshipRow.confirmed_at.is_not(None),
+                    DealDocumentRelationshipRow.effective_date.is_not(None),
                 )
                 .limit(1)
             )
             if authority is None:
                 return False
-            current.is_current = False
+            effective_date = candidate.effective_date or authority.effective_date
+            if effective_date is None or effective_date < authority.effective_date:
+                return False
+            if current.effective_date and effective_date < current.effective_date:
+                return False
+            candidate.effective_date = effective_date
+            current.is_current = effective_date > datetime.now(UTC).date()
             superseded_field_id = current.id
             current = None
         else:
@@ -1667,41 +1993,58 @@ async def _admit_candidate(
             review_status=("approved" if human_approved else "system_validated"),
             effective_date=candidate.effective_date,
             supersedes_field_id=superseded_field_id,
-            is_current=True,
+            is_current=(candidate.effective_date is None or candidate.effective_date <= datetime.now(UTC).date()),
         )
         session.add(field)
         await session.flush()
-    existing_source = await session.scalar(
-        select(ExtractedFieldSourceRow)
-        .where(
-            ExtractedFieldSourceRow.extracted_field_id == field.id,
-            ExtractedFieldSourceRow.deal_document_id == candidate.deal_document_id,
-            ExtractedFieldSourceRow.source_hash == source.source_hash,
-        )
-        .limit(1)
+    if field is None:
+        return False
+    await _attach_admitted_field_sources(
+        session,
+        candidate=candidate,
+        field=field,
+        sources=sources,
     )
-    if existing_source is None:
-        session.add(
-            ExtractedFieldSourceRow(
-                tenant_id=candidate.tenant_id,
-                deal_id=candidate.deal_id,
-                extracted_field_id=field.id,
-                deal_document_id=candidate.deal_document_id,
-                page_number=source.page_number,
-                sheet_name=source.sheet_name,
-                table_name=source.table_name,
-                row_label=source.row_label,
-                column_label=source.column_label,
-                cell_range=source.cell_range,
-                bounding_box=source.bounding_box,
-                source_locator=source.source_locator or {},
-                quoted_text=source.quoted_text,
-                source_hash=source.source_hash,
-            )
-        )
     candidate.admission_status = "admitted"
     candidate.admitted_field_id = field.id
     return True
+
+
+async def _attach_admitted_field_sources(
+    session,
+    *,
+    candidate: DocumentCandidateFactRow,
+    field: ExtractedFieldRow,
+    sources: list[DocumentCandidateFactSourceRow],
+) -> None:
+    for source in sources:
+        existing_source = await session.scalar(
+            select(ExtractedFieldSourceRow.id)
+            .where(
+                ExtractedFieldSourceRow.extracted_field_id == field.id,
+                ExtractedFieldSourceRow.deal_document_id == candidate.deal_document_id,
+                ExtractedFieldSourceRow.source_hash == source.source_hash,
+            )
+            .limit(1)
+        )
+        if existing_source is not None:
+            continue
+        session.add(ExtractedFieldSourceRow(
+            tenant_id=candidate.tenant_id,
+            deal_id=candidate.deal_id,
+            extracted_field_id=field.id,
+            deal_document_id=candidate.deal_document_id,
+            page_number=source.page_number,
+            sheet_name=source.sheet_name,
+            table_name=source.table_name,
+            row_label=source.row_label,
+            column_label=source.column_label,
+            cell_range=source.cell_range,
+            bounding_box=source.bounding_box,
+            source_locator=source.source_locator or {},
+            quoted_text=source.quoted_text,
+            source_hash=source.source_hash,
+        ))
 
 
 async def infer_document_relationships(
@@ -1831,7 +2174,11 @@ async def infer_document_relationships(
         to_document_id=target.id,
         relationship_type=relationship_type,
         status="proposed",
-        effective_date=document.effective_date or document.as_of_date,
+        effective_date=document.effective_date or document.as_of_date or next((
+            _parse_date(str(candidate.value)) for candidate in candidates
+            if candidate.canonical_key in {"amendment.execution_date", "document.as_of_date"}
+            and candidate.validation_status == "passed"
+        ), None),
         confidence=(0.94 if matched_subject_keys else 0.90),
         evidence=[
             {"candidate_fact_id": candidate.id, "canonical_key": candidate.canonical_key}
@@ -1927,75 +2274,19 @@ async def decide_document_relationship(
             DealDocumentRow,
             relationship.to_document_id,
         )
-        if relationship.relationship_type in {"supersedes", "restates"}:
+        if (
+            relationship.relationship_type in {"supersedes", "restates"}
+            and relationship.effective_date is not None
+            and relationship.effective_date <= datetime.now(UTC).date()
+        ):
             if newer_document is not None:
                 newer_document.is_primary = True
             if older_document is not None:
                 older_document.is_primary = False
-        if relationship.relationship_type == "amends":
-            older_leases = list(
-                (
-                    await session.scalars(
-                        select(LeaseRecordRow).where(
-                            LeaseRecordRow.deal_document_id == relationship.to_document_id,
-                            LeaseRecordRow.is_current.is_(True),
-                        )
-                    )
-                ).all()
-            )
-            newer_leases = list(
-                (
-                    await session.scalars(
-                        select(LeaseRecordRow).where(
-                            LeaseRecordRow.deal_document_id == relationship.from_document_id,
-                        )
-                    )
-                ).all()
-            )
-            for older in older_leases:
-                match = next(
-                    (
-                        newer
-                        for newer in newer_leases
-                        if _normalize(newer.tenant_name or "") == _normalize(older.tenant_name or "")
-                        and (not newer.suite or not older.suite or _normalize(newer.suite) == _normalize(older.suite))
-                    ),
-                    None,
-                )
-                if match is not None:
-                    older.is_current = False
-                    match.is_current = True
-                    match.supersedes_record_id = older.id
-        older_sources = select(ExtractedFieldSourceRow.extracted_field_id).where(
-            ExtractedFieldSourceRow.deal_document_id == relationship.to_document_id,
-        )
-        fields = list(
-            (
-                await session.scalars(
-                    select(ExtractedFieldRow).where(
-                        ExtractedFieldRow.id.in_(older_sources),
-                        ExtractedFieldRow.is_current.is_(True),
-                    )
-                )
-            ).all()
-        )
-        replacement_sources = select(ExtractedFieldSourceRow.extracted_field_id).where(
-            ExtractedFieldSourceRow.deal_document_id == relationship.from_document_id,
-        )
-        replacements = list(
-            (
-                await session.scalars(
-                    select(ExtractedFieldRow).where(
-                        ExtractedFieldRow.id.in_(replacement_sources),
-                        ExtractedFieldRow.is_current.is_(True),
-                    )
-                )
-            ).all()
-        )
-        replacement_keys = {(field.canonical_key, field.scope_type, field.scope_id) for field in replacements}
-        for field in fields:
-            if (field.canonical_key, field.scope_type, field.scope_id) in replacement_keys:
-                field.is_current = False
+        # Confirming document identity is not approving every field in it.
+        # Field admission owns explicit supersedes_field_id chains. In
+        # particular, a rent amendment must not retire a whole LeaseRecord
+        # and discard unchanged expiry, options, or notice obligations.
     await session.flush()
     return relationship
 
@@ -2014,14 +2305,13 @@ async def review_candidate_fact(
         candidate.reviewed_at = datetime.now(UTC)
         candidate.admission_status = "rejected"
         return candidate
-    source = await session.scalar(
+    sources = list((await session.scalars(
         select(DocumentCandidateFactSourceRow)
         .where(
             DocumentCandidateFactSourceRow.candidate_fact_id == candidate.id,
         )
-        .limit(1)
-    )
-    if source is None:
+    )).all())
+    if not sources:
         raise ValueError("Candidate has no resolved source")
     # Customer authority may resolve reserved judgment, never a system defect.
     unresolved = [
@@ -2043,7 +2333,7 @@ async def review_candidate_fact(
     admitted = await _admit_candidate(
         session,
         candidate=candidate,
-        source=source,
+        sources=sources,
         spec=spec,
         human_approved=True,
     )
@@ -2075,6 +2365,12 @@ async def review_candidate_fact(
             exception.resolution = "All interpretation candidates were reviewed."
             exception.resolved_by_user_id = user_id
             exception.resolved_at = datetime.now(UTC)
+            await session.flush()
+            await _sync_one_exception_to_authority_work(
+                session,
+                run_id=candidate.interpretation_run_id,
+                exception=exception,
+            )
     return candidate
 
 
@@ -2128,9 +2424,70 @@ async def _sync_interpretation_exceptions(
             row.status = "resolved"
             row.resolution = "Automatically resolved by a complete interpretation run."
             row.resolved_at = now
+    await session.flush()
+    current = list((await session.scalars(
+        select(DealProductionExceptionRow).where(
+            DealProductionExceptionRow.deal_document_id == document.id,
+            DealProductionExceptionRow.exception_key.like("interpretation:%"),
+        )
+    )).all())
+    for exception in current:
+        await _sync_one_exception_to_authority_work(
+            session, run_id=run.id, exception=exception,
+        )
+
+
+async def _sync_one_exception_to_authority_work(
+    session,
+    *,
+    run_id: str,
+    exception: DealProductionExceptionRow,
+) -> None:
+    """Project component failure into every Work record that depends on it."""
+
+    from cyrenza.cre.work_authority import upsert_work_exception
+
+    links = list((await session.scalars(
+        select(ProfessionalWorkComponentRow).where(
+            ProfessionalWorkComponentRow.document_interpretation_run_id == run_id,
+        )
+    )).all())
+    for link in links:
+        work = await session.get(ProfessionalWorkRow, link.professional_work_id)
+        if work is None:
+            continue
+        await upsert_work_exception(
+            session,
+            work=work,
+            exception_key=(
+                f"document:{exception.deal_document_id}:{exception.exception_key}"
+            ),
+            category=exception.category,
+            responsibility=exception.route,
+            severity=exception.severity,
+            blocking=exception.severity in {"critical", "high", "medium"},
+            title=exception.title,
+            detail=exception.detail,
+            context={
+                **dict(exception.context or {}),
+                "deal_document_id": exception.deal_document_id,
+                "interpretation_run_id": run_id,
+            },
+            assigned_user_id=exception.assigned_user_id,
+            source_exception_id=exception.id,
+            status="resolved" if exception.status == "resolved" else "open",
+            resolution=exception.resolution,
+            resolved_by_user_id=exception.resolved_by_user_id,
+            resolved_at=exception.resolved_at,
+        )
 
 
 def _values_equal(left: Any, right: Any) -> bool:
+    if isinstance(left, bool) or isinstance(right, bool):
+        return type(left) is type(right) and left == right
+    if isinstance(left, (int, float, Decimal)) and isinstance(right, (int, float, Decimal)):
+        left_number, right_number = Decimal(str(left)), Decimal(str(right))
+        return left_number.is_finite() and right_number.is_finite() and left_number == right_number
     return json.dumps(left, sort_keys=True, default=str) == json.dumps(
         right,
         sort_keys=True,

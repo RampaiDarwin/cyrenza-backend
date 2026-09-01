@@ -1,0 +1,63 @@
+{
+  "schema_version": "tabular-readiness-v2",
+  "cases": [
+    {
+      "id": "generated-rent-roll-review",
+      "source_kind": "generated",
+      "family": "rent_roll_reconciliation",
+      "context_kind": "independent",
+      "deal_type": null,
+      "row_subject_type": "tenant",
+      "expected": {
+        "subject_count": 2,
+        "material_cell_count": 8,
+        "authority_check_count": 0,
+        "calculation_check_count": 2,
+        "standard_check_count": 1
+      },
+      "observed": {
+        "subject_count": 2,
+        "correct_subject_count": 2,
+        "correct_material_cell_count": 8,
+        "source_supported_cell_count": 8,
+        "silent_false_admission_count": 0,
+        "correct_authority_check_count": 0,
+        "correct_calculation_check_count": 2,
+        "correct_standard_check_count": 1,
+        "output_produced": true,
+        "professional_accepted": true,
+        "first_pass_accepted": true,
+        "review_minutes": 4.5
+      }
+    },
+    {
+      "id": "generated-lender-comparison",
+      "source_kind": "generated",
+      "family": "lender_comparison",
+      "context_kind": "deal",
+      "deal_type": "debt_placement",
+      "row_subject_type": "lender",
+      "expected": {
+        "subject_count": 2,
+        "material_cell_count": 10,
+        "authority_check_count": 1,
+        "calculation_check_count": 3,
+        "standard_check_count": 2
+      },
+      "observed": {
+        "subject_count": 2,
+        "correct_subject_count": 2,
+        "correct_material_cell_count": 10,
+        "source_supported_cell_count": 10,
+        "silent_false_admission_count": 0,
+        "correct_authority_check_count": 1,
+        "correct_calculation_check_count": 3,
+        "correct_standard_check_count": 2,
+        "output_produced": true,
+        "professional_accepted": true,
+        "first_pass_accepted": true,
+        "review_minutes": 5.0
+      }
+    }
+  ]
+}

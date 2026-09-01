@@ -13,9 +13,10 @@ from cyrenza.cre.production import create_deliverable, create_deliverable_versio
 from cyrenza.cre.professional_work import link_property_to_deal
 from cyrenza.cre.taxonomy import initial_deal_stage
 from cyrenza.models import (
-    DealProfessionalWorkRow,
     DealRow,
     DealUnderwritingRunRow,
+    ProfessionalWorkRow,
+    ProfessionalWorkSubjectRow,
     PropertyCovenantDefinitionRow,
     PropertyCovenantResultRow,
     PropertyLifecycleDealLinkRow,
@@ -148,15 +149,24 @@ async def create_surveillance_review(
         raise PropertyPerformanceConflictError("Approve the performance period first")
     if baseline_deal.property_id != prop.id or baseline_run.deal_id != baseline_deal.id:
         raise ValueError("Baseline Deal and analysis must belong to this Property")
-    work = await session.get(DealProfessionalWorkRow, period.professional_work_id)
+    work = await session.get(ProfessionalWorkRow, period.professional_work_id)
     if (
         work is None
         or work.tenant_id != prop.tenant_id
         or work.workspace_id != prop.workspace_id
-        or work.deal_id != baseline_deal.id
+        or work.deal_context_id != baseline_deal.id
     ):
         raise PropertyPerformanceConflictError(
             "The performance period is not bound to professional work for the baseline Deal"
+        )
+    property_subject = await session.scalar(select(ProfessionalWorkSubjectRow.id).where(
+        ProfessionalWorkSubjectRow.professional_work_id == work.id,
+        ProfessionalWorkSubjectRow.subject_type == "property",
+        ProfessionalWorkSubjectRow.property_id == prop.id,
+    ))
+    if property_subject is None:
+        raise PropertyPerformanceConflictError(
+            "The performance period Work does not concern this Property"
         )
     if baseline_run.status != "completed" or baseline_run.review_status != "approved":
         raise PropertyPerformanceConflictError("Surveillance requires an approved completed baseline analysis")
@@ -228,7 +238,7 @@ async def create_surveillance_review(
         source_cutoff_at=source_cutoff,
         due_at=None,
         responsible_user_id=user_id,
-        professional_work_id=period.professional_work_id,
+        professional_work_id=work.id,
     )
     version = await create_deliverable_version(
         session,

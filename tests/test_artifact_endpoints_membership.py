@@ -94,7 +94,7 @@ _MEMBER_ENDPOINTS = [
 _MEMBER_MUTATION_ENDPOINTS = [
     ("/v1/artifacts/{aid}/save-to-vault", {}),
     (
-        "/v1/artifacts/{aid}/continue-as-professional-work",
+        "/v1/artifacts/{aid}/connect-to-deal",
         {"deal_id": "not-visible", "instruction": "Continue this work."},
     ),
 ]

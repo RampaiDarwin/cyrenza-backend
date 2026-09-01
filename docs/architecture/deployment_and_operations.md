@@ -71,6 +71,8 @@ The release pipeline must enforce:
 - protected deployment environments and approvals
 - automated post-deployment smoke tests
 - documented rollback
+- commit- and environment-bound customer-data release evidence, independently
+  reviewed and reverified by production startup
 
 ## Reliability
 

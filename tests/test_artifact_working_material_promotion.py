@@ -54,7 +54,7 @@ async def test_user_promotes_working_material_into_governed_deal_work(test_clien
     }
 
     response = await test_client.post(
-        f"/v1/artifacts/{artifact_id}/continue-as-professional-work",
+        f"/v1/artifacts/{artifact_id}/connect-to-deal",
         headers=auth_headers(),
         json=payload,
     )
@@ -62,20 +62,7 @@ async def test_user_promotes_working_material_into_governed_deal_work(test_clien
     promoted = response.json()
     assert promoted["deal_id"] == deal_id
     assert promoted["already_promoted"] is False
-
-    work_response = await test_client.get(
-        f"/v1/deals/{deal_id}/professional-work/{promoted['professional_work_id']}",
-        headers=auth_headers(),
-    )
-    assert work_response.status_code == 200, work_response.text
-    work = work_response.json()["professional_work"]
-    assert work["status"] == "in_progress"
-    assert work["assignment_type"] == "other_cre_work"
-    assert work["purpose"] == payload["instruction"]
-    assert any(
-        component["component_id"] == promoted["deliverable_id"]
-        for component in work["components"]
-    )
+    assert "professional_work_id" not in promoted
 
     from cyrenza.models import ArtifactRow
 
@@ -84,17 +71,29 @@ async def test_user_promotes_working_material_into_governed_deal_work(test_clien
         artifact = await session.get(ArtifactRow, artifact_id)
         assert artifact is not None
         assert artifact.deal_id == deal_id
-        assert artifact.metadata_["material_state"] == "authoritative_deal_work"
-        assert artifact.metadata_["authoritative_deal_work"] is True
+        assert artifact.metadata_["material_state"] == "deal_connected"
+        assert artifact.metadata_["connected_to_deal"] is True
+        authority_id = artifact.metadata_["deal_connection"]["authority_assignment_id"]
+
+    work_response = await test_client.get(
+        f"/v1/professional-work/{authority_id}",
+        headers=auth_headers(),
+    )
+    assert work_response.status_code == 200, work_response.text
+    work = work_response.json()["professional_work"]
+    assert work["status"] == "in_progress"
+    assert work["assignment_type"] == "other_cre_work"
+    assert work["purpose"] == payload["instruction"]
 
     repeated = await test_client.post(
-        f"/v1/artifacts/{artifact_id}/continue-as-professional-work",
+        f"/v1/artifacts/{artifact_id}/connect-to-deal",
         headers=auth_headers(),
         json=payload,
     )
     assert repeated.status_code == 200, repeated.text
     assert repeated.json()["already_promoted"] is True
-    assert repeated.json()["professional_work_id"] == promoted["professional_work_id"]
+    assert repeated.json()["deliverable_id"] == promoted["deliverable_id"]
+    assert "professional_work_id" not in repeated.json()
 
 
 @pytest.mark.asyncio
@@ -116,7 +115,7 @@ async def test_authoritative_deal_artifact_cannot_be_promoted_again(test_client)
         await session.commit()
 
     response = await test_client.post(
-        f"/v1/artifacts/{artifact_id}/continue-as-professional-work",
+        f"/v1/artifacts/{artifact_id}/connect-to-deal",
         headers=auth_headers(),
         json={
             "deal_id": deal_id,
@@ -124,6 +123,4 @@ async def test_authoritative_deal_artifact_cannot_be_promoted_again(test_client)
         },
     )
     assert response.status_code == 409
-    assert response.json()["detail"] == (
-        "Only conversation working material can use this action"
-    )
+    assert response.json()["detail"] == ("Only conversation working material can use this action")

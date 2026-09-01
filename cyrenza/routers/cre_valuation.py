@@ -12,7 +12,8 @@ from sqlalchemy import select
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
 from cyrenza.cre.valuation import ValuationInputError, review_governed_valuation
-from cyrenza.models import DealRow, DealValuationRunRow
+from cyrenza.models import DealValuationRunRow
+from cyrenza.security.deal_access import require_deal_access
 
 router = APIRouter(tags=["cre-valuation"])
 
@@ -121,10 +122,11 @@ async def review_valuation_run(
 
 
 async def _load_deal(deal_id, auth, session):
-    deal = await session.get(DealRow, deal_id)
-    if deal is None or deal.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Deal not found")
-    return deal
+    return await require_deal_access(
+        deal_id=deal_id,
+        auth=auth,
+        session=session,
+    )
 
 
 async def _load_run(run_id, deal, auth, session):

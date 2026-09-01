@@ -35,7 +35,6 @@ from cyrenza.models import (
     DealDecisionPackageRow,
     DealPolicyEvaluationRow,
     DealPolicyExceptionRow,
-    DealRow,
     DealUnderwritingRunRow,
     FirmPolicyRuleRow,
     FirmPolicySetRow,
@@ -44,6 +43,7 @@ from cyrenza.models import (
     ProductionDeliverableVersionRow,
     WorkspaceRow,
 )
+from cyrenza.security.deal_access import require_deal_access
 
 router = APIRouter(tags=["cre-firm-policy"])
 
@@ -98,11 +98,18 @@ class PolicyVersionPatch(_StrictModel):
 
 class PolicyRulePatch(_StrictModel):
     category: str | None = Field(None, min_length=2, max_length=64)
-    rule_type: Literal[
-        "required_evidence", "threshold", "required_scenario",
-        "prohibited_condition", "escalation_trigger", "required_approval",
-        "decision_authority",
-    ] | None = None
+    rule_type: (
+        Literal[
+            "required_evidence",
+            "threshold",
+            "required_scenario",
+            "prohibited_condition",
+            "escalation_trigger",
+            "required_approval",
+            "decision_authority",
+        ]
+        | None
+    ) = None
     severity: Literal["information", "warning", "blocking"] | None = None
     title: str | None = Field(None, min_length=3, max_length=255)
     description: str | None = Field(None, min_length=3, max_length=10000)
@@ -169,7 +176,10 @@ class StandardCandidateRuleInput(_StrictModel):
 class StandardCandidateCreate(_StrictModel):
     workspace_id: str = Field(..., min_length=1, max_length=36)
     source_type: Literal[
-        "deal_precedent", "underwriting_precedent", "outcome", "production_learning",
+        "deal_precedent",
+        "underwriting_precedent",
+        "outcome",
+        "production_learning",
     ]
     source_object_id: str = Field(..., min_length=1, max_length=64)
     title: str = Field(..., min_length=3, max_length=255)
@@ -262,7 +272,33 @@ class FirmStandardSummaryResponse(BaseModel):
     activated_at: datetime | None = None
 
 
+class FirmStandardApplicabilityResponse(BaseModel):
+    deal_types: list[str] = Field(default_factory=list)
+    asset_classes: list[str] = Field(default_factory=list)
+    jurisdictions: list[str] = Field(default_factory=list)
+    firm_wide: bool = False
+
+
+class FirmStandardExpectationResponse(BaseModel):
+    title: str
+    guidance: str
+    importance: Literal["required", "attention", "guidance"]
+    how_cyrenza_applies: str
+    exception_permitted: bool = False
+    authority_role: str | None = None
+
+
+class FirmStandardPublicationResponse(BaseModel):
+    title: str
+    introduction: str
+    applicability: FirmStandardApplicabilityResponse
+    expectations: list[FirmStandardExpectationResponse]
+    application_note: str
+    version_note: str | None = None
+
+
 class FirmStandardDetailResponse(FirmStandardSummaryResponse):
+    publication: FirmStandardPublicationResponse
     rules: list[PolicyRuleResponse]
 
 
@@ -395,7 +431,8 @@ async def list_firm_standards(
     )
     country = country_code.upper() if country_code else None
     rows = [
-        row for row in rows
+        row
+        for row in rows
         if _standard_scope_matches(
             row[0].scope or {},
             deal_type=deal_type,
@@ -404,22 +441,13 @@ async def list_firm_standards(
         )
     ]
     if scope_kind:
-        rows = [
-            row for row in rows
-            if _standard_scope_kind(row[0].scope or {}) == scope_kind
-        ]
+        rows = [row for row in rows if _standard_scope_kind(row[0].scope or {}) == scope_kind]
     if policy_set_id:
         rows = [row for row in rows if row[1].id == policy_set_id]
     if effective_from:
-        rows = [
-            row for row in rows
-            if row[0].effective_from is not None and row[0].effective_from >= effective_from
-        ]
+        rows = [row for row in rows if row[0].effective_from is not None and row[0].effective_from >= effective_from]
     if effective_to:
-        rows = [
-            row for row in rows
-            if row[0].effective_to is None or row[0].effective_to <= effective_to
-        ]
+        rows = [row for row in rows if row[0].effective_to is None or row[0].effective_to <= effective_to]
     if any((rule_category, rule_type, severity, required_authority)):
         version_ids = [row[0].id for row in rows]
         rule_query = select(FirmPolicyRuleRow).where(
@@ -435,12 +463,20 @@ async def list_firm_standards(
             rule_query = rule_query.where(
                 FirmPolicyRuleRow.required_approval_role == required_authority,
             )
-        matching_version_ids = set((await session.scalars(
-            rule_query.with_only_columns(FirmPolicyRuleRow.policy_version_id),
-        )).all()) if version_ids else set()
+        matching_version_ids = (
+            set(
+                (
+                    await session.scalars(
+                        rule_query.with_only_columns(FirmPolicyRuleRow.policy_version_id),
+                    )
+                ).all()
+            )
+            if version_ids
+            else set()
+        )
         rows = [row for row in rows if row[0].id in matching_version_ids]
     total = len(rows)
-    page = rows[offset:offset + limit]
+    page = rows[offset : offset + limit]
     counts = await _standard_rule_counts(
         session,
         [version.id for version, _policy_set, _workspace in page],
@@ -452,8 +488,7 @@ async def list_firm_standards(
         "limit": limit,
         "has_more": offset + len(page) < total,
         "standards": [
-            _serialize_standard(version, policy_set, workspace, counts)
-            for version, policy_set, workspace in page
+            _serialize_standard(version, policy_set, workspace, counts) for version, policy_set, workspace in page
         ],
     }
 
@@ -479,13 +514,16 @@ async def get_firm_standard(
     counts = {
         version.id: {
             "total": len(rules),
-            "authority": sum(
-                rule.rule_type == "decision_authority" for rule in rules
-            ),
+            "authority": sum(rule.rule_type == "decision_authority" for rule in rules),
         }
     }
     return {
         **_serialize_standard(version, policy_set, workspace, counts),
+        "publication": _compose_standard_publication(
+            version=version,
+            policy_set=policy_set,
+            rules=rules,
+        ),
         "rules": [_serialize_rule(rule) for rule in rules],
     }
 
@@ -501,7 +539,10 @@ async def propose_firm_standard_candidate(
     session=Depends(get_session),
 ) -> dict[str, Any]:
     await require_workspace_member(
-        body.workspace_id, auth, session, min_role="editor",
+        body.workspace_id,
+        auth,
+        session,
+        min_role="editor",
     )
     try:
         row = await create_standard_candidate(
@@ -531,11 +572,20 @@ async def propose_firm_standard_candidate(
 async def list_firm_standard_candidates(
     workspace_id: str | None = Query(None, max_length=36),
     status: Literal[
-        "proposed", "approved", "rejected", "promoted", "withdrawn",
-    ] | None = Query(None),
+        "proposed",
+        "approved",
+        "rejected",
+        "promoted",
+        "withdrawn",
+    ]
+    | None = Query(None),
     source_type: Literal[
-        "deal_precedent", "underwriting_precedent", "outcome", "production_learning",
-    ] | None = Query(None),
+        "deal_precedent",
+        "underwriting_precedent",
+        "outcome",
+        "production_learning",
+    ]
+    | None = Query(None),
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     auth: AuthContext = Depends(get_current_user),
@@ -547,8 +597,12 @@ async def list_firm_standard_candidates(
         visible_ids = [workspace_id]
     if not visible_ids:
         return {
-            "count": 0, "total": 0, "offset": offset, "limit": limit,
-            "has_more": False, "candidates": [],
+            "count": 0,
+            "total": 0,
+            "offset": offset,
+            "limit": limit,
+            "has_more": False,
+            "candidates": [],
         }
     query = select(FirmStandardCandidateRow).where(
         FirmStandardCandidateRow.tenant_id == auth.tenant_id,
@@ -558,13 +612,21 @@ async def list_firm_standard_candidates(
         query = query.where(FirmStandardCandidateRow.status == status)
     if source_type:
         query = query.where(FirmStandardCandidateRow.source_type == source_type)
-    total = int(await session.scalar(select(func.count()).select_from(
-        query.order_by(None).subquery(),
-    )) or 0)
-    rows = list((await session.scalars(
-        query.order_by(FirmStandardCandidateRow.updated_at.desc())
-        .offset(offset).limit(limit)
-    )).all())
+    total = int(
+        await session.scalar(
+            select(func.count()).select_from(
+                query.order_by(None).subquery(),
+            )
+        )
+        or 0
+    )
+    rows = list(
+        (
+            await session.scalars(
+                query.order_by(FirmStandardCandidateRow.updated_at.desc()).offset(offset).limit(limit)
+            )
+        ).all()
+    )
     return {
         "count": len(rows),
         "total": total,
@@ -632,7 +694,10 @@ async def promote_firm_standard_candidate(
     if policy_set is None or policy_set.tenant_id != auth.tenant_id:
         raise HTTPException(404, "Target Firm Standard not found")
     await require_workspace_member(
-        policy_set.workspace_id, auth, session, min_role="admin",
+        policy_set.workspace_id,
+        auth,
+        session,
+        min_role="admin",
     )
     try:
         version, rule = await promote_standard_candidate(
@@ -659,6 +724,7 @@ async def promote_firm_standard_candidate(
     "/workspaces/{workspace_id}/firm-policy-sets",
     status_code=201,
     response_model=PolicySetResponse,
+    include_in_schema=False,
 )
 async def create_policy_set(
     workspace_id: str,
@@ -692,6 +758,7 @@ async def create_policy_set(
 @router.get(
     "/workspaces/{workspace_id}/firm-policy-sets",
     response_model=list[PolicySetResponse],
+    include_in_schema=False,
 )
 async def list_policy_sets(
     workspace_id: str,
@@ -718,6 +785,7 @@ async def list_policy_sets(
     "/workspaces/{workspace_id}/firm-policy-sets/{policy_set_id}/versions",
     status_code=201,
     response_model=PolicyVersionResponse,
+    include_in_schema=False,
 )
 async def create_policy_version(
     workspace_id: str,
@@ -753,6 +821,7 @@ async def create_policy_version(
 @router.get(
     "/workspaces/{workspace_id}/firm-policy-sets/{policy_set_id}/versions",
     response_model=list[PolicyVersionResponse],
+    include_in_schema=False,
 )
 async def list_policy_versions(
     workspace_id: str,
@@ -784,6 +853,7 @@ async def list_policy_versions(
     "/workspaces/{workspace_id}/firm-policy-sets/{policy_set_id}/versions/{version_id}/rules",
     status_code=201,
     response_model=PolicyRuleResponse,
+    include_in_schema=False,
 )
 async def create_policy_rule(
     workspace_id: str,
@@ -821,6 +891,7 @@ async def create_policy_rule(
 @router.patch(
     "/workspaces/{workspace_id}/firm-policy-sets/{policy_set_id}/versions/{version_id}",
     response_model=PolicyVersionResponse,
+    include_in_schema=False,
 )
 async def edit_policy_version_draft(
     workspace_id: str,
@@ -846,6 +917,7 @@ async def edit_policy_version_draft(
 @router.patch(
     "/workspaces/{workspace_id}/firm-policy-sets/{policy_set_id}/versions/{version_id}/rules/{rule_id}",
     response_model=PolicyRuleResponse,
+    include_in_schema=False,
 )
 async def edit_policy_rule_draft(
     workspace_id: str,
@@ -862,32 +934,32 @@ async def edit_policy_rule_draft(
     if version.status != "draft":
         raise HTTPException(409, "Activated and retired Firm Standard versions are immutable")
     rule = await session.get(FirmPolicyRuleRow, rule_id)
-    if (
-        rule is None
-        or rule.tenant_id != auth.tenant_id
-        or rule.policy_version_id != version.id
-    ):
+    if rule is None or rule.tenant_id != auth.tenant_id or rule.policy_version_id != version.id:
         raise HTTPException(404, "Firm Standard rule not found")
     changes = body.model_dump(exclude_unset=True)
     prospective = {
         "rule_type": changes.get("rule_type", rule.rule_type),
         "definition": changes.get("definition", rule.definition or {}),
         "exception_permitted": changes.get(
-            "exception_permitted", rule.exception_permitted,
+            "exception_permitted",
+            rule.exception_permitted,
         ),
         "required_approval_role": changes.get(
-            "required_approval_role", rule.required_approval_role,
+            "required_approval_role",
+            rule.required_approval_role,
         ),
     }
     try:
         validate_rule_definition(
-            prospective["rule_type"], prospective["definition"],
+            prospective["rule_type"],
+            prospective["definition"],
         )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     if prospective["exception_permitted"] and not prospective["required_approval_role"]:
         raise HTTPException(
-            422, "Exception-permitted rules require an approval role",
+            422,
+            "Exception-permitted rules require an approval role",
         )
     for field_name, value in changes.items():
         setattr(rule, field_name, value)
@@ -899,6 +971,7 @@ async def edit_policy_rule_draft(
 @router.delete(
     "/workspaces/{workspace_id}/firm-policy-sets/{policy_set_id}/versions/{version_id}/rules/{rule_id}",
     status_code=204,
+    include_in_schema=False,
 )
 async def remove_policy_rule_from_draft(
     workspace_id: str,
@@ -914,11 +987,7 @@ async def remove_policy_rule_from_draft(
     if version.status != "draft":
         raise HTTPException(409, "Activated and retired Firm Standard versions are immutable")
     rule = await session.get(FirmPolicyRuleRow, rule_id)
-    if (
-        rule is None
-        or rule.tenant_id != auth.tenant_id
-        or rule.policy_version_id != version.id
-    ):
+    if rule is None or rule.tenant_id != auth.tenant_id or rule.policy_version_id != version.id:
         raise HTTPException(404, "Firm Standard rule not found")
     await session.delete(rule)
     await session.commit()
@@ -927,6 +996,7 @@ async def remove_policy_rule_from_draft(
 @router.get(
     "/workspaces/{workspace_id}/firm-policy-sets/{policy_set_id}/versions/{from_version_id}/compare/{to_version_id}",
     response_model=PolicyVersionComparisonResponse,
+    include_in_schema=False,
 )
 async def compare_policy_versions(
     workspace_id: str,
@@ -951,15 +1021,20 @@ async def compare_policy_versions(
         comparable_left = {k: v for k, v in left_snapshot.items() if k not in {"policy_rule_id", "policy_version_id"}}
         comparable_right = {k: v for k, v in right_snapshot.items() if k not in {"policy_rule_id", "policy_version_id"}}
         if comparable_left != comparable_right:
-            changed.append({
-                "rule_code": key,
-                "from_rule": left_snapshot,
-                "to_rule": right_snapshot,
-                "changed_fields": sorted({
-                    field for field in comparable_left.keys() | comparable_right.keys()
-                    if comparable_left.get(field) != comparable_right.get(field)
-                }),
-            })
+            changed.append(
+                {
+                    "rule_code": key,
+                    "from_rule": left_snapshot,
+                    "to_rule": right_snapshot,
+                    "changed_fields": sorted(
+                        {
+                            field
+                            for field in comparable_left.keys() | comparable_right.keys()
+                            if comparable_left.get(field) != comparable_right.get(field)
+                        }
+                    ),
+                }
+            )
     return {
         "from_version": _serialize_version(left),
         "to_version": _serialize_version(right),
@@ -973,6 +1048,7 @@ async def compare_policy_versions(
 @router.post(
     "/workspaces/{workspace_id}/firm-policy-sets/{policy_set_id}/versions/{version_id}/retire",
     response_model=PolicyVersionResponse,
+    include_in_schema=False,
 )
 async def retire_policy_version(
     workspace_id: str,
@@ -990,8 +1066,7 @@ async def retire_policy_version(
     version.status = "retired"
     version.effective_to = body.effective_to or datetime.now(UTC)
     version.change_summary = (
-        f"{version.change_summary}\nRetired: {body.reason}"
-        if version.change_summary else f"Retired: {body.reason}"
+        f"{version.change_summary}\nRetired: {body.reason}" if version.change_summary else f"Retired: {body.reason}"
     )
     await session.commit()
     await session.refresh(version)
@@ -1001,6 +1076,7 @@ async def retire_policy_version(
 @router.post(
     "/workspaces/{workspace_id}/firm-policy-sets/{policy_set_id}/versions/{version_id}/activate",
     response_model=PolicyVersionDetailResponse,
+    include_in_schema=False,
 )
 async def activate_policy(
     workspace_id: str,
@@ -1031,6 +1107,7 @@ async def activate_policy(
 @router.get(
     "/workspaces/{workspace_id}/firm-policy-sets/{policy_set_id}/versions/{version_id}",
     response_model=PolicyVersionDetailResponse,
+    include_in_schema=False,
 )
 async def get_policy_version(
     workspace_id: str,
@@ -1050,6 +1127,7 @@ async def get_policy_version(
     "/deals/{deal_id}/policy-evaluations",
     status_code=201,
     response_model=list[PolicyEvaluationResponse],
+    include_in_schema=False,
 )
 async def evaluate_deal_policy(
     deal_id: str,
@@ -1088,6 +1166,7 @@ async def evaluate_deal_policy(
 @router.get(
     "/deals/{deal_id}/policy-evaluations",
     response_model=list[PolicyEvaluationResponse],
+    include_in_schema=False,
 )
 async def list_deal_policy_evaluations(
     deal_id: str,
@@ -1110,6 +1189,7 @@ async def list_deal_policy_evaluations(
     "/deals/{deal_id}/policy-evaluations/{evaluation_id}/exceptions",
     status_code=201,
     response_model=PolicyExceptionResponse,
+    include_in_schema=False,
 )
 async def request_exception(
     deal_id: str,
@@ -1140,6 +1220,7 @@ async def request_exception(
 @router.get(
     "/deals/{deal_id}/policy-evaluations/{evaluation_id}/exceptions",
     response_model=list[PolicyExceptionResponse],
+    include_in_schema=False,
 )
 async def list_policy_exceptions(
     deal_id: str,
@@ -1169,6 +1250,7 @@ async def list_policy_exceptions(
 @router.post(
     "/deals/{deal_id}/policy-evaluations/{evaluation_id}/exceptions/{exception_id}/decision",
     response_model=PolicyExceptionResponse,
+    include_in_schema=False,
 )
 async def decide_exception(
     deal_id: str,
@@ -1199,11 +1281,12 @@ async def decide_exception(
 
 
 async def _load_deal(deal_id, auth, session, *, min_role="viewer"):
-    row = await session.get(DealRow, deal_id)
-    if row is None or row.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Deal not found")
-    await require_workspace_member(row.workspace_id, auth, session, min_role=min_role)
-    return row
+    return await require_deal_access(
+        deal_id=deal_id,
+        auth=auth,
+        session=session,
+        min_role=min_role,
+    )
 
 
 async def _load_candidate(candidate_id, auth, session):
@@ -1257,11 +1340,15 @@ async def _rules(session, version_id):
 
 async def _visible_workspace_ids(auth, session) -> list[str]:
     if auth.role in {"owner", "admin", "super_admin"}:
-        return list((await session.scalars(
-            select(WorkspaceRow.id).where(
-                WorkspaceRow.tenant_id == auth.tenant_id,
-            )
-        )).all())
+        return list(
+            (
+                await session.scalars(
+                    select(WorkspaceRow.id).where(
+                        WorkspaceRow.tenant_id == auth.tenant_id,
+                    )
+                )
+            ).all()
+        )
     return await list_user_visible_workspace_ids(
         tenant_id=auth.tenant_id,
         user_id=auth.user_id,
@@ -1281,10 +1368,7 @@ def _standard_scope_matches(
         "asset_classes": asset_class,
         "countries": country_code,
     }
-    return all(
-        value is None or not scope.get(key) or value in scope[key]
-        for key, value in filters.items()
-    )
+    return all(value is None or not scope.get(key) or value in scope[key] for key, value in filters.items())
 
 
 def _standard_scope_kind(scope: dict[str, Any]) -> str:
@@ -1303,15 +1387,16 @@ async def _standard_rule_counts(
 ) -> dict[str, dict[str, int]]:
     if not version_ids:
         return {}
-    rows = list((await session.scalars(
-        select(FirmPolicyRuleRow).where(
-            FirmPolicyRuleRow.policy_version_id.in_(version_ids),
-        )
-    )).all())
-    counts = {
-        version_id: {"total": 0, "authority": 0}
-        for version_id in version_ids
-    }
+    rows = list(
+        (
+            await session.scalars(
+                select(FirmPolicyRuleRow).where(
+                    FirmPolicyRuleRow.policy_version_id.in_(version_ids),
+                )
+            )
+        ).all()
+    )
+    counts = {version_id: {"total": 0, "authority": 0} for version_id in version_ids}
     for row in rows:
         counts[row.policy_version_id]["total"] += 1
         if row.rule_type == "decision_authority":
@@ -1338,6 +1423,65 @@ def _serialize_standard(version, policy_set, workspace, counts):
         "authority_rule_count": count["authority"],
         "activated_by_user_id": version.activated_by_user_id,
         "activated_at": version.activated_at,
+    }
+
+
+def _compose_standard_publication(*, version, policy_set, rules) -> dict[str, Any]:
+    scope = dict(version.scope or {})
+    jurisdictions = [
+        *[str(value) for value in scope.get("countries", [])],
+        *[str(value) for value in scope.get("jurisdictions", [])],
+    ]
+    application_by_rule_type = {
+        "required_evidence": (
+            "Cyrenza checks that the required evidence is present and reviewed before relying on the affected work."
+        ),
+        "threshold": (
+            "Cyrenza tests the relevant calculation and brings any departure to the professional's attention."
+        ),
+        "required_scenario": ("Cyrenza includes this scenario when it is relevant to the work."),
+        "prohibited_condition": ("Cyrenza identifies this condition and does not treat it as cleared."),
+        "escalation_trigger": ("Cyrenza surfaces the trigger when the evidence or calculation meets it."),
+        "required_approval": ("Cyrenza requests the required human review and does not approve it itself."),
+        "decision_authority": (
+            "Cyrenza prepares the supporting work and preserves the decision for the authorized professional."
+        ),
+    }
+    importance = {
+        "blocking": "required",
+        "warning": "attention",
+        "information": "guidance",
+    }
+    expectations = [
+        {
+            "title": rule.title,
+            "guidance": rule.description,
+            "importance": importance.get(rule.severity, "guidance"),
+            "how_cyrenza_applies": application_by_rule_type.get(
+                rule.rule_type,
+                "Cyrenza applies this expectation when it is relevant to the work.",
+            ),
+            "exception_permitted": bool(rule.exception_permitted),
+            "authority_role": rule.required_approval_role,
+        }
+        for rule in sorted(rules, key=lambda item: item.position)
+    ]
+    return {
+        "title": policy_set.name,
+        "introduction": (policy_set.description or "The firm's authorized expectations for this professional work."),
+        "applicability": {
+            "deal_types": [str(value) for value in scope.get("deal_types", [])],
+            "asset_classes": [str(value) for value in scope.get("asset_classes", [])],
+            "jurisdictions": list(dict.fromkeys(jurisdictions)),
+            "firm_wide": _standard_scope_kind(scope) == "firm_wide",
+        },
+        "expectations": expectations,
+        "application_note": (
+            "Cyrenza applies this Standard to relevant work, preserves the evidence "
+            "and calculations behind each test, and leaves professional judgment "
+            "and decision authority with the firm."
+        ),
+        "version_note": version.change_summary,
     }
 
 

@@ -16,11 +16,11 @@ from cyrenza.cre.firm_policy import (
 from cyrenza.cre.production import (
     produce_decision_deliverable,
 )
+from cyrenza.cre.professional_work import resolve_deal_work_projection
 from cyrenza.models import (
     DealApprovalCheckpointRow,
     DealDecisionPackageRow,
     DealInvestmentDecisionRow,
-    DealProfessionalWorkRow,
     DealRow,
     DealUnderwritingRunRow,
     UserRow,
@@ -57,7 +57,6 @@ class DealDecisionTool(BaseTool):
                     "type": "string", "enum": ["list", "get", "prepare"],
                 },
                 "package_id": {"type": "string"},
-                "professional_work_id": {"type": "string"},
                 "underwriting_run_id": {"type": "string"},
                 "decision_gate_type": {"type": "string"},
                 "supporting_deal_document_ids": {
@@ -98,30 +97,34 @@ class DealDecisionTool(BaseTool):
             ).order_by(DealDecisionPackageRow.created_at.desc()).limit(100))).all())
             return ToolResult.success({"packages": [_package(row) for row in rows]})
         if action == "prepare":
-            professional_work_id = str(
-                args.get("professional_work_id")
-                or ctx.professional_work_id
-                or ""
-            ).strip()
-            if not professional_work_id:
-                return ToolResult.error(
-                    "professional_work_id is required before preparing decision materials.",
-                    code=ErrorCode.VALIDATION,
+            work = (
+                await resolve_deal_work_projection(
+                    ctx.db,
+                    deal=deal,
+                    professional_work_id=ctx.professional_work_id,
                 )
-            work = await ctx.db.scalar(select(DealProfessionalWorkRow).where(
-                DealProfessionalWorkRow.id == professional_work_id,
-                DealProfessionalWorkRow.tenant_id == ctx.tenant_id,
-                DealProfessionalWorkRow.deal_id == deal.id,
-            ))
-            if work is None or work.status in {"completed", "cancelled"}:
+                if ctx.professional_work_id
+                else None
+            )
+            if ctx.professional_work_id and (
+                work is None or work.status in {"completed", "cancelled"}
+            ):
                 return ToolResult.error(
-                    "Professional work cannot receive decision materials.",
+                    "The active Deal instruction cannot receive decision materials.",
                     code=ErrorCode.VALIDATION,
                 )
             run = None
             run_id = str(args.get("underwriting_run_id") or "").strip()
             if run_id:
-                run = await ctx.db.get(DealUnderwritingRunRow, run_id)
+                # The analysis may have been reviewed through an authenticated
+                # HTTP action while this Assistant session remained open.
+                # Always re-read the authoritative row instead of trusting a
+                # potentially stale identity-map instance.
+                run = await ctx.db.scalar(
+                    select(DealUnderwritingRunRow)
+                    .where(DealUnderwritingRunRow.id == run_id)
+                    .execution_options(populate_existing=True)
+                )
                 if run is None or run.tenant_id != ctx.tenant_id or run.deal_id != deal.id:
                     return ToolResult.error("Approved Deal analysis not found.", code=ErrorCode.NOT_FOUND)
                 existing = await ctx.db.scalar(select(DealDecisionPackageRow).where(
@@ -202,7 +205,7 @@ class DealDecisionTool(BaseTool):
                     decision_artifact=result.artifact,
                     underwriting_memo_artifact=result.underwriting_memo_artifact,
                     user_id=ctx.user_id, policy_evaluations=policy,
-                    professional_work_id=work.id,
+                    professional_work_id=(work.id if work is not None else None),
                 )
                 await ctx.db.commit()
                 return ToolResult.success(await _detail(ctx, result.package), preview_text="Decision package prepared")

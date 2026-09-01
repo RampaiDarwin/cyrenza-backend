@@ -23,7 +23,6 @@ from cyrenza.models import (
     DealDecisionPackageRow,
     DealDocumentRow,
     DealProductionDeliverableRow,
-    DealProfessionalWorkRow,
     DealRow,
     DealUnderwritingRunRow,
     DeliverableAcceptanceRow,
@@ -34,6 +33,8 @@ from cyrenza.models import (
     ProductionDeliverableVersionRow,
     ProductionLearningEventRow,
     ProductionRoleCostRateRow,
+    ProfessionalWorkComponentRow,
+    ProfessionalWorkRow,
     VaultFileRow,
 )
 
@@ -143,9 +144,22 @@ async def create_deliverable(
         raise ValueError("Acceptance requirements must be unique")
     if due_at and source_cutoff_at and due_at < source_cutoff_at:
         raise ValueError("due_at cannot precede source_cutoff_at")
+    from cyrenza.cre.professional_work import attach_component, ensure_deal_production_work
+
+    work = await ensure_deal_production_work(
+        session,
+        deal=deal,
+        user_id=user_id,
+        professional_work_id=professional_work_id,
+        assignment_type="other_cre_work",
+        title=title,
+        purpose=f"Produce {title} within the agreed evidence and responsibility boundary.",
+        expected_outputs=[deliverable_type],
+    )
     row = DealProductionDeliverableRow(
         tenant_id=deal.tenant_id,
         workspace_id=deal.workspace_id,
+        professional_work_id=work.id,
         deal_id=deal.id,
         property_id=deal.property_id,
         deliverable_type=deliverable_type,
@@ -164,21 +178,14 @@ async def create_deliverable(
     )
     session.add(row)
     await session.flush()
-    if professional_work_id:
-        from cyrenza.cre.professional_work import attach_component
-        from cyrenza.models import DealProfessionalWorkRow
-
-        work = await session.get(DealProfessionalWorkRow, professional_work_id)
-        if work is None or work.tenant_id != deal.tenant_id or work.deal_id != deal.id:
-            raise ProductionNotFoundError("Professional work does not belong to this Deal")
-        await attach_component(
-            session,
-            work=work,
-            component_type="deliverable",
-            component_id=row.id,
-            role="output",
-            user_id=user_id,
-        )
+    await attach_component(
+        session,
+        work=work,
+        component_type="deliverable",
+        component_id=row.id,
+        role="output",
+        user_id=user_id,
+    )
     return row
 
 
@@ -194,7 +201,30 @@ async def create_deliverable_version(
     change_summary: str | None,
     produced_by: str,
     manual_production_intervention_count: int | None = None,
+    submit_for_review: bool = True,
 ) -> ProductionDeliverableVersionRow:
+    owning_work = list(
+        (
+            await session.scalars(
+                select(ProfessionalWorkRow)
+                .where(
+                    ProfessionalWorkRow.id.in_(
+                        select(
+                            ProfessionalWorkComponentRow.professional_work_id,
+                        ).where(ProfessionalWorkComponentRow.deliverable_id == deliverable.id)
+                    ),
+                )
+                .order_by(ProfessionalWorkRow.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).all()
+    )
+    if any(work.status in {"in_review", "accepted", "cancelled"} for work in owning_work):
+        raise ProductionConflictError(
+            "Return submitted Work for correction before producing a replacement output",
+        )
+    await session.refresh(deliverable, with_for_update=True)
     if deliverable.status in {"accepted", "cancelled"}:
         raise ProductionConflictError("Accepted or cancelled deliverables cannot receive a new version")
     versions = list(
@@ -208,6 +238,10 @@ async def create_deliverable_version(
         ).all()
     )
     next_version = versions[0].version + 1 if versions else 1
+    if deliverable.deal_id is None:
+        raise ProductionConflictError(
+            "Deal deliverables require an authoritative Deal context",
+        )
     source_snapshot = await capture_deal_source_snapshot(
         session,
         deal_id=deliverable.deal_id,
@@ -246,21 +280,12 @@ async def create_deliverable_version(
         production_metadata=production_metadata,
         change_summary=change_summary,
         produced_by=produced_by,
-        manual_production_intervention_count=(
-            manual_production_intervention_count
-        ),
+        manual_production_intervention_count=(manual_production_intervention_count),
         created_by_user_id=user_id,
     )
     session.add(row)
-    deliverable.status = "in_review"
+    deliverable.status = "in_review" if submit_for_review else "draft"
     await session.flush()
-    await _sync_deliverable_professional_work(
-        session,
-        deliverable=deliverable,
-        user_id=user_id,
-        status="in_review",
-        change_summary=f"Deliverable version {next_version} produced for review",
-    )
     return row
 
 
@@ -678,17 +703,6 @@ async def accept_deliverable_version(
     version.status = decision
     deliverable.status = "accepted" if decision in {"accepted", "accepted_with_exceptions"} else "returned"
     await session.flush()
-    await _sync_deliverable_professional_work(
-        session,
-        deliverable=deliverable,
-        user_id=user_id,
-        status=(
-            "completed"
-            if decision in {"accepted", "accepted_with_exceptions"}
-            else "in_progress"
-        ),
-        change_summary=f"Deliverable {decision.replace('_', ' ')}",
-    )
     session.add(
         ProductionLearningEventRow(
             tenant_id=version.tenant_id,
@@ -711,47 +725,6 @@ async def accept_deliverable_version(
     )
     await session.flush()
     return AcceptanceResult(acceptance=acceptance, manifest=manifest)
-
-
-async def _sync_deliverable_professional_work(
-    session: AsyncSession,
-    *,
-    deliverable: DealProductionDeliverableRow,
-    user_id: str,
-    status: str,
-    change_summary: str,
-) -> None:
-    """Keep owning professional instructions aligned with deliverable state."""
-    from cyrenza.cre.professional_work import transition_professional_work
-    from cyrenza.models import (
-        DealProfessionalWorkComponentRow,
-        DealProfessionalWorkRow,
-        DealRow,
-    )
-
-    links = list((await session.scalars(select(
-        DealProfessionalWorkComponentRow,
-    ).where(
-        DealProfessionalWorkComponentRow.deliverable_id == deliverable.id,
-        DealProfessionalWorkComponentRow.role == "output",
-    ))).all())
-    if not links:
-        return
-    deal = await session.get(DealRow, deliverable.deal_id)
-    if deal is None:
-        return
-    for link in links:
-        work = await session.get(DealProfessionalWorkRow, link.professional_work_id)
-        if work is None or work.status in {"completed", "cancelled"}:
-            continue
-        await transition_professional_work(
-            session,
-            work=work,
-            deal=deal,
-            user_id=user_id,
-            status=status,
-            change_summary=change_summary,
-        )
 
 
 async def build_responsibility_manifest(
@@ -1130,8 +1103,14 @@ async def produce_decision_deliverable(
         if existing is not None:
             return existing
     if professional_work_id:
-        work = await session.get(DealProfessionalWorkRow, professional_work_id)
-        if work is None or work.tenant_id != deal.tenant_id or work.deal_id != deal.id:
+        from cyrenza.cre.professional_work import resolve_deal_work_projection
+
+        work = await resolve_deal_work_projection(
+            session,
+            deal=deal,
+            professional_work_id=professional_work_id,
+        )
+        if work is None:
             raise ValueError("Professional work does not belong to the active Deal")
     else:
         # Direct product API calls may open the assignment transactionally;
@@ -1152,6 +1131,17 @@ async def produce_decision_deliverable(
             expected_outputs=["decision_package", "decision_memo"],
             source_cutoff_at=package.submitted_at,
             owner_user_id=user_id,
+        )
+    if work.status == "scoped":
+        from cyrenza.cre.professional_work import transition_professional_work
+
+        await transition_professional_work(
+            session,
+            work=work,
+            deal=deal,
+            user_id=user_id,
+            status="in_progress",
+            change_summary="Decision materials production started",
         )
     deliverable = await create_deliverable(
         session,
@@ -1190,9 +1180,7 @@ async def produce_decision_deliverable(
         output_context={
             "decision_package_id": package.id,
             "underwriting_run_id": underwriting_run.id if underwriting_run else None,
-            "underwriting_memo_artifact_id": (
-                underwriting_memo_artifact.id if underwriting_memo_artifact else None
-            ),
+            "underwriting_memo_artifact_id": (underwriting_memo_artifact.id if underwriting_memo_artifact else None),
             "recommendation": package.recommendation,
             "conditions": package.conditions,
         },
@@ -1200,9 +1188,7 @@ async def produce_decision_deliverable(
         production_metadata={
             "policy_evaluation_ids": [row.id for row in policy_evaluations],
             "decision_memo_artifact_id": decision_artifact.id,
-            "underwriting_memo_artifact_id": (
-                underwriting_memo_artifact.id if underwriting_memo_artifact else None
-            ),
+            "underwriting_memo_artifact_id": (underwriting_memo_artifact.id if underwriting_memo_artifact else None),
         },
         change_summary="Initial Decision package production",
         produced_by="cyrenza",
@@ -1261,73 +1247,3 @@ async def produce_decision_deliverable(
     package.policy_evaluation_ids = [row.id for row in policy_evaluations]
     await session.flush()
     return version
-
-
-async def accept_final_decision_deliverable(
-    session: AsyncSession,
-    *,
-    package: DealDecisionPackageRow,
-    user_id: str,
-    role: str,
-    rationale: str,
-    policy_evaluations: list[Any],
-) -> DeliverableAcceptanceRow | None:
-    """Final institutional Decision accepts the exact produced package version."""
-    if not package.production_version_id or not package.production_deliverable_id:
-        return None
-    version = await session.get(ProductionDeliverableVersionRow, package.production_version_id)
-    deliverable = await session.get(DealProductionDeliverableRow, package.production_deliverable_id)
-    if version is None or deliverable is None:
-        return None
-    package.policy_evaluation_ids = list(
-        dict.fromkeys(
-            [
-                *(package.policy_evaluation_ids or []),
-                *(row.id for row in policy_evaluations),
-            ]
-        )
-    )
-    policy_evaluation = await create_evaluation(
-        session,
-        version=version,
-        evaluation_type="policy_compliance",
-        evaluator_type="policy_engine",
-        evaluator_id="firm-policy-final",
-        user_id=user_id,
-    )
-    await complete_evaluation(
-        session,
-        evaluation=policy_evaluation,
-        status=(
-            "passed" if all(row.status == "passed" for row in policy_evaluations) else "requires_exception_approval"
-        ),
-        summary="Final Decision-phase Firm Policy evaluation completed.",
-        metrics={"policy_evaluations": [{"evaluation_id": row.id, "status": row.status} for row in policy_evaluations]},
-    )
-    judgment = await create_evaluation(
-        session,
-        version=version,
-        evaluation_type="professional_judgment",
-        evaluator_type="human",
-        evaluator_id=user_id,
-        user_id=user_id,
-    )
-    await complete_evaluation(
-        session,
-        evaluation=judgment,
-        status="passed",
-        summary="The authorized institutional Decision was recorded.",
-        metrics={"decision_package_id": package.id},
-    )
-    version.status = "ready_for_acceptance"
-    deliverable.status = "ready_for_acceptance"
-    result = await accept_deliverable_version(
-        session,
-        version=version,
-        deliverable=deliverable,
-        user_id=user_id,
-        accepted_by_role=role,
-        decision="accepted",
-        note=rationale,
-    )
-    return result.acceptance

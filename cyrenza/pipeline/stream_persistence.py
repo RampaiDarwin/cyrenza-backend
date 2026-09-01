@@ -4,10 +4,13 @@ Each long-running streaming turn writes checkpoint state to
 ``streaming_message_snapshots`` so the FE can recover the partial
 output across tab close + reload + Redis-TTL-expiry. The hot path
 calls :func:`update_snapshot` on a throttle (every ~5 seconds OR
-~500 new chars) so DB load stays bounded; turn finalisation calls
+~500 new chars) so DB load stays bounded; PostgreSQL checkpoints use
+an independently committed worker transaction so a long-running chat
+request cannot hide its own recovery state. Turn finalisation calls
 :func:`finalize_snapshot` to flip the row to ``completed``;
 mid-turn cancellation calls :func:`mark_snapshot_interrupted` for
-audit + observability.
+audit + observability. A durable recovery sweep converts abandoned
+``streaming`` rows to ``interrupted`` after a process exit.
 
 All writes are best-effort. A snapshot-write failure must NEVER break
 the streaming response or the canonical end-of-turn ``MessageRow``
@@ -16,10 +19,11 @@ secondary checkpoint; degraded persistence here is acceptable.
 
 Implementation notes
 --------------------
-* Uses raw async SQLAlchemy session passed in by the caller (not a
-  separate session factory) so writes batch into the same transaction
-  as the primary pipeline state. The snapshot row is committed when
-  the caller's outer transaction commits.
+* The initial row and terminal completion remain cohesive with the
+  canonical turn transaction. Incremental PostgreSQL checkpoints and
+  interruption markers use the worker session factory and commit
+  independently. SQLite tests retain the caller session because the
+  in-memory database is connection-local.
 * Throttle state is per-stream — a small dict keyed by ``stream_id``
   holds last-flushed state. Cleared at finalize / interrupt.
 * Postgres UPSERT used on the start path so that re-entering the
@@ -30,11 +34,17 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
-from sqlalchemy import text
+from sqlalchemy import func, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from cyrenza.db_typing import affected_rows
+from cyrenza.models import StreamingMessageSnapshotRow
 
 logger = structlog.get_logger(__name__)
 
@@ -60,11 +70,47 @@ def _encode_json(val: Any) -> str | None:
 # Lives in-process; cleared at finalize / interrupt. A handful of
 # keys at any time (one per active stream); no leak risk for normal
 # traffic.
-_throttle_state: dict[str, dict[str, float]] = {}
+_throttle_state: dict[str, dict[str, Any]] = {}
 
 # Tunables — could move to settings, but the values are uncontroversial.
 _FLUSH_INTERVAL_SECONDS = 5.0
 _FLUSH_CHAR_DELTA = 500
+STREAM_SNAPSHOT_STALE_AFTER_SECONDS = 300
+
+
+@asynccontextmanager
+async def _checkpoint_session(
+    request_session: AsyncSession,
+) -> AsyncIterator[tuple[AsyncSession, bool]]:
+    """Yield the session used for a recoverable checkpoint.
+
+    PostgreSQL receives a short worker transaction which commits before the
+    method returns. This is the essential recovery property: another request
+    can observe the checkpoint even while the model turn's main transaction
+    remains open. In-memory SQLite tests must use the caller's connection.
+    """
+
+    if request_session.get_bind().dialect.name != "postgresql":
+        yield request_session, False
+        return
+
+    try:
+        from cyrenza.db import get_worker_session_factory
+
+        factory = get_worker_session_factory()
+    except (AssertionError, RuntimeError):
+        # Import-time/unit contexts may not have initialized the application
+        # factories. Falling back preserves best-effort semantics.
+        yield request_session, False
+        return
+
+    async with factory() as writer:
+        try:
+            yield writer, True
+            await writer.commit()
+        except BaseException:
+            await writer.rollback()
+            raise
 
 
 async def start_snapshot(
@@ -129,6 +175,8 @@ async def start_snapshot(
         _throttle_state[stream_id] = {
             "last_flush_ts": time.monotonic(),
             "last_flush_chars": 0,
+            "tenant_id": tenant_id,
+            "user_id": user_id,
         }
     # rationale: snapshot persistence is best-effort; never break the stream
     except Exception as e:
@@ -166,20 +214,33 @@ async def update_snapshot(
             return False  # throttled
 
     try:
-        await session.execute(
-            text(
-                "UPDATE streaming_message_snapshots SET "
-                "  content = :content, tool_calls = :tc, "
-                "  thinking_content = :think, updated_at = CURRENT_TIMESTAMP "
-                "WHERE stream_id = :sid AND status = 'streaming'"
-            ),
-            {
-                "content": content,
-                "tc": _encode_json(tool_calls),
-                "think": thinking_content,
-                "sid": stream_id,
-            },
-        )
+        tenant_id = str((state or {}).get("tenant_id") or "")
+        user_id = str((state or {}).get("user_id") or "")
+        async with _checkpoint_session(session) as (writer, _independent):
+            predicates = [
+                StreamingMessageSnapshotRow.stream_id == stream_id,
+                StreamingMessageSnapshotRow.status == "streaming",
+            ]
+            if tenant_id:
+                predicates.append(
+                    StreamingMessageSnapshotRow.tenant_id == tenant_id,
+                )
+            if user_id:
+                predicates.append(
+                    StreamingMessageSnapshotRow.user_id == user_id,
+                )
+            result = await writer.execute(
+                update(StreamingMessageSnapshotRow)
+                .where(*predicates)
+                .values(
+                    content=content,
+                    tool_calls=tool_calls,
+                    thinking_content=thinking_content,
+                    updated_at=func.now(),
+                ),
+            )
+            if affected_rows(result) == 0:
+                return False
         if state is not None:
             state["last_flush_ts"] = now_mono
             state["last_flush_chars"] = len(content)
@@ -251,26 +312,32 @@ async def mark_snapshot_interrupted(
     than losing the partial output.
     """
     try:
-        if final_content is not None:
-            await session.execute(
-                text(
-                    "UPDATE streaming_message_snapshots SET "
-                    "  content = :content, "
-                    "  status = 'interrupted', "
-                    "  updated_at = CURRENT_TIMESTAMP "
-                    "WHERE stream_id = :sid AND status = 'streaming'"
-                ),
-                {"content": final_content, "sid": stream_id},
+        state = _throttle_state.get(stream_id) or {}
+        tenant_id = str(state.get("tenant_id") or "")
+        user_id = str(state.get("user_id") or "")
+        predicates = [
+            StreamingMessageSnapshotRow.stream_id == stream_id,
+            StreamingMessageSnapshotRow.status == "streaming",
+        ]
+        if tenant_id:
+            predicates.append(
+                StreamingMessageSnapshotRow.tenant_id == tenant_id,
             )
-        else:
-            await session.execute(
-                text(
-                    "UPDATE streaming_message_snapshots SET "
-                    "  status = 'interrupted', "
-                    "  updated_at = CURRENT_TIMESTAMP "
-                    "WHERE stream_id = :sid AND status = 'streaming'"
-                ),
-                {"sid": stream_id},
+        if user_id:
+            predicates.append(
+                StreamingMessageSnapshotRow.user_id == user_id,
+            )
+        values: dict[str, object] = {
+            "status": "interrupted",
+            "updated_at": func.now(),
+        }
+        if final_content is not None:
+            values["content"] = final_content
+        async with _checkpoint_session(session) as (writer, _independent):
+            await writer.execute(
+                update(StreamingMessageSnapshotRow)
+                .where(*predicates)
+                .values(**values),
             )
     # rationale: best-effort; never re-raise from cancel handlers
     except Exception as e:
@@ -280,6 +347,50 @@ async def mark_snapshot_interrupted(
         )
     finally:
         _throttle_state.pop(stream_id, None)
+
+
+async def recover_stale_stream_snapshots(
+    *,
+    session: AsyncSession | None = None,
+    stale_after_seconds: int = STREAM_SNAPSHOT_STALE_AFTER_SECONDS,
+) -> int:
+    """Mark snapshots abandoned by process death as interrupted.
+
+    A live stream refreshes ``updated_at`` at least every five seconds while
+    text or structured results arrive. Five minutes is deliberately generous
+    enough to avoid reclaiming slow provider/tool intervals while ensuring a
+    crashed process never leaves the product claiming work is still running.
+    """
+
+    owns_session = session is None
+    if owns_session:
+        from cyrenza.db import get_worker_session_factory
+
+        session = get_worker_session_factory()()
+    assert session is not None
+    cutoff = datetime.now(UTC) - timedelta(seconds=max(30, stale_after_seconds))
+    try:
+        result = await session.execute(
+            update(StreamingMessageSnapshotRow)
+            .where(
+                StreamingMessageSnapshotRow.status == "streaming",
+                StreamingMessageSnapshotRow.updated_at < cutoff,
+            )
+            .values(status="interrupted", updated_at=func.now()),
+        )
+        recovered = affected_rows(result)
+        if owns_session:
+            await session.commit()
+        if recovered:
+            logger.warning("stale_stream_snapshots_recovered", count=recovered)
+        return recovered
+    except BaseException:
+        if owns_session:
+            await session.rollback()
+        raise
+    finally:
+        if owns_session:
+            await session.close()
 
 
 async def fetch_snapshot(

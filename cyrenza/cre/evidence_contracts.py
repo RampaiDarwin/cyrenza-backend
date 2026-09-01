@@ -12,7 +12,7 @@ from typing import Any
 
 from cyrenza.cre.taxonomy import DOCUMENT_KINDS
 
-SYSTEM_EVIDENCE_CONTRACT_VERSION = "2026-08-24.2"
+SYSTEM_EVIDENCE_CONTRACT_VERSION = "2026-08-31.1"
 
 
 @dataclass(frozen=True)

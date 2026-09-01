@@ -19,6 +19,8 @@ a staging deploy booting on the publicly-known default JWT secret).
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from cyrenza.config import Settings
 
 _KNOWN_INSECURE_JWT_SECRETS = frozenset({
@@ -42,6 +44,27 @@ def assert_production_secrets_configured(settings: Settings) -> None:
         return
 
     failures: list[str] = []
+
+    if settings.environment == "production":
+        evidence_manifest = getattr(settings, "customer_data_release_manifest", "")
+        release_commit = getattr(settings, "release_commit_sha", "")
+        if not evidence_manifest:
+            failures.append("CUSTOMER_DATA_RELEASE_MANIFEST is required")
+        if not release_commit:
+            failures.append("RELEASE_COMMIT_SHA is required")
+        if evidence_manifest and release_commit:
+            from cyrenza.security.customer_data_release import (
+                verify_customer_data_release,
+            )
+
+            try:
+                verify_customer_data_release(
+                    Path(evidence_manifest),
+                    expected_commit=release_commit,
+                    expected_environment=settings.environment,
+                )
+            except ValueError as exc:
+                failures.append(f"customer-data release evidence rejected: {exc}")
 
     auth_provider = getattr(settings, "auth_provider", "local")
     if auth_provider != "auth0":
@@ -84,6 +107,23 @@ def assert_production_secrets_configured(settings: Settings) -> None:
         failures.append(
             "OUTBOUND_HTTP_PROXY is empty — deployed environments require "
             "controlled egress for agent-supplied URLs"
+        )
+
+    if getattr(settings, "metrics_enabled", False):
+        if getattr(settings, "metrics_allow_unauthenticated", False):
+            failures.append(
+                "METRICS_ALLOW_UNAUTHENTICATED must be false in deployed environments"
+            )
+        if not getattr(settings, "metrics_bearer_token", ""):
+            failures.append("METRICS_BEARER_TOKEN is required when metrics are enabled")
+        if not getattr(settings, "metrics_tenant_hash_secret", ""):
+            failures.append(
+                "METRICS_TENANT_HASH_SECRET is required for pseudonymous tenant labels"
+            )
+
+    if not getattr(settings, "require_weaviate_at_startup", False):
+        failures.append(
+            "REQUIRE_WEAVIATE_AT_STARTUP must be true in deployed environments"
         )
 
     if getattr(settings, "vault_malware_scan_mode", "structural") != "clamav":

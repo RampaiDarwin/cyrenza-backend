@@ -25,7 +25,10 @@ from cyrenza.pipeline.events import (
     token_budget_warning,
     tool_result_event,
 )
-from cyrenza.pipeline.presentation import project_assistant_tool_call
+from cyrenza.pipeline.presentation import (
+    project_assistant_results,
+    public_assistant_result_id,
+)
 
 STREAM = "test-stream-001"
 
@@ -50,8 +53,8 @@ class TestMessageStart:
         assert msg["content"] == []
 
 
-def test_persisted_tool_call_uses_same_bounded_customer_contract() -> None:
-    projected = project_assistant_tool_call({
+def test_persisted_tool_call_yields_only_a_finished_customer_result() -> None:
+    projected = project_assistant_results([{
         "id": "tool-1",
         "name": "deal_workspace",
         "input": {"query": "private model input"},
@@ -70,22 +73,20 @@ def test_persisted_tool_call_uses_same_bounded_customer_contract() -> None:
             }],
             "html": "<script>alert(1)</script>",
         },
-    })
+    }])
 
-    assert projected == {
-        "tool_use_id": "tool-1",
-        "tool_name": "deal_workspace",
-        "display_label": "Finding Deals",
-        "is_error": False,
-        "execution_time_ms": 17.3,
-        "full_size_bytes": 1234,
+    assert projected == [{
+        "result_id": public_assistant_result_id(
+            {"id": "tool-1"}, {"kind": "collection", "title": "Deals"},
+        ),
+        "kind": "presentation",
         "presentation": {
             "kind": "collection",
             "title": "Deals",
             "columns": [{"key": "deal", "label": "Deal"}],
             "rows": [{"values": {"deal": "Northbank"}}],
         },
-    }
+    }]
 
 
 class TestContentBlockStart:
@@ -206,6 +207,116 @@ class TestToolResultEvent:
         }
         assert "output" not in evt.data
 
+    def test_professional_result_is_identical_live_and_after_reload(self):
+        presentation = {
+            "kind": "analysis",
+            "title": "Acquisition economics",
+            "summary": "Base case using reviewed evidence.",
+            "metrics": [{
+                "key": "going_in_cap_rate",
+                "label": "Going-in cap rate",
+                "value": 0.082,
+                "unit": "%",
+                "value_kind": "calculation",
+                "reference": {
+                    "kind": "deal",
+                    "id": "deal-1",
+                    "title": "Northbank acquisition",
+                    "href": "/deals/deal-1",
+                    "private": {"must_not": "leak"},
+                },
+            }],
+            "html": "<script>unsafe</script>",
+        }
+        live = tool_result_event(
+            STREAM, "tu-analysis", "deal_workspace", {}, "private raw output",
+            is_error=False, execution_time_ms=5, presentation=presentation,
+        )
+        reloaded = project_assistant_results([{
+            "id": "tu-analysis",
+            "name": "deal_workspace",
+            "presentation": presentation,
+        }])[0]
+
+        assert live.data["presentation"] == reloaded["presentation"]
+        assert live.data["presentation"] == {
+            "kind": "analysis",
+            "title": "Acquisition economics",
+            "summary": "Base case using reviewed evidence.",
+            "metrics": [{
+                "key": "going_in_cap_rate",
+                "label": "Going-in cap rate",
+                "value": 0.082,
+                "unit": "%",
+                "value_kind": "calculation",
+                "reference": {
+                    "kind": "deal",
+                    "id": "deal-1",
+                    "title": "Northbank acquisition",
+                    "href": "/deals/deal-1",
+                },
+            }],
+        }
+
+    def test_internal_professional_work_reference_is_rejected(self):
+        presentation = {
+            "kind": "resource",
+            "title": "Acquisition screening",
+            "summary": "Advance subject to property-tax verification.",
+            "reference": {
+                "kind": "professional_work",
+                "id": "work-brief-1",
+                "title": "Acquisition screening",
+                "href": "/work/work-brief-1",
+            },
+        }
+        live = tool_result_event(
+            STREAM, "tu-brief", "professional_work", {}, "private raw output",
+            is_error=False, execution_time_ms=5, presentation=presentation,
+        )
+        reloaded = project_assistant_results([{
+            "id": "tu-brief",
+            "name": "professional_work",
+            "presentation": presentation,
+        }])
+
+        assert "presentation" not in live.data
+        assert reloaded == []
+
+    def test_tabular_schedule_is_identical_live_and_after_reload(self):
+        presentation = {
+            "kind": "schedule",
+            "title": "Lender proposal comparison",
+            "summary": "Source-connected CRE work",
+            "columns": [
+                {"key": "lender", "label": "Lender"},
+                {"key": "rate", "label": "Rate", "private": "remove"},
+            ],
+            "rows": [{
+                "id": "row-1",
+                "values": {"lender": "Alpha Bank", "rate": 0.0525, "secret": "remove"},
+            }],
+            "reference": {
+                "kind": "tabular",
+                "id": "review-1",
+                "title": "Lender proposal comparison",
+                "href": "/home?tabular=review-1",
+            },
+            "presentation_id": "tabular:review-1:v4",
+        }
+        live = tool_result_event(
+            STREAM, "tu-tabular", "deal_review", {}, "private grid output",
+            is_error=False, execution_time_ms=5, presentation=presentation,
+        )
+        reloaded = project_assistant_results([{
+            "id": "tu-tabular", "name": "deal_review", "presentation": presentation,
+        }])[0]
+
+        assert live.data["presentation"] == reloaded["presentation"]
+        assert live.data["presentation"]["rows"][0]["values"] == {
+            "lender": "Alpha Bank", "rate": 0.0525,
+        }
+
     def test_input_not_in_payload(self):
         """Same wire change — `input` is also not on the SSE payload.
         The FE renders `display_label` instead, which already carries
@@ -243,7 +354,7 @@ class TestToolResultEvent:
             "download_url": "/v1/artifacts/artifact-1/download",
             "size_bytes": 1024,
             "artifact_type": "cre_investment_memo",
-            "material_state": "conversation_working_material",
+            "actions": ["save_to_vault", "connect_to_deal"],
         }
         assert "output" not in evt.data
 

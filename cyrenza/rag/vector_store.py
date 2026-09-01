@@ -931,7 +931,12 @@ class VectorStore:
             logger.error(f"Failed to delete vectors: {e}")
             return 0
 
-    async def list_source_ids(self, tenant_id: str) -> set[str]:
+    async def list_source_ids(
+        self,
+        tenant_id: str,
+        *,
+        source_type: str | None = None,
+    ) -> set[str]:
         """Return the distinct ``source_id`` values stored in Weaviate for
         a tenant. Phase 7 H3: used by the vault reconciler to detect
         orphan chunks whose VaultFileRow is hard-deleted (e.g. Postgres
@@ -961,18 +966,20 @@ class VectorStore:
             # a reasonable connection and caps memory at ~50 KB per page.
             iterator = collection.iterator(
                 include_vector=False,
-                return_properties=["source_id"],
+                return_properties=["source_id", "source_type", "tenant_id"],
             )
             for obj in iterator:
                 props = getattr(obj, "properties", None) or {}
                 src = props.get("source_id")
-                if src:
-                    seen.add(str(src))
-                    # Native tenancy prevents over-read. Keep the metadata
-                    # check as defense in depth against malformed objects.
                 _tid = props.get("tenant_id")
                 if _tid and _tid != tenant_id:
-                    seen.discard(str(src))
+                    continue
+                if source_type is not None and str(
+                    props.get("source_type") or "",
+                ) != source_type:
+                    continue
+                if src:
+                    seen.add(str(src))
             return seen
 
         try:

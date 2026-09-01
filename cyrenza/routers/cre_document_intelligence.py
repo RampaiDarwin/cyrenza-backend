@@ -29,6 +29,7 @@ from cyrenza.models import (
     DocumentCandidateFactSourceRow,
     VaultFileRow,
 )
+from cyrenza.security.deal_access import require_deal_access
 
 router = APIRouter(tags=["CRE Document Intelligence"])
 
@@ -406,13 +407,13 @@ async def _load_deal(
     deal_id: str,
     min_role: str = "viewer",
 ) -> DealRow:
-    deal = await session.get(DealRow, deal_id)
-    if deal is None or deal.tenant_id != auth.tenant_id or deal.status == "archived":
-        raise HTTPException(404, "Deal not found")
-    await require_workspace_member(
-        deal.workspace_id, auth, session, min_role=min_role,
+    return await require_deal_access(
+        deal_id=deal_id,
+        auth=auth,
+        session=session,
+        min_role=min_role,
+        allow_archived=False,
     )
-    return deal
 
 
 async def _load_document(

@@ -47,10 +47,26 @@ class TestRegexShortcircuit:
         )
         assert result is None
 
-    def test_short_but_nontrivial_goes_to_llm(self):
-        # > 15 chars, not in the ack list → needs LLM
+    def test_self_contained_cre_question_starts_without_classifier_latency(self):
         result = _regex_shortcircuit("what is a cap rate")
-        assert result is None
+        assert result is not None
+        assert result.intent == "question"
+        assert result.source == "regex_shortcircuit"
+
+    @pytest.mark.parametrize(
+        "message",
+        (
+            "What changed in this Deal?",
+            "Explain the attached lease amendment.",
+            "What does our acquisition Standard require?",
+            "Where is the rent roll in Vault?",
+        ),
+    )
+    def test_customer_context_questions_still_receive_tool_intent_classification(
+        self,
+        message: str,
+    ):
+        assert _regex_shortcircuit(message) is None
 
     def test_empty_string_is_chat(self):
         result = _regex_shortcircuit("")

@@ -84,6 +84,11 @@ _ALLOWLIST: dict[str, tuple[Category, str]] = {
         "Header-based dev auth bypass; must be opt-in even in "
         "development so a staging deploy can never inherit it.",
     ),
+    "metrics_allow_unauthenticated": (
+        "env_control",
+        "The operational metrics endpoint is authenticated by default; only "
+        "an explicitly isolated local environment may opt out.",
+    ),
 
     # --- Env control (not features) -----------------------------------
     "debug": (

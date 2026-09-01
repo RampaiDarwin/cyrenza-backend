@@ -7,14 +7,12 @@ from typing import Any
 
 from sqlalchemy import select
 
-from cyrenza.cre.professional_work import list_work_components
+from cyrenza.cre.work_authority import list_acceptances, work_completion_standard
 from cyrenza.models import (
     DealDiligenceIssueRow,
     DealDocumentInterpretationRunRow,
     DealProductionDeliverableRow,
     DealProductionExceptionRow,
-    DealProfessionalWorkRow,
-    DealTabularReviewRow,
     DealUnderwritingRunRow,
     DealValuationRunRow,
     DeliverableAcceptanceRow,
@@ -22,17 +20,28 @@ from cyrenza.models import (
     EvaluationFindingRow,
     HumanReviewSessionRow,
     ProductionDeliverableVersionRow,
+    ProfessionalWorkComponentRow,
+    ProfessionalWorkDocumentInterpretationRunRow,
+    ProfessionalWorkOutputAcceptanceRow,
+    ProfessionalWorkOutputRow,
+    ProfessionalWorkRow,
+    TabularTableRow,
 )
 
 
 async def evaluate_professional_assignment(
     session,
     *,
-    work: DealProfessionalWorkRow,
+    work: ProfessionalWorkRow,
 ) -> dict[str, Any]:
     """Evaluate whether one bounded assignment was actually completed safely."""
 
-    components = await list_work_components(session, work=work)
+    components = list((await session.scalars(
+        select(ProfessionalWorkComponentRow)
+        .where(ProfessionalWorkComponentRow.professional_work_id == work.id)
+        .order_by(ProfessionalWorkComponentRow.created_at)
+    )).all())
+    acceptances = await list_acceptances(session, work=work)
     component_types = Counter(row.component_type for row in components)
     findings: list[dict[str, Any]] = []
     source_complete = True
@@ -43,9 +52,40 @@ async def evaluate_professional_assignment(
     first_pass_deliverables = 0
     intervention_measurements: list[int] = []
     review_seconds = 0
+    completion_standard = work_completion_standard(work)
+    requires_professional_completion = completion_standard == "professionally_complete"
 
     for component in components:
-        if component.document_interpretation_run_id:
+        if component.work_document_interpretation_run_id:
+            run = await session.get(
+                ProfessionalWorkDocumentInterpretationRunRow,
+                component.work_document_interpretation_run_id,
+            )
+            acceptable = bool(
+                run
+                and run.status == "completed"
+                and run.outcome in {"interpreted", "interpreted_with_exceptions"}
+            )
+            if not acceptable:
+                quality_complete = False
+                findings.append({
+                    "code": "work_document_interpretation_incomplete",
+                    "component_id": component.work_document_interpretation_run_id,
+                    "outcome": run.outcome if run else None,
+                })
+            source_complete = source_complete and bool(
+                run and (run.metrics or {}).get("structure")
+            )
+            outputs.append({
+                "component_type": "work_document_interpretation_run",
+                "component_id": component.work_document_interpretation_run_id,
+                "status": run.status if run else "missing",
+                "outcome": run.outcome if run else None,
+                "admitted_count": (
+                    (run.metrics or {}).get("admitted_count") if run else None
+                ),
+            })
+        elif component.document_interpretation_run_id:
             run = await session.get(
                 DealDocumentInterpretationRunRow,
                 component.document_interpretation_run_id,
@@ -106,11 +146,24 @@ async def evaluate_professional_assignment(
                 })
             if run is None or not run.source_snapshot:
                 source_complete = False
+            professional_depth = dict(
+                ((run.readiness or {}).get("professional_depth") or {})
+                if run is not None
+                else {}
+            )
+            if requires_professional_completion and professional_depth.get("ready") is not True:
+                quality_complete = False
+                findings.append({
+                    "code": "analysis_professional_depth_incomplete",
+                    "component_id": component.analysis_run_id,
+                    "depth_status": professional_depth.get("status") or "unproven",
+                })
             outputs.append({
                 "component_type": "analysis_run",
                 "component_id": component.analysis_run_id,
                 "status": run.status if run else "missing",
                 "review_status": run.review_status if run else None,
+                "professional_depth": professional_depth or None,
             })
         elif component.valuation_run_id:
             run = await session.get(DealValuationRunRow, component.valuation_run_id)
@@ -133,20 +186,38 @@ async def evaluate_professional_assignment(
                 "status": run.status if run else "missing",
                 "review_status": run.review_status if run else None,
             })
-        elif component.tabular_review_id:
+        elif component.tabular_id:
             review = await session.get(
-                DealTabularReviewRow, component.tabular_review_id,
+                TabularTableRow, component.tabular_id,
             )
             if review is None:
                 quality_complete = False
                 findings.append({
                     "code": "tabular_review_missing",
-                    "component_id": component.tabular_review_id,
+                    "component_id": component.tabular_id,
                 })
+                tabular_context = None
+            else:
+                from cyrenza.cre.tabular import build_tabular_output_context
+
+                tabular_context = await build_tabular_output_context(session, review)
+                if not tabular_context["production_ready"]:
+                    quality_complete = False
+                    findings.append({
+                        "code": "tabular_review_not_current_and_accepted",
+                        "component_id": component.tabular_id,
+                        "exception_count": len(tabular_context["exceptions"]),
+                        "acceptance_current": tabular_context["acceptance"]["is_current"],
+                    })
             outputs.append({
-                "component_type": "tabular_review",
-                "component_id": component.tabular_review_id,
+                "component_type": "tabular",
+                "component_id": component.tabular_id,
                 "status": review.status if review else "missing",
+                "production_ready": (
+                    tabular_context["production_ready"]
+                    if tabular_context is not None
+                    else False
+                ),
             })
         elif component.diligence_issue_id:
             issue = await session.get(
@@ -182,6 +253,17 @@ async def evaluate_professional_assignment(
             review_seconds += int(result["review_seconds"])
             if result["manual_interventions"] is not None:
                 intervention_measurements.append(int(result["manual_interventions"]))
+        elif component.work_output_id:
+            result = await _evaluate_work_output(
+                session, output_id=component.work_output_id,
+            )
+            outputs.append(result["output"])
+            findings.extend(result["findings"])
+            source_complete = source_complete and result["source_complete"]
+            authority_complete = authority_complete and result["authority_complete"]
+            quality_complete = quality_complete and result["quality_complete"]
+            accepted_deliverables += int(result["accepted"])
+            first_pass_deliverables += int(result["first_pass"])
 
     expected_outputs_complete, missing_expected = _expected_output_gate(
         work.expected_outputs or [], component_types, outputs,
@@ -191,8 +273,15 @@ async def evaluate_professional_assignment(
             "code": "expected_outputs_missing",
             "expected_outputs": missing_expected,
         })
+    accepted_work = bool(
+        work.status == "accepted"
+        and any(
+            row.decision == "accepted" and row.work_version == work.version
+            for row in acceptances
+        )
+    )
     gates = {
-        "work_completed": work.status == "completed",
+        "work_accepted": accepted_work,
         "has_native_components": bool(components),
         "expected_outputs_complete": expected_outputs_complete,
         "source_integrity": source_complete,
@@ -202,10 +291,11 @@ async def evaluate_professional_assignment(
     successful = all(gates.values())
     return {
         "professional_work_id": work.id,
-        "deal_id": work.deal_id,
+        "deal_id": work.deal_context_id,
         "assignment_type": work.assignment_type,
         "title": work.title,
         "status": work.status,
+        "completion_standard": completion_standard,
         "successful": successful,
         "gates": gates,
         "component_counts": dict(sorted(component_types.items())),
@@ -233,24 +323,24 @@ async def assignment_completion_report(
     deal_id: str | None = None,
     assignment_type: str | None = None,
 ) -> dict[str, Any]:
-    query = select(DealProfessionalWorkRow).where(
-        DealProfessionalWorkRow.tenant_id == tenant_id,
-        DealProfessionalWorkRow.workspace_id == workspace_id,
+    query = select(ProfessionalWorkRow).where(
+        ProfessionalWorkRow.tenant_id == tenant_id,
+        ProfessionalWorkRow.workspace_id == workspace_id,
     )
     if deal_id:
-        query = query.where(DealProfessionalWorkRow.deal_id == deal_id)
+        query = query.where(ProfessionalWorkRow.deal_context_id == deal_id)
     if assignment_type:
         query = query.where(
-            DealProfessionalWorkRow.assignment_type == assignment_type
+            ProfessionalWorkRow.assignment_type == assignment_type
         )
     works = list((await session.scalars(
-        query.order_by(DealProfessionalWorkRow.created_at)
+        query.order_by(ProfessionalWorkRow.created_at)
     )).all())
     evaluations = [
         await evaluate_professional_assignment(session, work=work)
         for work in works
     ]
-    completed = [item for item in evaluations if item["gates"]["work_completed"]]
+    completed = [item for item in evaluations if item["gates"]["work_accepted"]]
     successful = [item for item in evaluations if item["successful"]]
     measured = [
         item for item in successful
@@ -281,6 +371,55 @@ async def assignment_completion_report(
             ),
         },
         "assignments": evaluations,
+    }
+
+
+async def _evaluate_work_output(session, *, output_id: str) -> dict[str, Any]:
+    output = await session.get(ProfessionalWorkOutputRow, output_id)
+    if output is None:
+        return {
+            "output": {
+                "component_type": "work_output",
+                "component_id": output_id,
+                "status": "missing",
+            },
+            "findings": [{"code": "work_output_missing", "component_id": output_id}],
+            "source_complete": False,
+            "authority_complete": False,
+            "quality_complete": False,
+            "accepted": False,
+            "first_pass": False,
+        }
+    acceptance = await session.scalar(
+        select(ProfessionalWorkOutputAcceptanceRow)
+        .where(
+            ProfessionalWorkOutputAcceptanceRow.professional_work_output_id
+            == output.id,
+        )
+        .order_by(ProfessionalWorkOutputAcceptanceRow.decided_at.desc())
+        .limit(1)
+    )
+    accepted = bool(acceptance and acceptance.decision == "accepted")
+    findings = [] if accepted else [{
+        "code": "work_output_not_accepted",
+        "component_id": output.id,
+    }]
+    return {
+        "output": {
+            "component_type": "work_output",
+            "component_id": output.id,
+            "artifact_id": output.artifact_id,
+            "artifact_version": output.artifact_version,
+            "format": output.format,
+            "status": output.status,
+            "accepted": accepted,
+        },
+        "findings": findings,
+        "source_complete": bool(output.source_snapshot),
+        "authority_complete": accepted,
+        "quality_complete": output.status in {"in_review", "accepted"},
+        "accepted": accepted,
+        "first_pass": bool(accepted and output.artifact_version == 1),
     }
 
 
@@ -402,23 +541,34 @@ def _expected_output_gate(expected, component_types, outputs):
     deliverable_types = {
         str(item.get("deliverable_type") or "")
         for item in outputs
-        if item.get("component_type") == "deliverable"
+        if item.get("component_type") in {"deliverable", "work_output"}
     }
     for item in expected:
         key = str(item)
         lower = key.lower()
         if any(token in lower for token in ("document", "interpret", "evidence extraction")):
-            present = bool(component_types["document_interpretation_run"])
+            present = bool(
+                component_types["document_interpretation_run"]
+                or component_types["work_document_interpretation_run"]
+            )
         elif "tabular" in lower or "review" in lower and "analysis" not in lower:
-            present = bool(component_types["tabular_review"])
+            present = bool(component_types["tabular"])
         elif "valuation" in lower:
             present = bool(component_types["valuation_run"])
         elif any(token in lower for token in ("analysis", "underwriting", "model")):
-            present = bool(component_types["analysis_run"] or component_types["deliverable"])
+            present = bool(
+                component_types["analysis_run"]
+                or component_types["deliverable"]
+                or component_types["work_output"]
+            )
         elif any(token in lower for token in ("memo", "package", "report", "deliverable", "workbook")):
-            present = bool(component_types["deliverable"])
+            present = bool(
+                component_types["deliverable"] or component_types["work_output"]
+            )
         else:
-            present = key in deliverable_types or bool(component_types["deliverable"])
+            present = key in deliverable_types or bool(
+                component_types["deliverable"] or component_types["work_output"]
+            )
         if not present:
             missing.append(key)
     return not missing, missing

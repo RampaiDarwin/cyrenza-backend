@@ -128,12 +128,8 @@ class TestQueueApiSurface:
         assert "db" in sig.parameters
         assert "max_batch" in sig.parameters
 
-    def test_create_artifact_uses_enqueue(self):
-        """create_artifact must no longer fire ingest via
-        ``asyncio.create_task(_firm_knowledge_ingest_safe(...))``.
-        Regression guard — catches a revert to the old pattern.
-        Strips comments before the search so our own explanatory
-        prose doesn't false-positive."""
+    def test_create_artifact_never_enqueues_firm_intelligence(self):
+        """A completed artifact is not institutional knowledge."""
         import inspect
         import re
 
@@ -150,7 +146,7 @@ class TestQueueApiSurface:
             "asyncio.create_task(_firm_knowledge_ingest_safe"
             not in source_no_comments
         )
-        assert "enqueue_firm_knowledge_ingest" in source_no_comments
+        assert "enqueue_firm_knowledge_ingest" not in source_no_comments
 
 
 class TestMigration:
@@ -173,22 +169,18 @@ class TestMigration:
 
 
 class TestSchedulerIntegration:
-    def test_drainer_helper_registered(self):
-        """The scheduler loop must call the drainer. Regression guard
-        — deletion breaks the durability contract."""
+    def test_legacy_drainer_is_not_registered(self):
+        """Existing artifact rows cannot cross the boundary in the background."""
         import inspect
 
         from cyrenza.scheduler import runner
         src = inspect.getsource(runner.scheduler_loop)
-        assert "_run_firm_knowledge_ingest_drainer" in src
+        assert "_run_firm_knowledge_ingest_drainer" not in src
 
-    def test_drainer_helper_is_async(self):
-        from cyrenza.scheduler.runner import (
-            _run_firm_knowledge_ingest_drainer,
-        )
-        assert asyncio.iscoroutinefunction(
-            _run_firm_knowledge_ingest_drainer,
-        )
+    def test_legacy_drainer_helper_is_absent(self):
+        from cyrenza.scheduler import runner
+
+        assert not hasattr(runner, "_run_firm_knowledge_ingest_drainer")
 
 
 class TestArtifactIngestInputContentStripping:

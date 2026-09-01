@@ -33,6 +33,7 @@ Read-only outputs returned via the sentinel:
 from __future__ import annotations
 
 import asyncio
+import json
 import time as _time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -70,6 +71,46 @@ def _truncate_tool_result(content: str, max_chars: int) -> str:
     if len(content) <= max_chars:
         return content
     return content[:max_chars] + f"\n\n[... truncated, {len(content) - max_chars} more chars]"
+
+
+_INTERNAL_AUTHORITY_KEYS = frozenset(
+    {
+        "professional_work_id",
+        "professional_work_ids",
+        "authority_work_id",
+        "authority_assignment_id",
+        "work_evidence_id",
+        "work_evidence_ids",
+        "brief_id",
+        "workpaper_id",
+    }
+)
+
+
+def _model_tool_result_content(result: Any) -> str:
+    """Give the model professional results, never internal coordination IDs.
+
+    The complete tool payload remains a private execution record for audit and
+    recovery.  The Assistant receives the same substantive result without the
+    legacy Work/Brief identifiers that previously forced it to orchestrate
+    backend ownership machinery.
+    """
+
+    if result.is_error:
+        return result.to_content_string()
+
+    def project(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {
+                key: project(item)
+                for key, item in value.items()
+                if key not in _INTERNAL_AUTHORITY_KEYS
+            }
+        if isinstance(value, list):
+            return [project(item) for item in value]
+        return value
+
+    return json.dumps(project(result.data), default=str, ensure_ascii=False)
 
 
 async def execute_round_tool_calls(
@@ -110,6 +151,7 @@ async def execute_round_tool_calls(
     round_no: int,
     stop_reason: Any,
     stop_reason_max_tokens: Any,  # StopReason.MAX_TOKENS sentinel
+    attached_vault_file_ids: list[str] | None = None,
 ) -> AsyncIterator[Any]:
     """Execute every tool call in this round. Yields SSE strings,
     then one final :class:`ToolExecutionOutcome` sentinel.
@@ -356,7 +398,7 @@ async def execute_round_tool_calls(
         # of the parent generator propagates through the awaits in
         # the race loop; the BaseException branch cancels both the
         # exec task and the in-flight queue.get task to clean up.
-        _professional_context = getattr(request, "professional_context", None)
+        _professional_context = getattr(request, "_execution_context", None)
         # supervised: raced with progress queue; both tasks are cancelled below
         _exec_task = asyncio.create_task(tool_registry.execute(
             tool_id=tc["name"],
@@ -381,6 +423,11 @@ async def execute_round_tool_calls(
             professional_work_id=(
                 _professional_context.professional_work_id
                 if _professional_context is not None else None
+            ),
+            vault_file_ids=(
+                list(attached_vault_file_ids)
+                if attached_vault_file_ids is not None
+                else list(getattr(request, "vault_file_ids", None) or ())
             ),
             active_surface=(
                 _professional_context.surface
@@ -539,7 +586,7 @@ async def execute_round_tool_calls(
         # Truncate for LLM context — full result already sent to
         # frontend via tool_result_event SSE above.
         result_str = _truncate_tool_result(
-            result.to_content_string(), truncate_max_chars,
+            _model_tool_result_content(result), truncate_max_chars,
         )
         tool_results.append({
             "type": "tool_result",
@@ -599,6 +646,43 @@ async def execute_round_tool_calls(
             result.presentation = normalize_assistant_presentation(result.presentation)
         if result.presentation:
             tc["presentation"] = result.presentation
+        if (
+            tc["name"] == "professional_production"
+            and not result.is_error
+            and isinstance(result.data, dict)
+            and result.data.get("material_state")
+            in {"conversation_working_material", "authoritative_deal_work"}
+        ):
+            from cyrenza.pipeline.presentation import normalize_assistant_document
+
+            document = normalize_assistant_document(result.data)
+            if document:
+                tc["artifact"] = document
+
+        # Structured results may arrive after the last text delta. Persist the
+        # complete safe tool-call projection before emitting it so a process
+        # exit cannot produce a live result that disappears on recovery.
+        if conv is not None:
+            try:
+                from cyrenza.pipeline.stream_persistence import update_snapshot
+
+                await update_snapshot(
+                    session=db,
+                    stream_id=stream_id,
+                    content=accumulated_text + round_text,
+                    tool_calls=all_tool_calls or None,
+                    thinking_content=round_thinking or None,
+                    force=True,
+                )
+            # rationale: checkpoint persistence is best-effort; tool results
+            # still reach the canonical end-of-turn MessageRow.
+            except Exception as checkpoint_error:
+                logger.warning(
+                    "stream_tool_result_checkpoint_failed",
+                    stream_id=stream_id,
+                    tool_name=tc["name"],
+                    error=str(checkpoint_error)[:300],
+                )
 
         # Track tool timing + success for Prometheus metrics.
         tool_timings.append({

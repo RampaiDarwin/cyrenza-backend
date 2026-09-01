@@ -8,7 +8,11 @@ from __future__ import annotations
 
 import pytest
 
-from cyrenza.vault.safename import UnsafeFilenameError, sanitize_filename
+from cyrenza.vault.safename import (
+    UnsafeFilenameError,
+    content_disposition,
+    sanitize_filename,
+)
 
 # ---------------------------------------------------------------------------
 # Happy paths — must survive untouched
@@ -189,3 +193,18 @@ def test_tab_and_newline_stripped_as_control_chars():
     # BEFORE whitespace collapsing. Safer than collapsing to space —
     # tabs/newlines in filenames are never legitimate.
     assert sanitize_filename("a\tb\nc.txt") == "abc.txt"
+
+
+def test_content_disposition_preserves_unicode_without_invalid_header_bytes():
+    header = content_disposition("attachment", "Q2 Update — Résumé.pdf")
+
+    assert 'filename="Q2 Update  Resume.pdf"' in header
+    assert "filename*=UTF-8''Q2%20Update%20%E2%80%94%20R%C3%A9sum%C3%A9.pdf" in header
+    header.encode("latin-1")
+
+
+def test_content_disposition_neutralises_quoted_filename_fallback():
+    header = content_disposition("inline", 'Borrower "Final".pdf')
+
+    assert 'filename="Borrower \'Final\'.pdf"' in header
+    assert "%22Final%22" in header

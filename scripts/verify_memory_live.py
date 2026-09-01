@@ -1,25 +1,29 @@
 #!/usr/bin/env python
-"""Memory write + recall, live — verification log row 15.
+"""Private correction storage and recall against real PostgreSQL.
 
-Deterministic proof of the memory MECHANISM against real Postgres +
-Ollama embeddings: store a durable CRE preference, then recall it with a
-semantically-related (not lexically identical) query and assert it
-surfaces. Proves write -> embed -> store -> recall end to end.
-
-(The agent's DECISION to call `remember` is LLM-gated and separate; this
-verifies the substrate the agent writes to actually works.)
+Cyrenza deliberately does not build an inferred cross-workspace memory from
+conversation text. This probe verifies the current authority contract instead:
+an explicit user correction persists, is recalled in the same conversation,
+and is not recalled in another conversation. User preferences live on the user,
+Deal facts live in Deals, and institutional knowledge lives in Firm
+Intelligence.
 
     .venv/bin/python -m scripts.verify_memory_live
 """
 from __future__ import annotations
 
 import asyncio
+import uuid
+
+from sqlalchemy import delete
 
 
 async def main() -> int:
     from cyrenza.db import _current_tenant_id, get_session_factory, init_db
-    from cyrenza.memory.recall import recall_memories
-    from cyrenza.memory.store import store_memory
+    from cyrenza.memory.correction_detector import CorrectionDetection
+    from cyrenza.memory.recall import recall_for_system_prompt
+    from cyrenza.memory.store import store_correction
+    from cyrenza.models import MemoryRow
 
     await init_db()
     factory = get_session_factory()
@@ -29,17 +33,25 @@ async def main() -> int:
     ws = "42b20ea8-01e3-4a8e-a71d-7000f470d46a"
     _current_tenant_id.set(tenant)
 
-    needle = (
-        "This firm underwrites Cape Town office acquisitions at a 9.0% "
-        "exit cap rate."
-    )
+    conversation_id = str(uuid.uuid4())
+    other_conversation_id = str(uuid.uuid4())
+    needle = "The corrected lease expiry is 30 June 2031."
 
-    print("=== 1. write (store_memory -> embed -> Postgres) ===", flush=True)
+    print("=== 1. persist an explicit conversation correction ===", flush=True)
     async with factory() as db:
-        mid = await store_memory(
-            tenant_id=tenant, user_id=user, workspace_id=ws,
-            content=needle, memory_type="preference", importance=0.85,
-            db=db, scope="workspace",
+        mid = await store_correction(
+            detection=CorrectionDetection(
+                is_correction=True,
+                wrong_statement="The lease expires 30 June 2030.",
+                correct_fact=needle,
+                confidence=0.99,
+            ),
+            tenant_id=tenant,
+            user_id=user,
+            workspace_id=ws,
+            conversation_id=conversation_id,
+            agent_id="cyrenza",
+            db=db,
         )
         await db.commit()
     ok_write = bool(mid)
@@ -47,24 +59,35 @@ async def main() -> int:
     if not ok_write:
         return 1
 
-    print("\n=== 2. recall with a semantically-related query ===", flush=True)
-    # Deliberately different wording — exercises the embedding path, not
-    # a substring match.
-    query = "what cap rate do we assume on exit for offices in Cape Town?"
+    print("\n=== 2. recall only inside the originating conversation ===", flush=True)
     async with factory() as db:
-        hits = await recall_memories(
-            tenant_id=tenant, user_id=user, query=query, db=db,
+        same_conversation = await recall_for_system_prompt(
+            tenant_id=tenant,
+            user_id=user,
+            workspace_id=ws,
+            conversation_id=conversation_id,
+            query="When does the lease expire?",
+            db=db,
         )
-    contents = [(getattr(h, "content", "") or "") for h in hits]
-    found = any("9.0% exit cap" in c or "9.0%" in c and "Cape Town" in c for c in contents)
-    print(f"  recalled {len(hits)} memory(ies)")
-    for c in contents[:5]:
-        print(f"    - {c[:90]}")
-    print(f"  [{'PASS' if found else 'FAIL'}] target preference surfaced via recall")
+        other_conversation = await recall_for_system_prompt(
+            tenant_id=tenant,
+            user_id=user,
+            workspace_id=ws,
+            conversation_id=other_conversation_id,
+            query="When does the lease expire?",
+            db=db,
+        )
+        if mid:
+            await db.execute(delete(MemoryRow).where(MemoryRow.id == mid))
+            await db.commit()
+    same_found = needle in same_conversation
+    other_hidden = needle not in other_conversation
+    print(f"  [{'PASS' if same_found else 'FAIL'}] correction recalled in its conversation")
+    print(f"  [{'PASS' if other_hidden else 'FAIL'}] correction excluded from another conversation")
 
     print("\n" + "=" * 56)
-    if ok_write and found:
-        print("MEMORY LIVE — write + recall verified end to end.")
+    if ok_write and same_found and other_hidden:
+        print("MEMORY LIVE — correction scope verified end to end.")
         return 0
     print("MEMORY probe FAILED.")
     return 1

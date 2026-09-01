@@ -1,27 +1,32 @@
-"""run_pipeline_sync must return the real IDs assigned by the streaming pipeline.
+"""run_pipeline_sync returns the real public IDs assigned by the pipeline.
 
-The synchronous chat path must expose the conversation, message, and routed
-agent IDs carried by ``message_start`` rather than request echoes or synthetic
-values.
+The synchronous chat path exposes conversation and message identity without
+turning internal routing or usage telemetry into product fields.
 """
 from __future__ import annotations
-
-import json
 
 import pytest
 
 from cyrenza.auth.middleware import AuthContext
 from cyrenza.models import ChatRequest
 from cyrenza.pipeline import stream as S  # noqa: N812 — conventional short alias in this test
-from cyrenza.pipeline.events import StopReason, message_delta, message_start, message_stop
+from cyrenza.pipeline.events import (
+    StopReason,
+    content_block_delta,
+    message_delta,
+    message_start,
+    message_stop,
+    tool_result_event,
+)
 
 
 def _text_frame(text: str) -> bytes:
-    return (
-        b"event: content_block_delta\ndata: "
-        + json.dumps({"stream_id": "stream-1", "delta": {"type": "text_delta", "text": text}}).encode()
-        + b"\n\n"
-    )
+    return content_block_delta(
+        "stream-1",
+        0,
+        "text_delta",
+        text=text,
+    ).to_sse()
 
 
 @pytest.mark.asyncio
@@ -56,10 +61,61 @@ async def test_run_pipeline_sync_returns_real_ids(monkeypatch):
 
     assert resp.conversation_id == "conv-REAL"  # not "" (request had none)
     assert resp.message_id == "msg-REAL"  # not a random uuid
-    assert resp.agent_id == "cre-underwriting"  # the auto-routed agent, not ""
     assert resp.content == "Hello world"
-    assert resp.usage.input_tokens == 12
-    assert resp.usage.output_tokens == 34
+    assert "agent_id" not in resp.model_dump()
+    assert "usage" not in resp.model_dump()
+
+
+@pytest.mark.asyncio
+async def test_run_pipeline_sync_collects_the_same_public_result(monkeypatch):
+    presentation = {
+        "kind": "schedule",
+        "title": "Lender comparison",
+        "columns": [{"key": "lender", "label": "Lender"}],
+        "rows": [{"values": {"lender": "Atlas Bank"}}],
+        "reference": {
+            "kind": "tabular",
+            "id": "table-1",
+            "title": "Lender comparison",
+            "href": "/tabular/table-1",
+        },
+    }
+
+    async def _fake_run_pipeline(request, auth, registry, db, redis):
+        yield message_start(
+            "stream-1",
+            "message-1",
+            "private-agent",
+            "private-model",
+            conversation_id="conversation-1",
+        ).to_sse()
+        yield tool_result_event(
+            "stream-1",
+            "private-tool-id",
+            "private-tool-name",
+            {},
+            "private result",
+            False,
+            4.2,
+            presentation=presentation,
+        ).to_sse()
+        yield message_stop("stream-1").to_sse()
+
+    monkeypatch.setattr(S, "run_pipeline", _fake_run_pipeline)
+    response = await S.run_pipeline_sync(
+        ChatRequest(workspace_id="ws-1", message="Compare the proposals"),
+        AuthContext(user_id="u-1", tenant_id="t-1"),
+        registry=None,
+        db=None,
+        redis=None,
+    )
+
+    assert response.results[0].presentation is not None
+    assert response.results[0].presentation.reference is not None
+    assert response.results[0].presentation.reference.id == "table-1"
+    serialized = response.model_dump_json()
+    assert "private-tool" not in serialized
+    assert "professional_work" not in serialized
 
 
 @pytest.mark.asyncio

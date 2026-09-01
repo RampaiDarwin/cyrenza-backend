@@ -273,6 +273,14 @@ async def delete_own_account(
         raise HTTPException(401, "Password is incorrect")
 
     user.status = "deactivated"
+    from cyrenza.security.api_key_lifecycle import revoke_user_api_keys
+
+    await revoke_user_api_keys(
+        session,
+        tenant_id=auth.tenant_id,
+        user_id=user.id,
+        revoked_by_user_id=user.id,
+    )
     firm_owner = await session.scalar(select(UserRow).where(
         UserRow.tenant_id == auth.tenant_id,
         UserRow.role == "owner",

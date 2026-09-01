@@ -18,6 +18,7 @@ from cyrenza.cre.decision_authority import (
 from cyrenza.cre.decision_packages import (
     DecisionPackageConflictError,
     create_decision_package,
+    decision_materials_position,
     finalize_investment_decision,
     record_checkpoint_decision,
     update_package_approval_status,
@@ -27,23 +28,20 @@ from cyrenza.cre.firm_policy import (
     evaluate_active_policies,
     evaluate_pinned_decision_policies,
 )
-from cyrenza.cre.production import (
-    accept_final_decision_deliverable,
-    produce_decision_deliverable,
-)
+from cyrenza.cre.production import produce_decision_deliverable
+from cyrenza.cre.professional_work import resolve_deal_work_projection
 from cyrenza.models import (
     ArtifactRow,
     DealApprovalCheckpointRow,
     DealDecisionPackageRow,
     DealInvestmentDecisionRow,
     DealPolicyEvaluationRow,
-    DealProfessionalWorkComponentRow,
-    DealProfessionalWorkRow,
-    DealRow,
     DealUnderwritingRunRow,
     FirmIntelligenceRecordRow,
+    ProfessionalWorkComponentRow,
     UserRow,
 )
+from cyrenza.security.deal_access import require_deal_access
 
 router = APIRouter(tags=["cre-decisions"])
 
@@ -182,6 +180,18 @@ class DecisionCapabilitiesResponse(BaseModel):
     can_record_outcome: bool
 
 
+class DecisionMaterialsPositionResponse(BaseModel):
+    ready_for_authority: bool
+    professional_work_id: str | None = None
+    professional_work_status: str | None = None
+    work_acceptance_id: str | None = None
+    work_revision_id: str | None = None
+    production_deliverable_id: str | None = None
+    production_version_id: str | None = None
+    exact_output_accepted: bool = False
+    blocking_reasons: list[str] = Field(default_factory=list)
+
+
 class DecisionPolicyEvaluationResponse(BaseModel):
     policy_evaluation_id: str
     policy_version_id: str
@@ -197,6 +207,7 @@ class DecisionPackageDetailResponse(BaseModel):
     artifact: DecisionArtifactResponse | None = None
     underwriting_memo_artifact: DecisionArtifactResponse | None = None
     capabilities: DecisionCapabilitiesResponse
+    materials_position: DecisionMaterialsPositionResponse
     policy_evaluations: list[DecisionPolicyEvaluationResponse] = Field(default_factory=list)
 
 
@@ -221,12 +232,14 @@ class CheckpointDecisionResponse(BaseModel):
     package: DecisionPackageResponse
     checkpoint: ApprovalCheckpointResponse
     capabilities: DecisionCapabilitiesResponse
+    materials_position: DecisionMaterialsPositionResponse
 
 
 class FinalDecisionResponse(BaseModel):
     package: DecisionPackageResponse
     decision: InvestmentDecisionResponse
     capabilities: DecisionCapabilitiesResponse
+    materials_position: DecisionMaterialsPositionResponse
     policy_evaluations: list[DecisionPolicyEvaluationResponse] = Field(default_factory=list)
 
 
@@ -317,13 +330,16 @@ async def submit_decision_package(
         user = await session.get(UserRow, assigned_id)
         if user is None or user.tenant_id != auth.tenant_id or user.status != "active":
             raise HTTPException(400, "Checkpoint assignees must be active tenant users")
+    work = None
     if body.professional_work_id:
-        work = await session.get(DealProfessionalWorkRow, body.professional_work_id)
-        if work is None or work.tenant_id != auth.tenant_id or work.deal_id != deal.id:
+        work = await resolve_deal_work_projection(
+            session, deal=deal, professional_work_id=body.professional_work_id,
+        )
+        if work is None:
             raise HTTPException(404, "Professional work not found")
     try:
         package_payload = body.model_dump()
-        professional_work_id = package_payload.pop("professional_work_id", None)
+        package_payload.pop("professional_work_id", None)
         result = await create_decision_package(
             session,
             deal=deal,
@@ -356,10 +372,13 @@ async def submit_decision_package(
         underwriting_memo_artifact=result.underwriting_memo_artifact,
         user_id=auth.user_id,
         policy_evaluations=policy_evaluations,
-        professional_work_id=professional_work_id,
+        professional_work_id=work.id if work is not None else None,
     )
     await session.commit()
     await session.refresh(result.package)
+    materials_position = await _decision_materials_position(
+        session, package=result.package,
+    )
     return {
         "package": _serialize_package(result.package),
         "checkpoints": [_serialize_checkpoint(row) for row in result.checkpoints],
@@ -375,7 +394,9 @@ async def submit_decision_package(
             package=result.package,
             checkpoints=result.checkpoints,
             decision=None,
+            materials_ready=materials_position["ready_for_authority"],
         ),
+        "materials_position": materials_position,
         "policy_evaluations": [_serialize_policy_evaluation(row) for row in policy_evaluations],
     }
 
@@ -457,11 +478,10 @@ async def list_decision_packages(
         for row in outcomes if (row.source_links or {}).get("investment_decision_id")
     }
     work_components = list((await session.scalars(select(
-        DealProfessionalWorkComponentRow,
+        ProfessionalWorkComponentRow,
     ).where(
-        DealProfessionalWorkComponentRow.tenant_id == auth.tenant_id,
-        DealProfessionalWorkComponentRow.deal_id == deal.id,
-        DealProfessionalWorkComponentRow.deliverable_id.is_not(None),
+        ProfessionalWorkComponentRow.tenant_id == auth.tenant_id,
+        ProfessionalWorkComponentRow.deliverable_id.is_not(None),
     ))).all())
     work_by_deliverable = {
         row.deliverable_id: row.professional_work_id for row in work_components
@@ -526,6 +546,9 @@ async def get_decision_package(
         min_role="viewer",
     )
     package = await _load_package(package_id, deal, auth, session)
+    materials_position = await _decision_materials_position(
+        session, package=package,
+    )
     checkpoints = await _checkpoints(session, package.id)
     decision = await session.scalar(
         select(DealInvestmentDecisionRow).where(
@@ -553,7 +576,9 @@ async def get_decision_package(
             package=package,
             checkpoints=checkpoints,
             decision=decision,
+            materials_ready=materials_position["ready_for_authority"],
         ),
+        "materials_position": materials_position,
         "policy_evaluations": [_serialize_policy_evaluation(row) for row in policy_evaluations],
     }
 
@@ -712,6 +737,9 @@ async def decide_checkpoint(
         session,
         min_role="editor",
     )
+    materials_position = await _decision_materials_position(
+        session, package=package,
+    )
     return {
         "package": _serialize_package(package),
         "checkpoint": _serialize_checkpoint(checkpoint),
@@ -721,7 +749,9 @@ async def decide_checkpoint(
             package=package,
             checkpoints=checkpoints,
             decision=None,
+            materials_ready=materials_position["ready_for_authority"],
         ),
+        "materials_position": materials_position,
     }
 
 
@@ -744,6 +774,7 @@ async def finalize_decision_package(
         min_role="viewer",
     )
     package = await _load_package(package_id, deal, auth, session)
+    await _require_accepted_decision_materials(session, package=package)
     run = (
         await session.get(DealUnderwritingRunRow, package.underwriting_run_id)
         if package.underwriting_run_id else None
@@ -782,17 +813,12 @@ async def finalize_decision_package(
         )
     except DecisionPackageConflictError as exc:
         raise HTTPException(409, str(exc)) from exc
-    await accept_final_decision_deliverable(
-        session,
-        package=package,
-        user_id=auth.user_id,
-        role="Investment Authority",
-        rationale=body.rationale,
-        policy_evaluations=policy_evaluations,
-    )
     await session.commit()
     await session.refresh(package)
     checkpoints = await _checkpoints(session, package.id)
+    materials_position = await _decision_materials_position(
+        session, package=package,
+    )
     return {
         "package": _serialize_package(package),
         "decision": _serialize_decision(decision),
@@ -802,17 +828,20 @@ async def finalize_decision_package(
             package=package,
             checkpoints=checkpoints,
             decision=decision,
+            materials_ready=materials_position["ready_for_authority"],
         ),
+        "materials_position": materials_position,
         "policy_evaluations": [_serialize_policy_evaluation(row) for row in policy_evaluations],
     }
 
 
 async def _load_deal(deal_id, auth, session, *, min_role="viewer"):
-    deal = await session.get(DealRow, deal_id)
-    if deal is None or deal.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Deal not found")
-    await require_workspace_member(deal.workspace_id, auth, session, min_role=min_role)
-    return deal
+    return await require_deal_access(
+        deal_id=deal_id,
+        auth=auth,
+        session=session,
+        min_role=min_role,
+    )
 
 
 async def _load_package(package_id, deal, auth, session):
@@ -853,6 +882,7 @@ def _decision_capabilities(
     package,
     checkpoints,
     decision,
+    materials_ready: bool,
 ) -> dict[str, bool]:
     # ``require_workspace_member`` returns None for a workspace owner or a
     # tenant-admin bypass; both resolve as owner-level workspace authority.
@@ -883,10 +913,32 @@ def _decision_capabilities(
         "can_finalize": (
             policy_can_record
             and package.status == "ready_for_decision"
+            and materials_ready
             and not final_exists
         ),
         "can_record_outcome": rank >= 2 and final_exists,
     }
+
+
+async def _require_accepted_decision_materials(
+    session,
+    *,
+    package: DealDecisionPackageRow,
+) -> None:
+    """Keep professional production, output acceptance and Deal authority separate."""
+
+    position = await _decision_materials_position(session, package=package)
+    if position["ready_for_authority"]:
+        return
+    raise HTTPException(409, position["blocking_reasons"][0])
+
+
+async def _decision_materials_position(
+    session,
+    *,
+    package: DealDecisionPackageRow,
+) -> dict[str, Any]:
+    return await decision_materials_position(session, package=package)
 
 
 def _serialize_package(row):

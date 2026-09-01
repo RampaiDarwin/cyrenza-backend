@@ -1083,52 +1083,10 @@ class CreateArtifactTool(BaseTool):
                 generate_preview(artifact_id, fmt, storage_path, ctx.tenant_id),
             )
 
-            # Tranche 8 Loop A: auto-index the artifact into the firm-
-            # knowledge corpus when the tenant has opted in. The ingest
-            # module reads the ``tenant_quotas.firm_knowledge_auto_index``
-            # flag itself and no-ops when off.
-            #
-            # Remediation Phase 6 (B10) — was previously
-            # ``asyncio.create_task(_firm_knowledge_ingest_safe(...))``
-            # which dropped silently on process restart / task
-            # exception. Now a durable row is enqueued;
-            # scheduler.runner drains the queue on a 60s tick with
-            # retry + DLQ. Artifact delivery is never blocked by a
-            # queue-write failure; the enqueue helper swallows + logs.
-            try:
-                from cyrenza.knowledge.ingest import (
-                    ArtifactIngestInput,
-                    enqueue_firm_knowledge_ingest,
-                )
-                _synthesized_text = (
-                    synthesis_result.to_markdown()
-                    if synthesis_used and synthesis_result is not None
-                    else (content or "")
-                )
-                await enqueue_firm_knowledge_ingest(
-                    ArtifactIngestInput(
-                        artifact_id=artifact_id,
-                        tenant_id=ctx.tenant_id,
-                        user_id=ctx.user_id,
-                        workspace_id=ctx.workspace_id,
-                        agent_id=(ctx.agent_name or "unknown"),
-                        title=title,
-                        content=_synthesized_text,
-                        artifact_type=str(args.get("artifact_type") or "report"),
-                        audience=str(args.get("audience") or "internal_peer"),
-                        format=fmt,
-                        had_user_edits=False,   # first-publish; edits ↑ medium
-                        was_rejected=False,
-                        conversation_id=ctx.conversation_id,
-                    ),
-                    db=ctx.db,
-                )
-            # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
-            except Exception as _fk_err:
-                logger.debug(
-                    "firm_knowledge_ingest_enqueue_failed",
-                    error=str(_fk_err)[:200],
-                )
+            # Artifact completion preserves the produced result and its exact
+            # evidence; it does not publish institutional knowledge. Precedent,
+            # Performance Learning and Standards cross into Firm Intelligence
+            # only through an explicit authenticated governance action.
 
             _result_payload: dict[str, Any] = {
                 "artifact_id": artifact_id,
@@ -1176,15 +1134,6 @@ class CreateArtifactTool(BaseTool):
         except Exception as e:
             logger.error(f"Artifact creation failed: {e}")
             return ToolResult.error(f"Failed to create {fmt} artifact: {e}")
-
-
-# Note: the pre-Phase-6 helper ``_firm_knowledge_ingest_safe`` used
-# to live here. It was the fire-and-forget ``asyncio.create_task``
-# target for firm-knowledge ingest and was removed alongside
-# Remediation Phase 6 (B10) — see ``cyrenza.knowledge.ingest.
-# enqueue_firm_knowledge_ingest`` and
-# ``drain_firm_knowledge_ingest_queue`` for the durable replacement.
-
 
 # Pure helpers (_should_run_synthesis, _slugify, _legacy_split_markdown,
 # _restructure_content) and tabular renderers (_create_xlsx,

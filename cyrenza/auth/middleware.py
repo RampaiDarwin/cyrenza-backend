@@ -78,6 +78,7 @@ async def get_current_user(
             method=request.method,
             path=request.url.path,
         )
+        await _apply_request_rate_limits(auth, request)
         return auth
 
     if settings.auth_provider == "auth0":
@@ -321,24 +322,11 @@ async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:
     verified against each matching row using the per-row ``key_hash_algo``
     column — bcrypt for keys minted since PR-I7, SHA256 for legacy rows.
     """
-    from sqlalchemy import select
-
     from cyrenza.db import get_identity_session_factory
     from cyrenza.models import ApiKeyRow
-    from cyrenza.security.api_key_crypto import verify_api_key
-
-    key_prefix = raw_key[:20]
 
     async with get_identity_session_factory()() as session:
-        stmt = select(ApiKeyRow).where(ApiKeyRow.key_prefix == key_prefix)
-        candidates = (await session.execute(stmt)).scalars().all()
-
-        api_key = None
-        for candidate in candidates:
-            if verify_api_key(raw_key, candidate.key_hash, candidate.key_hash_algo):
-                api_key = candidate
-                break
-
+        api_key = await _find_active_api_key(raw_key, session)
         if not api_key:
             raise HTTPException(401, "Invalid API key")
 
@@ -380,8 +368,13 @@ async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:
 
         async with get_session_factory()() as runtime_session:
             runtime_key = await runtime_session.get(ApiKeyRow, api_key.id)
-            if runtime_key is None:
+            if runtime_key is None or runtime_key.revoked_at is not None:
                 raise HTTPException(401, "API key no longer available")
+            from cyrenza.models import UserRow
+
+            runtime_creator = await runtime_session.get(UserRow, api_key.user_id)
+            if runtime_creator is None or runtime_creator.status != "active":
+                raise HTTPException(401, "API key owner is no longer active")
             runtime_key.last_used_at = datetime.now(UTC)
             from cyrenza.security.audit import log_security_event
             await log_security_event(
@@ -401,12 +394,39 @@ async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:
             )
             await runtime_session.commit()
 
-        # Per-tenant + per-user rate limiting
-        if request.url.path == "/v1/chat/completions":
-            await _check_tenant_rate_limit(auth.tenant_id)
-            await _check_user_rate_limit(auth.user_id, auth.tenant_id)
-
         return auth
+
+
+async def _find_active_api_key(raw_key: str, session):
+    """Return a verified key only while its human owner and firm are active."""
+
+    from sqlalchemy import select
+
+    from cyrenza.models import ApiKeyRow, TenantRow, UserRow
+    from cyrenza.security.api_key_crypto import verify_api_key
+
+    stmt = (
+        select(ApiKeyRow, UserRow, TenantRow)
+        .join(
+            UserRow,
+            (UserRow.id == ApiKeyRow.user_id)
+            & (UserRow.tenant_id == ApiKeyRow.tenant_id),
+        )
+        .join(TenantRow, TenantRow.id == ApiKeyRow.tenant_id)
+        .where(ApiKeyRow.key_prefix == raw_key[:20])
+    )
+    rows = (await session.execute(stmt)).all()
+    for candidate, creator, tenant in rows:
+        if not verify_api_key(
+            raw_key,
+            candidate.key_hash,
+            candidate.key_hash_algo,
+        ):
+            continue
+        if creator.status != "active" or not tenant.is_active:
+            return None
+        return candidate
+    return None
 
 
 # ---------------------------------------------------------------------------

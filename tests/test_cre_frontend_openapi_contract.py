@@ -1,4 +1,5 @@
-"""Frontend-facing OpenAPI contract for Cyrenza's CRE product surfaces."""
+"""Frontend contract for the contracted Cyrenza product surface."""
+
 from __future__ import annotations
 
 from cyrenza.app import create_app
@@ -10,116 +11,49 @@ def _response_schema(spec: dict, path: str, method: str) -> dict:
     return response["content"]["application/json"]["schema"]
 
 
-def test_primary_cre_product_endpoints_publish_explicit_response_contracts() -> None:
+def test_primary_product_endpoints_publish_explicit_response_contracts() -> None:
     spec = create_app().openapi()
     expected_refs = {
         ("/v1/deal-intakes", "post"): "DealIntakeDetailResponse",
-        ("/v1/users/me", "get"): "UserProfileResponse",
-        ("/v1/users/me", "put"): "UserProfileResponse",
-        ("/v1/workspaces", "get"): None,
-        ("/v1/artifacts/{artifact_id}", "get"): "ArtifactMetadataResponse",
-        (
-            "/v1/artifacts/{artifact_id}/preview", "get",
-        ): "ArtifactPreviewResponse",
-        (
-            "/v1/artifacts/{artifact_id}/revisions-diff", "get",
-        ): "ArtifactRevisionDiffResponse",
-        (
-            "/v1/workspaces/{workspace_id}/artifacts", "get",
-        ): "WorkspaceArtifactListResponse",
         ("/v1/deals", "get"): "DealListResponse",
         ("/v1/deals/{deal_id}", "get"): "DealDetailResponse",
-        ("/v1/deals/{deal_id}/activity", "get"): "DealActivityResponse",
-        ("/v1/deals/{deal_id}/brief", "get"): "DealBriefEnvelope",
-        (
-            "/v1/deals/{deal_id}/commercial-context", "get",
-        ): "DealCommercialContextEnvelope",
-        ("/v1/deals/{deal_id}/deal-room", "get"): "DealRoomResponse",
-        ("/v1/deals/{deal_id}/review-schema", "get"): "ReviewSchemaResponse",
-        ("/v1/deals/{deal_id}/tables/rent-roll", "get"): "TableRowsResponse",
-        (
-            "/v1/deals/{deal_id}/review-tables/{table_name}",
-            "get",
-        ): "NativeReviewTableResponse",
-        (
-            "/v1/deals/{deal_id}/analysis/input-schema",
-            "get",
-        ): "AnalysisInputSchemaResponse",
-        ("/v1/deals/{deal_id}/analysis/runs", "get"): "AnalysisRunListResponse",
-        (
-            "/v1/deals/{deal_id}/decision-packages/{package_id}",
-            "get",
-        ): "DecisionPackageDetailResponse",
-        (
-            "/v1/deals/{deal_id}/decision-packages/{package_id}/activity",
-            "get",
-        ): "DecisionActivityResponse",
-        (
-            "/v1/deals/{deal_id}/tabular-reviews/{review_id}/position",
-            "get",
-        ): "TabularSchedulePosition",
-        (
-            "/v1/deals/{deal_id}/tabular-reviews/{review_id}/acceptance",
-            "post",
-        ): "TabularSchedulePosition",
-        (
-            "/v1/deals/{deal_id}/documents/{document_id}/interpretations",
-            "get",
-        ): "DocumentInterpretationRunListResponse",
-        (
-            "/v1/deals/{deal_id}/documents/{document_id}/candidate-facts",
-            "get",
-        ): "CandidateFactListResponse",
-        (
-            "/v1/deals/{deal_id}/document-relationships",
-            "get",
-        ): "DocumentRelationshipListResponse",
-        (
-            "/v1/deals/{deal_id}/documents/{document_id}/reextract",
-            "post",
-        ): "DocumentReextractionQueuedResponse",
+        ("/v1/deals/{deal_id}/documents", "get"): "DealDocumentListResponse",
+        ("/v1/tabular", "get"): "TabularListResponse",
+        ("/v1/tabular/{tabular_id}", "get"): "TabularSummary",
+        ("/v1/tabular/{tabular_id}/grid", "get"): "TabularGridResponse",
+        ("/v1/tabular/{tabular_id}/position", "get"): "TabularSchedulePosition",
+        ("/v1/tabular/{tabular_id}/acceptance", "post"): "TabularSchedulePosition",
         ("/v1/vault/files", "get"): "VaultFileListResponse",
         ("/v1/vault/files/{file_id}", "get"): "VaultFileDetailResponse",
-        (
-            "/v1/vault/files/{file_id}/evidence", "get",
-        ): "VaultEvidenceInspectionResponse",
         ("/v1/vault/search", "get"): "VaultSearchResponse",
         ("/v1/vault/upload", "post"): "VaultUploadResponse",
+        ("/v1/firm-intelligence/standards", "get"): "FirmStandardListResponse",
+        ("/v1/firm-intelligence/precedent", "get"): "DealPrecedentListResponse",
         (
-            "/v1/firm-intelligence/records",
+            "/v1/firm-intelligence/precedent/{precedent_id}",
             "get",
-        ): "FirmIntelligenceRecordListResponse",
-        (
-            "/v1/firm-intelligence/underwriting-precedents",
-            "get",
-        ): "UnderwritingPrecedentListResponse",
-        (
-            "/v1/firm-intelligence/outcome-comparisons",
-            "get",
-        ): "OutcomeComparisonListResponse",
-        (
-            "/v1/firm-intelligence/outcome-comparisons/{record_id}",
-            "get",
-        ): "OutcomeComparisonResponse",
-        (
-            "/v1/firm-intelligence/precedent", "get",
-        ): "DealPrecedentListResponse",
-        (
-            "/v1/firm-intelligence/precedent/{precedent_id}", "get",
         ): "DealPrecedentDetailResponse",
         (
-            "/v1/firm-intelligence/performance", "get",
+            "/v1/firm-intelligence/performance",
+            "get",
         ): "PerformanceLearningListResponse",
         (
-            "/v1/firm-intelligence/performance/{performance_id}", "get",
+            "/v1/firm-intelligence/performance/{performance_id}",
+            "get",
         ): "PerformanceLearningDetailResponse",
+        ("/v1/users/me", "get"): "UserProfileResponse",
+        ("/v1/users/me", "put"): "UserProfileResponse",
+        ("/v1/artifacts/{artifact_id}", "get"): "ArtifactMetadataResponse",
+        (
+            "/v1/artifacts/{artifact_id}/preview",
+            "get",
+        ): "ArtifactPreviewResponse",
+        (
+            "/v1/workspaces/{workspace_id}/artifacts",
+            "get",
+        ): "WorkspaceArtifactListResponse",
     }
     for (path, method), model_name in expected_refs.items():
-        if path == "/v1/workspaces":
-            assert _response_schema(spec, path, method)["items"] == {
-                "$ref": "#/components/schemas/WorkspaceResponse",
-            }
-            continue
         assert _response_schema(spec, path, method) == {
             "$ref": f"#/components/schemas/{model_name}",
         }
@@ -127,8 +61,7 @@ def test_primary_cre_product_endpoints_publish_explicit_response_contracts() -> 
 
 def test_deal_taxonomy_and_public_vault_boundary_are_openapi_enforced() -> None:
     schemas = create_app().openapi()["components"]["schemas"]
-    deal_types = schemas["DealResponse"]["properties"]["deal_type"]["enum"]
-    assert deal_types == [
+    assert schemas["DealResponse"]["properties"]["deal_type"]["enum"] == [
         "acquisition",
         "refinance",
         "debt_placement",
@@ -138,43 +71,40 @@ def test_deal_taxonomy_and_public_vault_boundary_are_openapi_enforced() -> None:
         "workout",
         "asset_review",
     ]
-
     upload_fields = schemas["VaultUploadResponse"]["properties"]
     file_fields = schemas["VaultFileDetailResponse"]["properties"]
-    core_review_fields = schemas["CoreReviewRowResponse"]["properties"]
     assert "storage_path" not in upload_fields
     assert "storage_path" not in file_fields
-    assert "tenant_id" not in core_review_fields
     assert "deal_links" in file_fields
 
 
-def test_frontend_uses_canonical_analysis_routes_only() -> None:
+def test_frontend_contract_excludes_internal_production_ownership() -> None:
+    spec = create_app().openapi()
+    paths = spec["paths"]
+    schemas = spec["components"]["schemas"]
+
+    assert not any("professional-work" in path for path in paths)
+    assert not any("deal-room" in path for path in paths)
+    assert not any("/analysis/" in path for path in paths)
+    assert not any("/diligence/" in path for path in paths)
+    assert not any("decision-packages" in path for path in paths)
+    assert not any("policy-evaluations" in path for path in paths)
+    assert not any("underwriting-precedents" in path for path in paths)
+    assert not any("outcome-comparisons" in path for path in paths)
+    assert not any("professional_work" in str(schema).lower() for schema in schemas.values())
+
+
+def test_tabular_has_one_global_frontend_identity() -> None:
     paths = create_app().openapi()["paths"]
-    assert "/v1/deals/{deal_id}/analysis/runs" in paths
-    assert "/v1/deals/{deal_id}/analysis/input-schema" in paths
-    assert "/v1/deals/{deal_id}/underwriting/runs" not in paths
-    assert "/v1/deals/{deal_id}/underwriting/input-schema" not in paths
+    assert "/v1/tabular" in paths
+    assert "/v1/tabular/{tabular_id}/changes" in paths
+    assert not any("/deals/" in path and "tabular" in path for path in paths)
+    assert not any("review_id" in path for path in paths if "tabular" in path)
 
 
-def test_firm_intelligence_family_and_multi_type_filters_are_typed() -> None:
-    operation = create_app().openapi()["paths"][
-        "/v1/firm-intelligence/records"
-    ]["get"]
-    parameters = {
-        parameter["name"]: parameter for parameter in operation["parameters"]
-    }
-    family_schema = parameters["family"]["schema"]["anyOf"][0]
-    assert family_schema["enum"] == [
-        "firm_playbook", "precedents", "outcomes",
-    ]
-    record_types_schema = parameters["record_types"]["schema"]["anyOf"][0]
-    assert record_types_schema["type"] == "array"
-    assert record_types_schema["items"]["enum"] == [
-        "decision",
-        "assumption",
-        "benchmark",
-        "risk",
-        "criteria",
-        "relationship",
-        "outcome",
-    ]
+def test_ungoverned_firm_intelligence_apis_are_not_published() -> None:
+    paths = create_app().openapi()["paths"]
+    assert "/v1/firm-intelligence/records" not in paths
+    assert not any("firm-policy-sets" in path for path in paths)
+    assert not any("underwriting-precedents" in path for path in paths)
+    assert not any("outcome-comparisons" in path for path in paths)

@@ -20,10 +20,7 @@ def _humanise(name: str) -> str:
 def _domain(noun: str, args: dict[str, Any]) -> str:
     action = _trim(args.get("action") or "working").replace("_", " ")
     subject = _trim(args.get("title") or args.get("query"), 60)
-    return (
-        f"{action.capitalize()} {noun}: {subject}"
-        if subject else f"{action.capitalize()} {noun}"
-    )
+    return f"{action.capitalize()} {noun}: {subject}" if subject else f"{action.capitalize()} {noun}"
 
 
 def _vault(args: dict[str, Any]) -> str:
@@ -51,18 +48,18 @@ def _market(args: dict[str, Any]) -> str:
 
 
 _LABELS: dict[str, Callable[[dict[str, Any]], str]] = {
-    "deal_intake": lambda a: _domain("Deal intake", a),
-    "deal_state": lambda _a: "Reading active Deal state",
+    "deal_intake": lambda _a: "Preparing the Deal",
+    "deal_state": lambda _a: "Reading the Deal",
     "vault_evidence": _vault,
-    "document_intelligence": lambda a: _domain("document evidence", a),
-    "evidence_review": lambda a: _domain("evidence review", a),
-    "tabular_review": lambda a: _domain("tabular review", a),
-    "deal_analysis": lambda a: _domain("Deal Analysis", a),
-    "deal_valuation": lambda a: _domain("valuation", a),
-    "deal_decision": lambda a: _domain("Deal Decision", a),
-    "professional_work": lambda a: _domain("professional work", a),
-    "professional_production": lambda a: _domain("professional deliverable", a),
-    "property_surveillance": lambda a: _domain("Property surveillance", a),
+    "document_intelligence": lambda _a: "Reading the evidence",
+    "evidence_review": lambda _a: "Checking the evidence",
+    "tabular": lambda _a: "Updating Tabular",
+    "deal_analysis": lambda _a: "Calculating the Deal economics",
+    "deal_valuation": lambda _a: "Calculating the valuation",
+    "deal_decision": lambda _a: "Preparing the decision material",
+    "professional_work": lambda _a: "Preparing the requested work",
+    "professional_production": lambda _a: "Producing the document",
+    "property_surveillance": lambda _a: "Reviewing property performance",
     "firm_intelligence": lambda a: _domain("Firm Intelligence", a),
     "market_data": _market,
     "request_user_action": lambda _a: "Waiting for required user action",

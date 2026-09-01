@@ -30,8 +30,14 @@ def test_baseline_migration_owns_rls_policy_creation():
         ROOT / "alembic" / "versions" / "001_cre_baseline.py"
     ).read_text()
 
-    assert "rls_policy_statements" in baseline
+    snapshot = (
+        ROOT / "alembic" / "versions" / "001_cre_baseline.sql"
+    ).read_text()
+
+    assert "rls_policy_statements" not in baseline
     assert "op.execute(statement)" in baseline
+    assert "ENABLE ROW LEVEL SECURITY" in snapshot
+    assert "CREATE POLICY" in snapshot
 
 
 def test_runtime_has_no_application_settable_rls_bypass():

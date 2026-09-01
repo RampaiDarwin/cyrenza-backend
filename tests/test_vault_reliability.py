@@ -287,14 +287,14 @@ class TestL3ExportFormatDoc:
 
 
 class TestL4ErrorMessageConsistency:
-    def test_download_403_messages_identical(self):
+    def test_download_uses_canonical_non_enumerating_authorization(self):
         from pathlib import Path
         src = Path("cyrenza/routers/vault.py").read_text()
-        # Both 403 branches of download_vault_file now emit the SAME
-        # message so non-owners can't distinguish "this file exists"
-        # from "this file doesn't exist" via the response copy.
-        assert src.count('"You do not have access to this file"') >= 2
-        # The old copy is gone.
+        # Membership, file ACL and ethical walls are resolved by one helper;
+        # every denial is the same non-enumerating 404 response.
+        download_source = src[src.index("async def download_vault_file("):]
+        assert "authorized_vault_file(" in download_source
+        assert 'raise HTTPException(404, "File not found")' in download_source
         assert "This file is confidential" not in src
 
 

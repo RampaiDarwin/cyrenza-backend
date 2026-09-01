@@ -200,17 +200,15 @@ async def test_lease_review_table_replace_filter_correct_and_bulk_review(
     )
     assert approved.status_code == 200, approved.text
 
-    summary = await test_client.get(
-        f"/v1/deals/{deal_id}", headers=auth_headers(),
+    all_rows = await test_client.get(
+        f"/v1/deals/{deal_id}/review-tables/lease-proposals",
+        headers=auth_headers(),
     )
-    assert summary.status_code == 200, summary.text
-    assert summary.json()["summary"]["table_review"]["lease-proposals"] == {
-        "total": 2,
-        "reviewed": 2,
-        "human_reviewed": 2,
-        "system_validated": 0,
-        "pending": 0,
-        "rejected": 0,
+    assert all_rows.status_code == 200, all_rows.text
+    assert all_rows.json()["total"] == 2
+    assert {row["review_status"] for row in all_rows.json()["rows"]} == {
+        "approved",
+        "corrected",
     }
 
 

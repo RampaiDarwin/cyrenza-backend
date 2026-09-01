@@ -107,7 +107,12 @@ async def _local_invitation_token(invitation_id: str) -> str:
         await engine.dispose()
 
 
-def _resolve_all(client: httpx.Client, deal_id: str, headers: dict[str, str]) -> None:
+def _resolve_all(
+    client: httpx.Client,
+    deal_id: str,
+    professional_work_id: str,
+    headers: dict[str, str],
+) -> None:
     variances = _require(
         client.get(f"/v1/deals/{deal_id}/variances", headers=headers),
         200,
@@ -127,6 +132,7 @@ def _resolve_all(client: httpx.Client, deal_id: str, headers: dict[str, str]) ->
         client.post(
             f"/v1/deals/{deal_id}/diligence/issues/sync",
             headers=headers,
+            params={"professional_work_id": professional_work_id},
         ),
         200,
         "sync diligence issue register",
@@ -144,6 +150,19 @@ def _resolve_all(client: httpx.Client, deal_id: str, headers: dict[str, str]) ->
     if not all(issue.get("evidence") for issue in issues):
         raise WalkError("Every generated diligence issue must retain source evidence")
     for issue in issues:
+        _require(
+            client.post(
+                f"/v1/deals/{deal_id}/professional-work/{professional_work_id}/components",
+                headers=headers,
+                json={
+                    "component_type": "diligence_issue",
+                    "component_id": issue["issue_id"],
+                    "role": "finding",
+                },
+            ),
+            201,
+            f"bind diligence issue {issue['issue_id']} to Professional Work",
+        )
         if issue["status"] not in {"open", "in_review"}:
             continue
         _require(
@@ -207,6 +226,69 @@ def _approve_source_tables(
             200,
             f"approve {len(row_ids)} {table_name} rows",
         )
+
+
+def _complete_lease_schedule(
+    client: httpx.Client,
+    deal_id: str,
+    tabular_id: str,
+    headers: dict[str, str],
+) -> None:
+    """Execute, inspect and accept a nonempty schedule from uploaded evidence."""
+    route = f"/v1/deals/{deal_id}/tabular-reviews/{tabular_id}"
+    for key, label, data_type, instruction in (
+        ("monthly_rent", "Monthly base rent", "money",
+         "Extract the contractual monthly base rent for this lease from Monthly_Rent_R. Return the numeric amount, not annual rent."),
+        ("expiry", "Lease expiry", "date",
+         "Extract the current lease expiry from Lease_Expiry as an ISO date."),
+    ):
+        _require(client.post(f"{route}/columns", headers=headers, json={
+            "key": key, "label": label, "data_type": data_type,
+            "mode": "extraction", "instruction": instruction, "is_required": True,
+        }), 201, f"define {label} against lease evidence")
+    run = _require(client.post(f"{route}/runs", headers=headers, json={
+        "idempotency_key": f"acceptance-{tabular_id}",
+    }), 202, "execute the source-connected lease schedule")
+    deadline = time.monotonic() + EXTRACTION_TIMEOUT_S
+    while run["status"] in {"queued", "pending", "running"} and time.monotonic() < deadline:
+        time.sleep(1)
+        response = client.get(f"{route}/runs/{run['id']}", headers=headers)
+        response.raise_for_status()
+        run = response.json()
+    if run["status"] != "completed" or run["completed_cells"] != 2 or run["failed_cells"]:
+        raise WalkError(f"Lease schedule failed or remained incomplete: {run}")
+    output = _require(client.get(f"{route}/output-context", headers=headers), 200,
+                      "inspect executed schedule and its evidence")
+    rows = output.get("rows", [])
+    if len(rows) != 1 or rows[0]["values"] != {"monthly_rent": 592000.0, "expiry": "2030-06-30"}:
+        raise WalkError("Lease schedule does not match the controlled source document")
+    if any(not rows[0]["sources"].get(key) for key in ("monthly_rent", "expiry")):
+        raise WalkError("Lease schedule is missing cell-level evidence")
+    _require(client.post(f"{route}/acceptance", headers=headers, json={
+        "decision": "accepted",
+        "note": "Controlled-source acceptance: monthly rent and expiry match the uploaded lease abstract.",
+    }), 200, "accept the exact source-connected lease schedule")
+
+
+def _accept_work(
+    client: httpx.Client, work_id: str, headers: dict[str, str],
+) -> None:
+    route = f"/v1/professional-work/{work_id}"
+    work = _require(client.get(route, headers=headers), 200,
+                    "load workspace-owned Work for review")["professional_work"]
+    work = _require(client.post(f"{route}/submit", headers=headers, json={
+        "expected_version": work["version"],
+        "note": "Submit the completed controlled-evidence production for client review.",
+    }), 200, "submit the exact Work production basis")["professional_work"]
+    accepted = _require(client.post(f"{route}/acceptances", headers=headers, json={
+        "expected_version": work["version"], "decision": "accepted",
+        "note": "Reviewed sources, calculations and the exact produced materials.",
+        "unresolved_material_matters": [],
+        "reviewer_role": "Authorized client professional",
+        "authority_source": "Authenticated controlled acceptance run",
+    }), 201, "record immutable client Work acceptance")
+    if accepted["professional_work"]["status"] != "accepted":
+        raise WalkError("The bounded Work was not accepted")
 
 
 def main() -> int:
@@ -482,6 +564,62 @@ def main() -> int:
             raise WalkError(f"CRE extraction did not complete: {statuses}")
         print(f"  [PASS] all production parsers completed: {statuses}", flush=True)
 
+        professional_work = _require(
+            client.post(
+                f"/v1/deals/{deal_id}/professional-work",
+                headers=headers,
+                json={
+                    "assignment_type": "acquisition_analysis",
+                    "subject_type": "document_set",
+                    "subjects": [
+                        {
+                            "subject_type": "document",
+                            "subject_id": document_id,
+                            "role": "primary" if index == 0 else "supporting",
+                        }
+                        for index, document_id in enumerate(document_ids)
+                    ],
+                    "title": "Atlantic Quarter acquisition underwriting",
+                    "purpose": (
+                        "Reconcile the received transaction evidence, complete the "
+                        "acquisition economics, and prepare reviewable decision material."
+                    ),
+                    "expected_outputs": [
+                        "source_review", "analysis_results", "live_xlsx_model",
+                    ],
+                },
+            ),
+            201,
+            "open bounded acquisition Professional Work",
+        )["professional_work"]
+        professional_work_id = professional_work["professional_work_id"]
+
+        tabular = _require(
+            client.post(
+                f"/v1/deals/{deal_id}/tabular-reviews",
+                headers=headers,
+                json={
+                    "workspace_id": workspace_id,
+                    "title": "Anchor lease review",
+                    "purpose": "Establish source-connected anchor rent and expiry for the acquisition.",
+                    "row_subject_type": "lease",
+                    "source_strategy": "selected",
+                    "professional_work_id": professional_work_id,
+                },
+            ),
+            201,
+            "create source-connected Tabular workpaper",
+        )
+        _require(
+            client.post(
+                f"/v1/deals/{deal_id}/tabular-reviews/{tabular['id']}/compose",
+                headers=headers,
+                json={"source_document_ids": document_ids},
+            ),
+            200,
+            "compose Tabular subjects from Deal evidence",
+        )
+
         rent_roll = _require(
             client.get(
                 f"/v1/deals/{deal_id}/tables/rent-roll",
@@ -516,16 +654,18 @@ def main() -> int:
         print(f"  [PASS] normalized source tables: {counts}", flush=True)
         _step("4. approve normalized source tables")
         _approve_source_tables(client, deal_id, headers)
+        _complete_lease_schedule(client, deal_id, tabular["id"], headers)
 
         _step("5. reconcile and close source-linked diligence")
-        _resolve_all(client, deal_id, headers)
+        _resolve_all(client, deal_id, professional_work_id, headers)
 
         _step("6. run deterministic acquisition underwriting")
         underwriting = _require(
             client.post(
-                f"/v1/deals/{deal_id}/underwriting/runs",
+                f"/v1/deals/{deal_id}/analysis/runs",
                 headers=headers,
                 json={
+                    "professional_work_id": professional_work_id,
                     "cap_rate": "0.085",
                     "annual_rate": "0.115",
                     "max_ltv": "0.60",
@@ -555,7 +695,29 @@ def main() -> int:
             "approve completed acquisition analysis",
         )
 
-        _step("7. approve the investment decision")
+        workpaper = _require(
+            client.get(
+                f"/v1/deals/{deal_id}/professional-work/{professional_work_id}/workpaper",
+                headers=headers,
+            ),
+            200,
+            "load backend-composed Professional Work workpaper",
+        )
+        section_kinds = [section["kind"] for section in workpaper["sections"]]
+        required_sections = {"schedule", "analysis", "material_matters", "output"}
+        if not required_sections.issubset(section_kinds):
+            raise WalkError(
+                f"Professional Work is incomplete; sections were {section_kinds}"
+            )
+        if workpaper["review_position"]["blocking_attention_count"]:
+            raise WalkError("Completed Professional Work retains blocking attention")
+        print(
+            f"  [PASS] composed workpaper sections: {section_kinds}", flush=True,
+        )
+
+        _accept_work(client, professional_work_id, headers)
+
+        _step("7. review decision materials, then exercise independent authority")
         decision_package = _require(
             client.post(
                 f"/v1/deals/{deal_id}/decision-packages",
@@ -592,6 +754,27 @@ def main() -> int:
             "create decision package",
         )
         package_id = decision_package["package"]["package_id"]
+        position = decision_package["materials_position"]
+        if position["ready_for_authority"]:
+            raise WalkError("Unaccepted decision materials were incorrectly ready for authority")
+        _accept_work(client, position["professional_work_id"], headers)
+        package = decision_package["package"]
+        _require(client.post(
+            f"/v1/deals/{deal_id}/production-deliverables/"
+            f"{package['production_deliverable_id']}/versions/"
+            f"{package['production_version_id']}/acceptance",
+            headers=headers,
+            json={
+                "decision": "accepted",
+                "note": "Accept this exact decision-materials version, not the investment itself.",
+                "accepted_by_role": "Authorized client professional",
+            },
+        ), 201, "accept the exact decision-materials output")
+        reviewed_package = _require(client.get(
+            f"/v1/deals/{deal_id}/decision-packages/{package_id}", headers=headers,
+        ), 200, "check the decision authority boundary")
+        if not reviewed_package["materials_position"]["ready_for_authority"]:
+            raise WalkError("Accepted Work and output have not enabled decision authority")
         checkpoint_id = decision_package["checkpoints"][0]["checkpoint_id"]
         _require(
             client.patch(

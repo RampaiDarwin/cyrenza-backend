@@ -7,12 +7,12 @@ from sqlalchemy import select
 
 from cyrenza.models import (
     DealDocumentRow,
-    DealProfessionalWorkComponentRow,
-    DealProfessionalWorkRow,
     DealRow,
     DealValuationRunRow,
     ExtractedFieldRow,
     ExtractedFieldSourceRow,
+    ProfessionalWorkComponentRow,
+    ProfessionalWorkRow,
     VaultFileRow,
 )
 from cyrenza.tools.base import ToolContext
@@ -31,17 +31,21 @@ async def _seed_valuation(db_session, *, review_status: str = "approved"):
         currency="USD",
         created_by_user_id=f"valuation-user-{review_status}",
     )
-    work = DealProfessionalWorkRow(
-        id=f"valuation-work-{review_status}",
+    authority_work = ProfessionalWorkRow(
+        id=f"valuation-authority-work-{review_status}",
         tenant_id=deal.tenant_id,
         workspace_id=deal.workspace_id,
-        deal_id=deal.id,
+        deal_context_id=deal.id,
         assignment_type="valuation_analysis",
-        subject_type="deal",
         title="Value the admitted property economics",
         purpose="Produce a governed valuation conclusion for review.",
         status="scoped",
         scope={}, exclusions=[], expected_outputs=["valuation analysis"],
+        responsibility_manifest={
+            "cyrenza_produces": ["governed valuation"],
+            "client_provides": ["approved evidence and assumptions"],
+            "client_retains": ["professional judgment and authority"],
+        },
         owner_user_id=deal.created_by_user_id,
         created_by_user_id=deal.created_by_user_id,
     )
@@ -95,9 +99,9 @@ async def _seed_valuation(db_session, *, review_status: str = "approved"):
         cell_range="B42",
         source_hash="b" * 64,
     )
-    db_session.add_all([deal, work, file_row, document, field, source])
+    db_session.add_all([deal, authority_work, file_row, document, field, source])
     await db_session.commit()
-    return deal, work, field
+    return deal, authority_work, field
 
 
 @pytest.mark.asyncio
@@ -113,6 +117,7 @@ async def test_direct_capitalization_uses_admitted_noi_and_current_market_eviden
         db=db_session,
         redis=mock_redis,
         deal_id=deal.id,
+        professional_work_id=work.id,
         enforce_authorization=False,
         tool_results_this_turn={
             "market_data": [{
@@ -125,7 +130,6 @@ async def test_direct_capitalization_uses_admitted_noi_and_current_market_eviden
     )
     payload = {
         "action": "run",
-        "professional_work_id": work.id,
         "valuation_date": "2026-08-24",
         "currency": "USD",
         "methods": ["direct_capitalization"],
@@ -144,9 +148,9 @@ async def test_direct_capitalization_uses_admitted_noi_and_current_market_eviden
     assert run["source_snapshot"]["field_ids"] == [field.id]
     assert run["market_evidence"][0]["reference_id"] == market_ref
 
-    component = await db_session.scalar(select(DealProfessionalWorkComponentRow).where(
-        DealProfessionalWorkComponentRow.professional_work_id == work.id,
-        DealProfessionalWorkComponentRow.valuation_run_id
+    component = await db_session.scalar(select(ProfessionalWorkComponentRow).where(
+        ProfessionalWorkComponentRow.professional_work_id == work.id,
+        ProfessionalWorkComponentRow.valuation_run_id
         == run["valuation_run_id"],
     ))
     assert component is not None
@@ -178,11 +182,11 @@ async def test_valuation_refuses_unadmitted_fact_and_unretrieved_market_referenc
         db=db_session,
         redis=mock_redis,
         deal_id=deal.id,
+        professional_work_id=work.id,
         enforce_authorization=False,
     )
     result = await DealValuationTool().safe_execute({
         "action": "run",
-        "professional_work_id": work.id,
         "valuation_date": "2026-08-24",
         "currency": "USD",
         "methods": ["direct_capitalization"],
@@ -198,7 +202,7 @@ async def test_valuation_refuses_unadmitted_fact_and_unretrieved_market_referenc
 
 
 @pytest.mark.asyncio
-async def test_authenticated_professional_reviews_valuation_and_completes_work(
+async def test_authenticated_professional_reviews_valuation_without_accepting_work(
     test_client,
 ) -> None:
     factory = test_client._transport.app.state.session_factory_test
@@ -213,17 +217,21 @@ async def test_authenticated_professional_reviews_valuation_and_completes_work(
             currency="USD",
             created_by_user_id="test-user-123",
         )
-        work = DealProfessionalWorkRow(
-            id="valuation-api-work",
+        authority_work = ProfessionalWorkRow(
+            id="valuation-api-authority-work",
             tenant_id=deal.tenant_id,
             workspace_id=deal.workspace_id,
-            deal_id=deal.id,
+            deal_context_id=deal.id,
             assignment_type="valuation_analysis",
-            subject_type="deal",
             title="Review the governed valuation",
             purpose="Apply professional judgment to the valuation conclusion.",
             status="in_progress",
             scope={}, exclusions=[], expected_outputs=["valuation analysis"],
+            responsibility_manifest={
+                "cyrenza_produces": ["governed valuation"],
+                "client_provides": ["approved evidence and assumptions"],
+                "client_retains": ["professional judgment and authority"],
+            },
             owner_user_id="test-user-123",
             created_by_user_id="test-user-123",
             started_at=datetime.now(UTC),
@@ -233,7 +241,7 @@ async def test_authenticated_professional_reviews_valuation_and_completes_work(
             tenant_id=deal.tenant_id,
             workspace_id=deal.workspace_id,
             deal_id=deal.id,
-            professional_work_id=work.id,
+            professional_work_id=authority_work.id,
             status="completed",
             review_status="pending",
             valuation_date=datetime.now(UTC).date(),
@@ -249,18 +257,17 @@ async def test_authenticated_professional_reviews_valuation_and_completes_work(
             created_by_user_id="test-user-123",
             completed_at=datetime.now(UTC),
         )
-        component = DealProfessionalWorkComponentRow(
+        component = ProfessionalWorkComponentRow(
             id="valuation-api-component",
             tenant_id=deal.tenant_id,
             workspace_id=deal.workspace_id,
-            deal_id=deal.id,
-            professional_work_id=work.id,
+            professional_work_id=authority_work.id,
             component_type="valuation_run",
             valuation_run_id=run.id,
             role="primary",
             created_by_user_id="test-user-123",
         )
-        session.add_all([deal, work, run, component])
+        session.add_all([deal, authority_work, run, component])
         await session.commit()
 
     listed = await test_client.get(
@@ -290,8 +297,10 @@ async def test_authenticated_professional_reviews_valuation_and_completes_work(
     assert reviewed.json()["reviewed_by_user_id"] == "test-user-123"
 
     async with factory() as session:
-        stored_work = await session.get(DealProfessionalWorkRow, work.id)
-        assert stored_work.status == "completed"
+        stored_authority = await session.get(
+            ProfessionalWorkRow, authority_work.id,
+        )
+        assert stored_authority.status == "in_progress"
 
     repeated = await test_client.post(
         f"/v1/deals/{deal.id}/valuation/runs/{run.id}/review",

@@ -1,0 +1,114 @@
+{
+  "schema_version": "tabular-corpus-catalog-v1",
+  "family": "rent_roll_reconciliation",
+  "public_sources": [
+    {
+      "id": "sec-nuance-willow-base-lease-2004",
+      "publisher": "U.S. Securities and Exchange Commission",
+      "access_basis": "authoritative_public_record",
+      "document_role": "base_lease",
+      "url": "https://www.sec.gov/Archives/edgar/data/1102556/000119312505051508/dex1020.htm",
+      "filename": "sec-nuance-willow-base-lease-2004.html",
+      "counts_as_production_evidence": false
+    },
+    {
+      "id": "sec-rockley-colorado-second-amendment-2017",
+      "publisher": "U.S. Securities and Exchange Commission",
+      "access_basis": "authoritative_public_record",
+      "document_role": "lease_amendment",
+      "url": "https://www.sec.gov/Archives/edgar/data/1852117/000119312521105235/d144950dex1016.htm",
+      "filename": "sec-rockley-colorado-second-amendment-2017.html",
+      "counts_as_production_evidence": false
+    },
+    {
+      "id": "sec-realreal-prologis-base-lease-2016",
+      "publisher": "U.S. Securities and Exchange Commission",
+      "access_basis": "authoritative_public_record",
+      "document_role": "base_lease",
+      "url": "https://www.sec.gov/Archives/edgar/data/1573221/000119312519163007/d720814dex1018.htm",
+      "filename": "sec-realreal-prologis-base-lease-2016.html",
+      "counts_as_production_evidence": false
+    },
+    {
+      "id": "sec-roim-dunhill-office-lease-2010",
+      "publisher": "U.S. Securities and Exchange Commission",
+      "access_basis": "authoritative_public_record",
+      "document_role": "base_lease",
+      "url": "https://www.sec.gov/Archives/edgar/data/1615165/000119312517083868/d255465dex108.htm",
+      "filename": "sec-roim-dunhill-office-lease-2010.html",
+      "counts_as_production_evidence": false
+    },
+    {
+      "id": "sec-bay-meadows-lease-amendment-2002",
+      "publisher": "U.S. Securities and Exchange Commission",
+      "access_basis": "authoritative_public_record",
+      "document_role": "lease_amendment",
+      "url": "https://www.sec.gov/Archives/edgar/data/1006835/000100683503000009/exh1017.htm",
+      "filename": "sec-bay-meadows-lease-amendment-2002.html",
+      "counts_as_production_evidence": false
+    },
+    {
+      "id": "sec-powerlight-industrial-base-lease",
+      "publisher": "U.S. Securities and Exchange Commission",
+      "access_basis": "authoritative_public_record",
+      "document_role": "base_lease",
+      "url": "https://www.sec.gov/Archives/edgar/data/867773/000119312507111975/dex103.htm",
+      "filename": "sec-powerlight-industrial-base-lease.html",
+      "counts_as_production_evidence": false
+    },
+    {
+      "id": "sec-phase-master-rent-schedule-amendment",
+      "publisher": "U.S. Securities and Exchange Commission",
+      "access_basis": "authoritative_public_record",
+      "document_role": "rent_schedule",
+      "url": "https://www.sec.gov/Archives/edgar/data/318771/000031877107000004/dna-ex10_27.htm",
+      "filename": "sec-phase-master-rent-schedule-amendment.html",
+      "counts_as_production_evidence": false
+    },
+    {
+      "id": "sec-turo-sutter-office-lease",
+      "publisher": "U.S. Securities and Exchange Commission",
+      "access_basis": "authoritative_public_record",
+      "document_role": "base_lease",
+      "url": "https://www.sec.gov/Archives/edgar/data/1514587/000095012321009863/filename5.htm",
+      "filename": "sec-turo-sutter-office-lease.html",
+      "counts_as_production_evidence": false
+    },
+    {
+      "id": "sec-residential-rent-roll-exhibit",
+      "publisher": "U.S. Securities and Exchange Commission",
+      "access_basis": "authoritative_public_record",
+      "document_role": "rent_roll",
+      "url": "https://www.sec.gov/Archives/edgar/data/1442626/000114420416113746/v444533_ex10-5.htm",
+      "filename": "sec-residential-rent-roll-exhibit.html",
+      "counts_as_production_evidence": false
+    },
+    {
+      "id": "sec-brown-brown-east-avenue-lease-2005",
+      "publisher": "U.S. Securities and Exchange Commission",
+      "access_basis": "authoritative_public_record",
+      "document_role": "base_lease",
+      "url": "https://www.sec.gov/Archives/edgar/data/79282/000118811206000715/t10k.pdf",
+      "filename": "sec-brown-brown-east-avenue-lease-2005.pdf",
+      "counts_as_production_evidence": false
+    }
+  ],
+  "controlled_packages": [
+    {
+      "id": "controlled-nuance-willow-2008",
+      "public_source_ids": [
+        "sec-nuance-willow-base-lease-2004"
+      ],
+      "constructed_inputs": [
+        {
+          "role": "rent_roll",
+          "path": "controlled/nuance_willow_2008/rent_roll.csv",
+          "sha256": "a85d14e2ca71ba9c0ab432c3eb63735a6ec8bb995c3623f9418e751793268e80"
+        }
+      ],
+      "truth_path": "controlled/nuance_willow_2008/expected.json",
+      "counts_as_production_evidence": false
+    }
+  ],
+  "production_evidence": []
+}

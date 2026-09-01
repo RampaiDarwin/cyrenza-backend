@@ -319,80 +319,6 @@ def _sources_summary(result: SynthesisResult) -> str:
         return ""
 
 
-async def _prior_firm_artifacts_summary(
-    *,
-    spec: ArtifactSpec,
-    tenant_id: str | None,
-    synthesis_text: str,
-) -> str:
-    """Best-effort retrieval of prior firm-generated artifacts on the
-    same deal / property / topic (``source_type='firm_generated'``).
-
-    Returns a compact summary string the reviewer uses for the
-    ``prior_firm_work_contradiction`` self-contradiction check.
-
-    Fail-open: any retrieval error returns an empty string, which the
-    reviewer template renders as "(no prior firm-generated artifacts
-    retrieved … self-contradiction check is N/A)" — exactly the
-    pre-guardrail behaviour. The reviewer never raises a contradiction
-    issue when no prior context is available.
-    """
-    if not tenant_id:
-        return ""
-    try:
-        from cyrenza.db import get_session_factory
-        from cyrenza.knowledge.retrieval import firm_knowledge_search
-        from cyrenza.rag.embeddings import embed_text
-
-        # Use the artifact's title + audience + a snippet of its content
-        # as the topic vector. Keeps the retrieval narrow to "same
-        # deal / property / topic" rather than firm-wide noise.
-        topic = " | ".join(
-            x for x in (
-                getattr(spec, "title", "") or "",
-                getattr(spec, "artifact_type", "") or "",
-                synthesis_text[:1500],
-            ) if x
-        )
-        if not topic.strip():
-            return ""
-        query_vector = embed_text(topic)  # embed_text is synchronous
-
-        _session_factory = get_session_factory()
-        async with _session_factory() as db:
-            hits = await firm_knowledge_search(
-                query_vector=query_vector,
-                query_text=topic,
-                tenant_id=tenant_id,
-                user_id=getattr(spec, "user_id", "") or "",
-                workspace_id=getattr(spec, "workspace_id", "") or "",
-                top_k=5,
-                firm_only=True,
-                db=db,
-            )
-        if not hits:
-            return ""
-        # Compact format the reviewer can scan: per-hit one line with
-        # title + 220-char snippet. Bounded so the reviewer prompt stays
-        # within the 8K-char slice the template already enforces.
-        lines: list[str] = []
-        for h in hits:
-            title = (h.get("title") or h.get("filename") or "(untitled)")[:80]
-            snippet = (h.get("content") or h.get("text") or "")[:220]
-            artifact_id = h.get("artifact_id") or h.get("source_file_id") or ""
-            lines.append(f"- [{artifact_id}] {title}: {snippet}")
-        return "\n".join(lines)
-    # rationale: prior-firm-artifacts retrieval is best-effort guardrail
-    # context; absence falls back to N/A reviewer behaviour, never blocks
-    except Exception as e:  # noqa: BLE001
-        logger.info(
-            "prior_firm_artifacts_summary_failed",
-            error=str(e)[:200],
-            error_type=e.__class__.__name__,
-        )
-        return ""
-
-
 # Capability 2 — conviction penalty thresholds.
 #
 # An artifact that CONTAINS a recommendation/decision section and
@@ -514,14 +440,6 @@ async def synthesize_and_review(
     content = synthesis_result.to_markdown()
     sources_summary = _sources_summary(synthesis_result)
 
-    # Pull prior firm-generated artifacts on the same deal, property, or
-    # topic so the reviewer can perform the SELF-CONTRADICTION
-    # check (issue code ``prior_firm_work_contradiction``). Fail-open:
-    # absence renders N/A in the reviewer template.
-    prior_firm_summary = await _prior_firm_artifacts_summary(
-        spec=spec, tenant_id=tenant_id, synthesis_text=content,
-    )
-
     # Step 2 — first reviewer pass.
     verdict = await review_artifact(
         artifact_text=content,
@@ -530,7 +448,9 @@ async def synthesize_and_review(
         sources_summary=sources_summary,
         tenant_id=tenant_id,
         industry=industry,
-        prior_firm_artifacts_summary=prior_firm_summary,
+        # Institutional context must be supplied through the authorized
+        # Assistant context. Completed artifacts are not implicit firm policy.
+        prior_firm_artifacts_summary="",
     )
     reviewer_model = verdict.reviewer_model or None
     review_issues_payload = verdict.to_storage_payload()
@@ -642,9 +562,7 @@ async def synthesize_and_review(
     _apply_house_style_labels(retry_result, spec.house_style)
 
     retry_content = retry_result.to_markdown()
-    # Second reviewer pass on the retry output. Reuse the prior-firm
-    # artifacts summary computed above — the deal / property / topic
-    # hasn't changed; only the synthesis text was retried.
+    # Second reviewer pass on the retry output.
     retry_verdict = await review_artifact(
         artifact_text=retry_content,
         artifact_type=spec.artifact_type or "report",
@@ -652,7 +570,7 @@ async def synthesize_and_review(
         sources_summary=_sources_summary(retry_result),
         tenant_id=tenant_id,
         industry=industry,
-        prior_firm_artifacts_summary=prior_firm_summary,
+        prior_firm_artifacts_summary="",
     )
     if retry_verdict.parse_failed:
         retry_status = "not_reviewed"

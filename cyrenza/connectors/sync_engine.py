@@ -13,6 +13,10 @@ from datetime import UTC, datetime
 import structlog
 
 from cyrenza.config import get_settings
+from cyrenza.observability.runtime_readiness import (
+    mark_runtime_failed,
+    mark_runtime_ready,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -27,17 +31,25 @@ async def sync_engine_loop(interval: int = 300) -> None:
     """
     logger.info("sync_engine_started", interval=interval)
 
-    await recover_interrupted_connector_syncs()
+    try:
+        await recover_interrupted_connector_syncs()
+        mark_runtime_ready("connector_sync_engine")
+    # rationale: any connector recovery failure must mark the engine unready and propagate through its supervised task boundary
+    except Exception as exc:
+        mark_runtime_failed("connector_sync_engine", exc)
+        raise
 
     while True:
         try:
             await asyncio.sleep(interval)
             await _check_and_sync()
+            mark_runtime_ready("connector_sync_engine")
         except asyncio.CancelledError:
             logger.info("sync_engine_stopped")
             break
         # rationale: connector sync is best-effort; individual failures recorded in ConnectorSyncLogRow
         except Exception as e:
+            mark_runtime_failed("connector_sync_engine", e)
             logger.error("sync_engine_error", error=str(e)[:300])
 
 

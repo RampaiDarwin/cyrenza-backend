@@ -30,6 +30,8 @@ from unittest.mock import patch
 import pytest
 
 from cyrenza.models import (
+    DealDocumentRow,
+    DealRow,
     TenantRow,
     UserRow,
     VaultFileRow,
@@ -66,6 +68,25 @@ async def _seed_tenant_users(db_session):
         id=WORKSPACE, tenant_id=TENANT, name="ws",
         slug=WORKSPACE, description="", owner_id=USER_A,
     ))
+    await db_session.flush()
+
+
+async def _seed_deals(db_session):
+    for deal_id, name in (
+        (DEAL_ALPHA, "Alpha acquisition"),
+        (DEAL_HELIOS, "Helios acquisition"),
+    ):
+        db_session.add(DealRow(
+            id=deal_id,
+            tenant_id=TENANT,
+            workspace_id=WORKSPACE,
+            name=name,
+            deal_type="acquisition",
+            stage="underwriting",
+            status="active",
+            currency="USD",
+            created_by_user_id=USER_A,
+        ))
     await db_session.flush()
 
 
@@ -157,9 +178,17 @@ async def test_vault_search_filename_leg_drops_walled_files(
 
     # Force filename-only to take semantic out of the picture for this
     # case (a separate test below covers the semantic leg).
-    result = await tool.execute(
-        {"query": "offering", "semantic": False}, ctx,
-    )
+    # This assertion is deliberately about the SQL filename leg. The public
+    # ``semantic=False`` setting means hybrid search rather than "disable
+    # semantic", so open the semantic breaker explicitly instead of waiting
+    # for an unavailable unit-test Weaviate/embedding stack.
+    with patch(
+        "cyrenza.tools.vault.hybrid_search._semantic_should_skip",
+        return_value=True,
+    ):
+        result = await tool.execute(
+            {"query": "offering", "semantic": False}, ctx,
+        )
 
     assert not result.is_error, f"vault_search errored: {result}"
     ids = sorted(r["file_id"] for r in result.data["results"])
@@ -188,9 +217,13 @@ async def test_vault_search_filename_leg_reverse_side_drops_alpha(
     )
     tool = VaultSearchTool()
 
-    result = await tool.execute(
-        {"query": "offering", "semantic": False}, ctx,
-    )
+    with patch(
+        "cyrenza.tools.vault.hybrid_search._semantic_should_skip",
+        return_value=True,
+    ):
+        result = await tool.execute(
+            {"query": "offering", "semantic": False}, ctx,
+        )
 
     assert not result.is_error
     ids = sorted(r["file_id"] for r in result.data["results"])
@@ -356,6 +389,177 @@ async def test_vault_fetch_chunks_confidential_file_drops_non_owner(
         "is not enforcing the file-level ACL."
     )
     assert result.error_code in ("permission_denied", "not_found")
+
+
+@pytest.mark.asyncio
+async def test_relationship_aware_acl_hides_file_linked_to_any_walled_deal(
+    db_session,
+):
+    """Many-Deal evidence is authorized from every relationship, never a
+    last-write-wins ``VaultFileRow.entity_id`` projection."""
+    from cyrenza.vault.acl import authorized_vault_files
+
+    await _seed_tenant_users(db_session)
+    await _seed_deals(db_session)
+    await _seed_wall(db_session)
+    await _seed_files(db_session)
+    shared = await db_session.get(VaultFileRow, "f-unscoped")
+    assert shared is not None
+    db_session.add_all([
+        DealDocumentRow(
+            tenant_id=TENANT,
+            workspace_id=WORKSPACE,
+            deal_id=DEAL_ALPHA,
+            vault_file_id=shared.id,
+            document_kind="other",
+            linked_by_user_id=USER_A,
+        ),
+        DealDocumentRow(
+            tenant_id=TENANT,
+            workspace_id=WORKSPACE,
+            deal_id=DEAL_HELIOS,
+            vault_file_id=shared.id,
+            document_kind="other",
+            linked_by_user_id=USER_A,
+        ),
+    ])
+    await db_session.commit()
+
+    visible = await authorized_vault_files(
+        tenant_id=TENANT,
+        workspace_id=WORKSPACE,
+        user_id=USER_A,
+        db=db_session,
+        requested_ids=[shared.id],
+    )
+    assert visible == [], (
+        "WALL VIOLATION — a file linked to a visible and a restricted Deal "
+        "was disclosed because only one scalar scope was evaluated"
+    )
+
+
+@pytest.mark.asyncio
+async def test_work_cannot_admit_multi_deal_evidence_hidden_by_wall(db_session):
+    from cyrenza.cre.work_authority import WorkEvidenceAccessError, create_work
+
+    await _seed_tenant_users(db_session)
+    await _seed_deals(db_session)
+    await _seed_wall(db_session)
+    await _seed_files(db_session)
+    db_session.add_all([
+        DealDocumentRow(
+            tenant_id=TENANT,
+            workspace_id=WORKSPACE,
+            deal_id=DEAL_ALPHA,
+            vault_file_id="f-unscoped",
+            document_kind="other",
+            linked_by_user_id=USER_A,
+        ),
+        DealDocumentRow(
+            tenant_id=TENANT,
+            workspace_id=WORKSPACE,
+            deal_id=DEAL_HELIOS,
+            vault_file_id="f-unscoped",
+            document_kind="other",
+            linked_by_user_id=USER_A,
+        ),
+    ])
+    await db_session.commit()
+
+    with pytest.raises(WorkEvidenceAccessError):
+        await create_work(
+            db_session,
+            tenant_id=TENANT,
+            workspace_id=WORKSPACE,
+            user_id=USER_A,
+            assignment_type="structured_evidence_review",
+            title="Review shared evidence",
+            purpose="Establish the material terms from admitted evidence.",
+            subjects=[{
+                "subject_type": "document",
+                "subject_id": "f-unscoped",
+                "role": "primary",
+            }],
+            expected_outputs=["source-connected review"],
+            responsibility_manifest={
+                "cyrenza_produces": ["reviewable work"],
+                "client_provides": ["complete evidence"],
+                "client_retains": ["professional judgment"],
+            },
+            evidence=[{"vault_file_id": "f-unscoped", "role": "primary"}],
+        )
+
+
+@pytest.mark.asyncio
+async def test_work_cannot_use_walled_deal_as_subject_or_context(db_session):
+    from cyrenza.cre.work_authority import WorkEvidenceAccessError, create_work
+
+    await _seed_tenant_users(db_session)
+    await _seed_deals(db_session)
+    await _seed_wall(db_session)
+    await db_session.commit()
+
+    with pytest.raises(WorkEvidenceAccessError):
+        await create_work(
+            db_session,
+            tenant_id=TENANT,
+            workspace_id=WORKSPACE,
+            user_id=USER_A,
+            assignment_type="acquisition_analysis",
+            title="Helios acquisition review",
+            purpose="Evaluate the acquisition.",
+            subjects=[{
+                "subject_type": "deal",
+                "subject_id": DEAL_HELIOS,
+                "role": "primary",
+            }],
+            expected_outputs=["acquisition analysis"],
+            responsibility_manifest={
+                "cyrenza_produces": ["reviewable work"],
+                "client_provides": ["complete evidence"],
+                "client_retains": ["professional judgment"],
+            },
+            deal_context_id=DEAL_HELIOS,
+        )
+
+
+@pytest.mark.asyncio
+async def test_vault_scalar_scope_never_selects_one_of_several_deals(db_session):
+    from cyrenza.cre.deal_documents import (
+        link_vault_file_to_deal,
+        sync_vault_file_deal_scope,
+    )
+
+    await _seed_tenant_users(db_session)
+    await _seed_deals(db_session)
+    await _seed_files(db_session)
+    alpha = await db_session.get(DealRow, DEAL_ALPHA)
+    helios = await db_session.get(DealRow, DEAL_HELIOS)
+    shared = await db_session.get(VaultFileRow, "f-unscoped")
+    assert alpha is not None and helios is not None and shared is not None
+
+    await link_vault_file_to_deal(
+        db_session,
+        deal=alpha,
+        vault_file_id=shared.id,
+        document_kind="other",
+        linked_by_user_id=USER_A,
+    )
+    assert (shared.entity_type, shared.entity_id) == ("deal", DEAL_ALPHA)
+
+    helios_link, _ = await link_vault_file_to_deal(
+        db_session,
+        deal=helios,
+        vault_file_id=shared.id,
+        document_kind="other",
+        linked_by_user_id=USER_A,
+    )
+    assert shared.entity_type is None and shared.entity_id is None
+
+    await db_session.delete(helios_link)
+    await db_session.flush()
+    await sync_vault_file_deal_scope(db_session, vault_file=shared)
+    assert (shared.entity_type, shared.entity_id) == ("deal", DEAL_ALPHA)
 
 
 @pytest.mark.asyncio

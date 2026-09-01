@@ -46,11 +46,13 @@ from cyrenza.llm.providers import (
 )
 from cyrenza.llm.registry import get_model, resolve_model
 from cyrenza.models import (
+    AssistantCitationOut,
+    AssistantResultOut,
+    AssistantWarningOut,
     ChatRequest,
     ChatResponse,
     ConversationRow,
     MessageRow,
-    UsageInfo,
 )
 from cyrenza.pipeline.context import (
     _estimate_tokens,
@@ -202,19 +204,6 @@ def _compact_tool_result_for_turn_log(
                         ),
                     })
             out.append(projected)
-    elif tool_name == "professional_work" and data.get("professional_work_id"):
-        # Supports idempotent assistant execution inside one streamed turn.
-        # Models may repeat a successful create call while synthesising the
-        # final response; the tool can resolve the already-created assignment
-        # from this compact, bounded record instead of creating a duplicate.
-        out.append({
-            "professional_work_id": data.get("professional_work_id"),
-            "deal_id": data.get("deal_id"),
-            "assignment_type": data.get("assignment_type"),
-            "subject_type": data.get("subject_type"),
-            "title": str(data.get("title") or "")[:200],
-            "status": data.get("status"),
-        })
     elif tool_name == "market_data" and data.get("url"):
         url = data.get("url") or ""
         if url:
@@ -593,18 +582,17 @@ async def run_pipeline(
             request, auth, db, stream_id=stream_id, request_id=request_id,
         )
         _active_assignment_type = None
-        if request.professional_context is not None:
+        if request._execution_context is not None:
             from sqlalchemy import select as _select
 
-            from cyrenza.models import DealProfessionalWorkRow
+            from cyrenza.models import ProfessionalWorkRow
 
-            _active_work = await db.scalar(_select(DealProfessionalWorkRow).where(
-                DealProfessionalWorkRow.id
-                == request.professional_context.professional_work_id,
-                DealProfessionalWorkRow.tenant_id == auth.tenant_id,
-                DealProfessionalWorkRow.workspace_id == request.workspace_id,
-                DealProfessionalWorkRow.deal_id == request.deal_id,
-                DealProfessionalWorkRow.status != "cancelled",
+            _context_work_id = request._execution_context.professional_work_id
+            _active_work = await db.scalar(_select(ProfessionalWorkRow).where(
+                ProfessionalWorkRow.id == _context_work_id,
+                ProfessionalWorkRow.tenant_id == auth.tenant_id,
+                ProfessionalWorkRow.workspace_id == request.workspace_id,
+                ProfessionalWorkRow.status != "cancelled",
             ))
             if _active_work is not None:
                 _active_assignment_type = _active_work.assignment_type
@@ -939,7 +927,7 @@ async def run_pipeline(
                 deal_id=request.deal_id,
                 user_id=auth.user_id,
                 tenant_role=getattr(auth, "role", "user") or "user",
-                professional_context=request.professional_context,
+                professional_context=request._execution_context,
             )
 
         # Ensure conversation exists before agentic loop (artifacts need the FK)
@@ -951,12 +939,12 @@ async def run_pipeline(
                 user_id=auth.user_id,
                 deal_id=request.deal_id,
                 metadata_={
-                    "active_professional_context": (
-                        request.professional_context.model_dump(mode="json")
-                        if request.professional_context is not None
+                    "active_tabular_context": (
+                        request.tabular_context.model_dump(mode="json")
+                        if request.tabular_context is not None
                         else None
                     ),
-                } if request.professional_context is not None else {},
+                } if request.tabular_context is not None else {},
                 agent_id=public_agent_id(agent),
                 # Use the fallback generator so the initial provisional
                 # title is also stripped of markdown / quotes / prefixes
@@ -1082,16 +1070,13 @@ async def run_pipeline(
             )
 
         # 5. Resolve model + thinking before emitting events
-        # Resolve model: request override > agent capability tier > default
+        # Model selection and reasoning depth are internal production choices.
         capability_tier = active_agent_spec.get("model", {}).get("capability_tier", "advanced")
-        if request.model:
-            active_model_info = get_model(request.model)
-        else:
-            active_model_info = resolve_model(capability_tier)
+        active_model_info = resolve_model(capability_tier)
 
         # Resolve thinking: enabled per agent archetype, automatic depth via adaptive thinking
         agent_model_cfg = active_agent_spec.get("model", {})
-        _thinking_enabled = request.thinking if request.thinking is not None else agent_model_cfg.get("thinking", False)
+        _thinking_enabled = agent_model_cfg.get("thinking", False)
         _thinking_budget: int | None = None
         _thinking_effort: str | None = None
 
@@ -1104,15 +1089,12 @@ async def run_pipeline(
                 _thinking_effort = "high"
             else:
                 # Fixed-budget thinking (older models): compute based on input complexity
-                if request.thinking_budget:
-                    _thinking_budget = request.thinking_budget
-                else:
-                    _thinking_budget = _compute_thinking_budget(
-                        base_budget=agent_model_cfg.get("thinking_budget") or settings.default_thinking_budget,
-                        context_tokens=compiled.total_tokens,
-                        num_files=len(all_vault_file_ids) + len(inline_files),
-                        message_tokens=_estimate_tokens(request.message),
-                    )
+                _thinking_budget = _compute_thinking_budget(
+                    base_budget=agent_model_cfg.get("thinking_budget") or settings.default_thinking_budget,
+                    context_tokens=compiled.total_tokens,
+                    num_files=len(all_vault_file_ids) + len(inline_files),
+                    message_tokens=_estimate_tokens(request.message),
+                )
                 _thinking_budget = min(_thinking_budget, settings.max_thinking_budget)
 
         # Capability selection is internal. Routing detail belongs in metrics
@@ -1169,7 +1151,9 @@ async def run_pipeline(
         # thinks; the FE doesn't render the monologue). Tracks whether
         # the currently-open block is a thinking block so we can gate
         # the matching content_block_stop too.
-        _show_thinking = bool(getattr(request, "show_thinking", True))
+        # The private pipeline may retain reasoning for diagnostics. The public
+        # projector always removes it; this is not a client preference.
+        _show_thinking = True
         _in_thinking_block = False
         # Phase G FE-recovery: the snapshot is created by
         # ``_persist_turn_start`` before MESSAGE_START. Incremental updates are
@@ -2348,6 +2332,7 @@ async def run_pipeline(
                 round_no=_round,
                 stop_reason=stop_reason,
                 stop_reason_max_tokens=StopReason.MAX_TOKENS,
+                attached_vault_file_ids=all_vault_file_ids,
             ):
                 if isinstance(_tool_ev, _ToolExecutionOutcome):
                     _tool_outcome = _tool_ev
@@ -2499,7 +2484,8 @@ async def run_pipeline(
                         tenant_id=auth.tenant_id,
                         workspace_id=request.workspace_id,
                         deal_id=request.deal_id,
-                        professional_context=request.professional_context,
+                        user_id=auth.user_id,
+                        professional_context=request._execution_context,
                     )
                 )
         # rationale: agentic loop — optional feature failures must degrade, not crash the stream
@@ -3163,25 +3149,27 @@ async def run_pipeline_sync(
     db: AsyncSession,
     redis: Redis,
 ) -> ChatResponse:
-    """Non-streaming: collect full response and return as JSON."""
+    """Collect the public Assistant stream into the equivalent JSON result."""
     text_parts: list[str] = []
-    usage = UsageInfo()
-    # Capture the REAL ids the streaming pipeline assigns. The conversation may
+    results: list[dict[str, Any]] = []
+    citations: list[dict[str, Any]] = []
+    user_actions: list[dict[str, Any]] = []
+    warnings: list[dict[str, Any]] = []
+    # Capture the real ids the streaming pipeline assigns. The conversation may
     # be created mid-stream (when the request carries no conversation_id) and
     # the assistant message id + routed agent are both decided inside
-    # run_pipeline. Pre-remediation this returned ``request.conversation_id or
-    # ""`` + a random ``uuid4()`` message_id + ``request.agent_id or ""``, so
-    # non-streaming chat previously got back ids
-    # that referenced nothing real — breaking continuity and any follow-up that
-    # needs the message/conversation/agent. ``message_start`` carries all three.
+    # run_pipeline. ``message_start`` carries the durable identities internally.
     conversation_id = request.conversation_id or ""
     message_id = ""
-    agent_id = request.agent_id or ""
     error_message = ""
+    stop_reason: str | None = None
 
     import json as _json
 
-    async for sse in run_pipeline(request, auth, registry, db, redis):
+    from cyrenza.pipeline.public_stream import project_public_stream
+
+    private_stream = run_pipeline(request, auth, registry, db, redis)
+    async for sse in project_public_stream(private_stream):
         sse_str = sse.decode("utf-8") if isinstance(sse, bytes) else sse
         event_type = ""
         for line in sse_str.strip().split("\n"):
@@ -3194,19 +3182,34 @@ async def run_pipeline_sync(
                 data = _json.loads(line[6:])
             except _json.JSONDecodeError:
                 continue
-            delta = data.get("delta")
-            if isinstance(delta, dict) and delta.get("type") == "text_delta":
-                text_parts.append(delta.get("text", ""))
-            if isinstance(data.get("usage"), dict):
-                u = data["usage"]
-                usage.input_tokens = u.get("input_tokens", 0)
-                usage.output_tokens = u.get("output_tokens", 0)
-                usage.total_tokens = usage.input_tokens + usage.output_tokens
+            if event_type == "text_delta":
+                text_parts.append(str(data.get("text") or ""))
             if event_type == "message_start":
                 msg = data.get("message") or {}
                 conversation_id = msg.get("conversation_id") or conversation_id
                 message_id = msg.get("id") or message_id
-                agent_id = msg.get("agent_id") or agent_id
+            if event_type == "result":
+                results.append({
+                    key: data[key]
+                    for key in ("result_id", "kind", "presentation", "document")
+                    if key in data
+                })
+            if event_type == "citation" and isinstance(data.get("citation"), dict):
+                citations.append(data["citation"])
+            if event_type == "user_action":
+                user_actions.append({
+                    key: value
+                    for key, value in data.items()
+                    if key != "stream_id"
+                })
+            if event_type == "warning":
+                warnings.append({
+                    "type": str(data.get("code") or "warning"),
+                    "message": str(data.get("message") or ""),
+                    "severity": "warning",
+                })
+            if event_type == "message_stop":
+                stop_reason = str(data.get("stop_reason") or "end_turn")
             if event_type in ("stream_error", "error"):  # EventType.ERROR.value == "stream_error"
                 error_message = (
                     data.get("error_message") or data.get("error_code") or "stream error"
@@ -3223,7 +3226,6 @@ async def run_pipeline_sync(
         logger.error(
             "sync_pipeline_no_content",
             error=final_error,
-            agent_id=agent_id,
             conversation_id=conversation_id,
         )
     return ChatResponse(
@@ -3231,9 +3233,12 @@ async def run_pipeline_sync(
         # Belt-and-suspenders: the pipeline always emits message_start, so a
         # synthetic id is only used if the stream produced none at all.
         message_id=message_id or str(uuid.uuid4()),
-        agent_id=agent_id,
         content=content,
-        usage=usage,
+        results=[AssistantResultOut.model_validate(item) for item in results],
+        citations=[AssistantCitationOut.model_validate(item) for item in citations],
+        user_actions=user_actions,
+        warnings=[AssistantWarningOut.model_validate(item) for item in warnings],
+        stop_reason=stop_reason,
         error=final_error,
     )
 
@@ -3521,16 +3526,12 @@ async def _resolve_agent(
     """
     Resolve which agent handles this request.
 
-    Resolution priority (each step validates tenant membership):
-      1. Explicit ``request.agent_id`` — tenant-validated before return
-      2. Auto-route the current request — tenant filtering enforced in the
-         router itself (Phase 2 of the cascade)
+    Cyrenza routes the request by its professional purpose. Skills are
+    internal production machinery and cannot be selected by the client.
 
     Returns (agent, routing_decision) so the pipeline can stream routing
     metadata to the frontend and persist it to the audit table.
     """
-    from cyrenza.agents.router import RouteDecision
-
     # Build the tenant context once — the router will use it for filtering
     # and the decision handlers below use it for defense-in-depth validation.
     tenant_ctx = await _build_tenant_context(
@@ -3546,27 +3547,7 @@ async def _resolve_agent(
         )
         return any(a.agent_id == agent_id for a in allowed)
 
-    # 1. Explicit agent_id (tenant-validated)
-    if request.agent_id:
-        agent = registry.get(request.agent_id)
-        if not agent:
-            raise ValueError(f"Agent '{request.agent_id}' not found")
-        if not _agent_in_allowed_set(agent.agent_id):
-            raise ValueError(
-                f"Agent '{request.agent_id}' is not enabled for your tenant"
-            )
-        decision = RouteDecision(
-            agent_id=agent.agent_id,
-            agent_name=agent.name,
-            industry=agent.industry,
-            confidence=1.0,
-            reason="User selected agent",
-            source="explicit",
-            confidence_tier="high",
-        )
-        return agent, decision
-
-    # Route every non-explicit turn from its current professional purpose.
+    # Route every turn from its current professional purpose.
     agent, decision = await route_to_agent(
         request.message,
         registry,
@@ -3877,12 +3858,12 @@ async def _persist(
             user_id=auth.user_id,
             deal_id=request.deal_id,
             metadata_={
-                "active_professional_context": (
-                    request.professional_context.model_dump(mode="json")
-                    if request.professional_context is not None
+                "active_tabular_context": (
+                    request.tabular_context.model_dump(mode="json")
+                    if request.tabular_context is not None
                     else None
                 ),
-            } if request.professional_context is not None else {},
+            } if request.tabular_context is not None else {},
             agent_id=public_agent_id(agent),
             # Sanitised so the safety-net title also never carries
             # markdown / quotes / "Title:" prefixes through to the FE.

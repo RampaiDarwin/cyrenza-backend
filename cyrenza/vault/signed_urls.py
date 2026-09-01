@@ -109,6 +109,7 @@ def issue_signed_url_token(
 
 def verify_signed_url_token(
     token: str, *, expected_tenant_id: str, expected_file_id: str,
+    expected_user_id: str,
 ) -> SignedUrlClaims:
     """Verify a signed URL token. Raises :class:`SignedUrlError` on any
     failure (expired, wrong signature, wrong tenant, wrong file,
@@ -130,6 +131,8 @@ def verify_signed_url_token(
         raise SignedUrlError("Signed URL tenant mismatch")
     if payload.get("file_id") != expected_file_id:
         raise SignedUrlError("Signed URL file mismatch")
+    if payload.get("user_id") != expected_user_id:
+        raise SignedUrlError("Signed URL user mismatch")
 
     return SignedUrlClaims(
         tenant_id=payload["tenant_id"],

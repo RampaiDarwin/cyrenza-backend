@@ -35,10 +35,9 @@ def test_assignment_composes_evidence_analysis_and_production() -> None:
         "cre-professional-production",
     )
     assert {
-        "professional_work",
         "document_intelligence",
         "evidence_review",
-        "tabular_review",
+        "tabular",
         "deal_analysis",
         "professional_production",
     } <= set(composition.tool_ids)

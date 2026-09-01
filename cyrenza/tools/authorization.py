@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from cyrenza.models import UserRole, WorkspaceMemberRow, WorkspaceRow
+from cyrenza.models import DealRow, UserRole, WorkspaceMemberRow, WorkspaceRow
 
 if TYPE_CHECKING:
     from cyrenza.tools.base import ToolContext
@@ -158,6 +158,24 @@ async def require_tool_authority(
     if minimum_role not in ROLE_RANK:
         raise PermissionError(f"Unknown workspace-role requirement: {minimum_role}")
     authority = await resolve_tool_authority(ctx)
+    if ctx.deal_id:
+        deal = await ctx.db.get(DealRow, ctx.deal_id)
+        if (
+            deal is None
+            or deal.tenant_id != ctx.tenant_id
+            or deal.workspace_id != ctx.workspace_id
+        ):
+            raise PermissionError("Active Deal not found or access denied.")
+        from cyrenza.security.walls import excluded_entity_ids_for_user
+
+        excluded = await excluded_entity_ids_for_user(
+            user_id=ctx.user_id,
+            tenant_id=ctx.tenant_id,
+            entity_type="deal",
+            db=ctx.db,
+        )
+        if deal.id in excluded:
+            raise PermissionError("Active Deal not found or access denied.")
     if ROLE_RANK[authority.workspace_role] < ROLE_RANK[minimum_role]:
         raise PermissionError(
             "Insufficient workspace authority: "

@@ -14,17 +14,22 @@ async def _seed_closed_property_deal(
 ) -> tuple[str, str, str, str, dict[str, str]]:
     from cyrenza.models import (
         DealDocumentRow,
-        DealProfessionalWorkRow,
         DealRow,
         DealUnderwritingRunRow,
-        ExtractedFieldRow,
-        ExtractedFieldSourceRow,
+        ProfessionalWorkEvidenceRow,
+        ProfessionalWorkFactRow,
+        ProfessionalWorkFactSourceRow,
+        ProfessionalWorkRow,
+        ProfessionalWorkSubjectRow,
         PropertyRow,
         VaultFileRow,
+        WorkspaceRow,
     )
 
     factory = test_client._transport.app.state.session_factory_test
     async with factory() as session:
+        workspace = await session.get(WorkspaceRow, "test-ws-001")
+        workspace.is_personal = False
         prop = PropertyRow(
             id="property-surveillance-api",
             tenant_id="test-tenant-456",
@@ -71,13 +76,12 @@ async def _seed_closed_property_deal(
             completed_at=datetime.now(UTC),
             created_by_user_id="test-user-123",
         )
-        work = DealProfessionalWorkRow(
+        work = ProfessionalWorkRow(
             id="work-surveillance-period",
             tenant_id="test-tenant-456",
             workspace_id="test-ws-001",
-            deal_id=deal.id,
+            deal_context_id=deal.id,
             assignment_type="asset_strategy_review",
-            subject_type="property",
             title="Riverview quarterly asset review",
             purpose="Compare admitted quarterly performance with the approved baseline.",
             status="in_progress",
@@ -85,6 +89,22 @@ async def _seed_closed_property_deal(
             exclusions=[],
             expected_outputs=["property surveillance review"],
             owner_user_id="test-user-123",
+            responsibility_manifest={
+                "cyrenza_produces": ["evidence-bound performance review"],
+                "client_provides": ["approved reporting evidence"],
+                "client_retains": ["asset-management and credit authority"],
+            },
+            created_by_user_id="test-user-123",
+        )
+        work_subject = ProfessionalWorkSubjectRow(
+            id="work-surveillance-property-subject",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            professional_work_id=work.id,
+            subject_type="property",
+            property_id=prop.id,
+            role="primary",
+            position=0,
             created_by_user_id="test-user-123",
         )
         vault_file = VaultFileRow(
@@ -95,6 +115,8 @@ async def _seed_closed_property_deal(
             document_type="xlsx",
             size_bytes=2048,
             storage_path="vault/riverview-q2-actuals.xlsx",
+            content_hash="a" * 64,
+            version=1,
             owner_id="test-user-123",
             status="ready",
             security_status="clean",
@@ -110,6 +132,18 @@ async def _seed_closed_property_deal(
             extraction_status="completed",
             review_status="approved",
             is_primary=True,
+        )
+        work_evidence = ProfessionalWorkEvidenceRow(
+            id="work-surveillance-evidence",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            professional_work_id=work.id,
+            vault_file_id=vault_file.id,
+            vault_file_version=1,
+            content_hash=vault_file.content_hash,
+            role="primary",
+            declared_document_kind="operating_metrics",
+            admitted_by_user_id="test-user-123",
         )
         values = {
             "actual_metrics.net_operating_income": 18_000_000,
@@ -134,31 +168,39 @@ async def _seed_closed_property_deal(
         for index, (path, value) in enumerate(values.items(), start=1):
             field_id = f"surveillance-field-{index}"
             metric_bindings[path] = field_id
-            fields.append(ExtractedFieldRow(
+            fields.append(ProfessionalWorkFactRow(
                 id=field_id,
                 tenant_id="test-tenant-456",
-                deal_id=deal.id,
+                workspace_id="test-ws-001",
+                professional_work_id=work.id,
                 canonical_key=path,
                 scope_type="property",
                 scope_id=prop.id,
                 value=value,
                 data_type="number",
                 review_status="approved",
+                extraction_method="deterministic",
                 is_current=True,
-                reviewed_by_user_id="test-user-123",
-                reviewed_at=datetime.now(UTC),
             ))
-            sources.append(ExtractedFieldSourceRow(
+            sources.append(ProfessionalWorkFactSourceRow(
                 id=f"surveillance-source-{index}",
                 tenant_id="test-tenant-456",
-                deal_id=deal.id,
-                extracted_field_id=field_id,
-                deal_document_id=document.id,
-                sheet_name="Q2 Actuals",
-                cell_range=f"B{index}",
+                workspace_id="test-ws-001",
+                professional_work_fact_id=field_id,
+                work_evidence_id=work_evidence.id,
+                vault_file_id=vault_file.id,
+                vault_file_version=1,
+                source_locator={"sheet_name": "Q2 Actuals", "cell_range": f"B{index}"},
+                quoted_text=str(value),
                 source_hash="a" * 64,
             ))
-        session.add_all([prop, deal, run, work, vault_file, document, *fields, *sources])
+        from tests.production_ownership import own_production
+
+        own_production(session, run)
+        session.add_all([
+            prop, deal, run, work, work_subject,
+            vault_file, document, work_evidence, *fields, *sources,
+        ])
         await session.commit()
     return prop.id, deal.id, run.id, work.id, metric_bindings
 
@@ -206,7 +248,7 @@ async def test_property_performance_surveillance_and_linked_workout(test_client)
     period_id = period.json()["performance_period_id"]
     assert period.json()["status"] == "draft"
     assert period.json()["professional_work_id"] == professional_work_id
-    assert period.json()["source_links"]["actual_metrics.dscr"]["field_id"] == (
+    assert period.json()["source_links"]["actual_metrics.dscr"]["professional_work_fact_id"] == (
         metric_bindings["actual_metrics.dscr"]
     )
 
@@ -323,6 +365,38 @@ async def test_property_performance_surveillance_and_linked_workout(test_client)
     assert repeated.status_code == 201, repeated.text
     assert repeated.json()["deal_id"] == lifecycle["deal_id"]
 
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        from cyrenza.models import ProfessionalWorkRow, PropertySurveillanceReviewRow
+
+        accepted_work = await session.get(ProfessionalWorkRow, professional_work_id)
+        accepted_work.status = "accepted"
+        accepted_work.accepted_at = datetime.now(UTC)
+        completed_review = await session.get(PropertySurveillanceReviewRow, review_id)
+        completed_review.reviewed_by_user_id = "test-user-123"
+        completed_review.reviewed_at = datetime.now(UTC)
+        await session.commit()
+
+    published = await test_client.post(
+        f"/v1/firm-intelligence/performance/{period_id}/publish",
+        headers=auth_headers(role="admin"),
+        json={
+            "publication_workspace_id": "test-ws-001",
+            "title": "Riverview Q2 performance learning",
+            "summary": "Riverview underperformed its approved baseline and breached its minimum DSCR covenant.",
+            "include_fields": [
+                "property_name",
+                "location",
+                "largest_material_variance",
+                "actual_metrics",
+                "comparison",
+                "material_drivers",
+            ],
+        },
+    )
+    assert published.status_code == 201, published.text
+    publication_id = published.json()["publication_id"]
+
     performance = await test_client.get(
         "/v1/firm-intelligence/performance",
         headers=headers,
@@ -334,16 +408,13 @@ async def test_property_performance_surveillance_and_linked_workout(test_client)
     )
     assert performance.status_code == 200, performance.text
     assert performance.json()["total"] == 1
-    assert performance.json()["performance"][0]["performance_id"] == period_id
+    assert performance.json()["performance"][0]["performance_id"] == publication_id
     performance_detail = await test_client.get(
-        f"/v1/firm-intelligence/performance/{period_id}", headers=headers,
+        f"/v1/firm-intelligence/performance/{publication_id}", headers=headers,
     )
     assert performance_detail.status_code == 200, performance_detail.text
-    assert performance_detail.json()["property_id"] == property_id
-    assert performance_detail.json()["provenance"]["surveillance_review_id"] == review_id
-    assert performance_detail.json()["subsequent_action"]["deal_id"] == lifecycle[
-        "deal_id"
-    ]
+    assert performance_detail.json()["snapshot"]["property_name"] == "Riverview Office Park"
+    assert performance_detail.json()["source"]["source_surveillance_review_id"] == review_id
 
     factory = test_client._transport.app.state.session_factory_test
     async with factory() as session:
@@ -384,3 +455,210 @@ async def test_surveillance_rejects_semantically_wrong_metric_binding(test_clien
 
     assert response.status_code == 422
     assert "does not match metric actual_metrics.occupancy" in response.text
+
+
+@pytest.mark.asyncio
+async def test_property_reporting_and_covenant_work_complete_without_a_deal(test_client):
+    """An operating period is Property Work; it must not fabricate a transaction."""
+
+    from sqlalchemy import func, select
+
+    from cyrenza.models import (
+        DealRow,
+        ProfessionalWorkEvidenceRow,
+        ProfessionalWorkFactRow,
+        ProfessionalWorkFactSourceRow,
+        PropertyRow,
+        VaultFileRow,
+    )
+
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        prop = PropertyRow(
+            id="property-independent-reporting",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            name="Northbank Logistics Centre",
+            asset_class="industrial",
+            country_code="GB",
+            currency="GBP",
+            created_by_user_id="test-user-123",
+        )
+        source_file = VaultFileRow(
+            id="file-independent-reporting",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            filename="Northbank Q2 Compliance.xlsx",
+            document_type="xlsx",
+            size_bytes=4096,
+            storage_path="vault/northbank-q2-compliance.xlsx",
+            content_hash="c" * 64,
+            version=1,
+            owner_id="test-user-123",
+            status="ready",
+            security_status="clean",
+            indexing_status="indexed",
+        )
+        session.add_all([prop, source_file])
+        await session.commit()
+        deals_before = int(await session.scalar(select(func.count()).select_from(DealRow)) or 0)
+
+    headers = auth_headers()
+    created = await test_client.post(
+        "/v1/professional-work",
+        headers=headers,
+        json={
+            "workspace_id": "test-ws-001",
+            "assignment_type": "asset_strategy_review",
+            "title": "Northbank Q2 covenant review",
+            "purpose": "Establish actual Property performance and covenant compliance.",
+            "subjects": [{
+                "subject_type": "property",
+                "subject_id": prop.id,
+                "role": "primary",
+            }],
+            "evidence": [{
+                "vault_file_id": source_file.id,
+                "role": "primary",
+                "declared_document_kind": "covenant_compliance",
+            }],
+            "expected_outputs": ["quarterly covenant review"],
+            "responsibility_manifest": {
+                "cyrenza_produces": ["source-connected covenant testing"],
+                "client_provides": ["complete reporting evidence"],
+                "client_retains": ["credit and asset-management authority"],
+            },
+        },
+    )
+    assert created.status_code == 201, created.text
+    work_id = created.json()["professional_work"]["professional_work_id"]
+    assert created.json()["professional_work"]["deal_context_id"] is None
+
+    started = await test_client.patch(
+        f"/v1/professional-work/{work_id}",
+        headers=headers,
+        json={
+            "expected_version": 1,
+            "change_summary": "Begin Q2 reporting production.",
+            "status": "in_progress",
+        },
+    )
+    assert started.status_code == 200, started.text
+
+    async with factory() as session:
+        evidence = await session.scalar(select(ProfessionalWorkEvidenceRow).where(
+            ProfessionalWorkEvidenceRow.professional_work_id == work_id,
+        ))
+        facts = {
+            "actual_metrics.net_operating_income": ("work-fact-independent-noi", 2_400_000),
+            "actual_metrics.dscr": ("work-fact-independent-dscr", 1.18),
+        }
+        rows = []
+        for position, (path, (fact_id, value)) in enumerate(facts.items(), start=1):
+            rows.extend([
+                ProfessionalWorkFactRow(
+                    id=fact_id,
+                    tenant_id="test-tenant-456",
+                    workspace_id="test-ws-001",
+                    professional_work_id=work_id,
+                    canonical_key=path,
+                    scope_type="property",
+                    scope_id=prop.id,
+                    value=value,
+                    data_type="number",
+                    extraction_method="deterministic",
+                    review_status="approved",
+                    is_current=True,
+                ),
+                ProfessionalWorkFactSourceRow(
+                    id=f"work-source-independent-{position}",
+                    tenant_id="test-tenant-456",
+                    workspace_id="test-ws-001",
+                    professional_work_fact_id=fact_id,
+                    work_evidence_id=evidence.id,
+                    vault_file_id=source_file.id,
+                    vault_file_version=1,
+                    source_locator={
+                        "sheet_name": "Compliance",
+                        "cell_range": f"B{position}",
+                    },
+                    quoted_text=str(value),
+                    source_hash=(str(position) * 64)[:64],
+                ),
+            ])
+        session.add_all(rows)
+        await session.commit()
+
+    covenant = await test_client.post(
+        f"/v1/properties/{prop.id}/covenants",
+        headers=headers,
+        json={
+            "name": "Minimum DSCR",
+            "covenant_type": "dscr",
+            "metric_path": "actual_metrics.dscr",
+            "operator": "gte",
+            "threshold": "1.20",
+            "unit": "x",
+            "effective_from": "2026-01-01",
+            "source_links": {"vault_file_id": source_file.id, "version": 1},
+        },
+    )
+    assert covenant.status_code == 201, covenant.text
+
+    period = await test_client.post(
+        f"/v1/properties/{prop.id}/performance-periods",
+        headers=headers,
+        json={
+            "professional_work_id": work_id,
+            "period_start": "2026-04-01",
+            "period_end": "2026-06-30",
+            "period_type": "quarterly",
+            "metric_bindings": {
+                path: fact_id for path, (fact_id, _value) in facts.items()
+            },
+        },
+    )
+    assert period.status_code == 201, period.text
+    period_id = period.json()["performance_period_id"]
+    approved = await test_client.post(
+        f"/v1/properties/{prop.id}/performance-periods/{period_id}/approve",
+        headers=headers,
+    )
+    assert approved.status_code == 200, approved.text
+    tested = await test_client.post(
+        f"/v1/properties/{prop.id}/performance-periods/{period_id}/covenant-tests",
+        headers=headers,
+    )
+    assert tested.status_code == 200, tested.text
+    assert tested.json()[0]["status"] == "breached"
+
+    submitted = await test_client.post(
+        f"/v1/professional-work/{work_id}/submit",
+        headers=headers,
+        json={"expected_version": 2, "note": "Q2 covenant work is ready for review."},
+    )
+    assert submitted.status_code == 200, submitted.text
+    accepted = await test_client.post(
+        f"/v1/professional-work/{work_id}/acceptances",
+        headers=headers,
+        json={
+            "expected_version": 3,
+            "decision": "accepted",
+            "note": "Accepted as the Q2 reporting position.",
+            "unresolved_material_matters": [{"covenant": "Minimum DSCR", "status": "breached"}],
+            "reviewer_role": "Asset manager",
+            "authority_source": "Workspace role",
+        },
+    )
+    assert accepted.status_code == 201, accepted.text
+
+    performance = await test_client.get(
+        f"/v1/firm-intelligence/performance/{period_id}", headers=headers,
+    )
+    # Accepted Property work remains private until a separate, completed
+    # surveillance review is deliberately published to a shared firm book.
+    assert performance.status_code == 404, performance.text
+
+    async with factory() as session:
+        deals_after = int(await session.scalar(select(func.count()).select_from(DealRow)) or 0)
+    assert deals_after == deals_before

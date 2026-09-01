@@ -16,7 +16,14 @@ async def test_remove_user_deactivates_locally_and_removes_auth0_membership(
     monkeypatch,
 ):
     from cyrenza.auth import auth0_management
-    from cyrenza.models import TenantRow, UserRow, WorkspaceMemberRow, WorkspaceRow
+    from cyrenza.models import (
+        ApiKeyRow,
+        TenantRow,
+        UserRow,
+        WorkspaceMemberRow,
+        WorkspaceRow,
+    )
+    from cyrenza.security.api_key_crypto import legacy_sha256_hash
 
     tenant = TenantRow(
         name="Example Capital",
@@ -43,6 +50,16 @@ async def test_remove_user_deactivates_locally_and_removes_auth0_membership(
     )
     db_session.add_all([admin, member])
     await db_session.flush()
+    raw_key = "cyrenza_sk_deprovision-success"
+    service_key = ApiKeyRow(
+        tenant_id=tenant.id,
+        user_id=member.id,
+        key_prefix=raw_key[:20],
+        key_hash=legacy_sha256_hash(raw_key),
+        key_hash_algo="sha256",
+        scopes=["deals:read"],
+    )
+    db_session.add(service_key)
     workspace = WorkspaceRow(
         tenant_id=tenant.id,
         owner_id=admin.id,
@@ -94,6 +111,8 @@ async def test_remove_user_deactivates_locally_and_removes_auth0_membership(
     assert member.status == "deactivated"
     assert member.profile["identity_lifecycle"]["state"] == "deprovisioned"
     assert member.profile["identity_lifecycle"]["provider_membership_removed"] is True
+    await db_session.refresh(service_key)
+    assert service_key.revoked_at is not None
     assert calls == [{
         "organization_id": "org_example",
         "member_id": "google-oauth2|member-123",
@@ -109,7 +128,8 @@ async def test_remove_user_remains_locally_deactivated_when_auth0_is_unavailable
     from fastapi import HTTPException
 
     from cyrenza.auth import auth0_management
-    from cyrenza.models import TenantRow, UserRow
+    from cyrenza.models import ApiKeyRow, TenantRow, UserRow
+    from cyrenza.security.api_key_crypto import legacy_sha256_hash
 
     tenant = TenantRow(
         name="Example Capital",
@@ -135,6 +155,17 @@ async def test_remove_user_remains_locally_deactivated_when_auth0_is_unavailable
         external_id="google-oauth2|member-456",
     )
     db_session.add_all([admin, member])
+    await db_session.flush()
+    raw_key = "cyrenza_sk_deprovision-provider-down"
+    service_key = ApiKeyRow(
+        tenant_id=tenant.id,
+        user_id=member.id,
+        key_prefix=raw_key[:20],
+        key_hash=legacy_sha256_hash(raw_key),
+        key_hash_algo="sha256",
+        scopes=["vault:read"],
+    )
+    db_session.add(service_key)
     await db_session.commit()
 
     async def _remove_member(**_kwargs):
@@ -170,3 +201,5 @@ async def test_remove_user_remains_locally_deactivated_when_auth0_is_unavailable
         member.profile["identity_lifecycle"]["state"]
         == "provider_removal_pending"
     )
+    await db_session.refresh(service_key)
+    assert service_key.revoked_at is not None

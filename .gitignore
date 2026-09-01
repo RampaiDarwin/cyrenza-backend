@@ -12,6 +12,10 @@ htmlcov/
 .coverage
 .ruff_cache/
 .mypy_cache/
+.codex_tmp/
+exa-results/
+output/
+outputs/
 
 # Claude Code local project config — per-user, contains hardcoded paths.
 .claude/

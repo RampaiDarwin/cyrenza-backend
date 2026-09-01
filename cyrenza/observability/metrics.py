@@ -11,6 +11,8 @@ from dataclasses import dataclass
 
 import structlog
 
+from cyrenza.observability.cardinality import tenant_label
+
 logger = structlog.get_logger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -1297,7 +1299,7 @@ def record_stream_rate_limited(*, tenant_id: str) -> None:
     """Phase 8 — a streaming request was rejected with 429 for
     exceeding the per-tenant concurrent-stream ceiling."""
     if _METRICS_AVAILABLE:
-        STREAM_RATE_LIMITED_TOTAL.labels(tenant_id=(tenant_id or "")[:64]).inc()
+        STREAM_RATE_LIMITED_TOTAL.labels(tenant_id=tenant_label(tenant_id)).inc()
 
 
 def record_tool_json_parse_failed(*, tool_name: str) -> None:
@@ -1602,17 +1604,17 @@ def record_tool_invocation(
 ) -> None:
     """Observe a tool call. Outcome values mirror
     :mod:`cyrenza.tools.tool_audit` (``ok`` / ``soft_fail`` / ``hard_fail``).
-    Tenant label is kept short — labels with
-    high cardinality hit Prometheus limits, so emit only the tenant slug."""
+    Tenant labels are bounded pseudonyms; customer identifiers never enter
+    Prometheus exposition."""
     if _METRICS_AVAILABLE:
         TOOL_INVOCATIONS_TOTAL.labels(
             tool_name=tool_name or "unknown",
-            tenant_id=(tenant_id or "unknown")[:36],
+            tenant_id=tenant_label(tenant_id),
             outcome=outcome or "unknown",
         ).inc()
         TOOL_INVOCATION_DURATION.labels(
             tool_name=tool_name or "unknown",
-            tenant_id=(tenant_id or "unknown")[:36],
+            tenant_id=tenant_label(tenant_id),
         ).observe(max(0.0, float(duration_seconds)))
 
 
@@ -1659,7 +1661,7 @@ def record_document_entities_extracted(
     newly-ingested document."""
     if _METRICS_AVAILABLE:
         DOCUMENT_ENTITIES_EXTRACTED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id or "unknown"),
         ).inc(max(0, int(count)))
 
 
@@ -1765,7 +1767,7 @@ def record_embedding_budget_accounting_skipped(*, tenant_id: str) -> None:
     """Ledger write was skipped because the DB was unavailable."""
     if _METRICS_AVAILABLE:
         EMBEDDING_BUDGET_ACCOUNTING_SKIPPED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id),
         ).inc()
 
 
@@ -1773,7 +1775,7 @@ def record_signed_url_issued(*, tenant_id: str) -> None:
     """Signed download URL was successfully issued."""
     if _METRICS_AVAILABLE:
         SIGNED_URL_ISSUED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id),
         ).inc()
 
 
@@ -1788,7 +1790,7 @@ def record_firm_knowledge_artifact_indexed(
     into the tenant's firm-knowledge corpus."""
     if _METRICS_AVAILABLE:
         FIRM_KNOWLEDGE_ARTIFACTS_INDEXED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id),
             quality=(quality or "high")[:20],
         ).inc()
 
@@ -1800,7 +1802,7 @@ def record_firm_knowledge_retrieval_hit(
     surfaced at least one firm-generated hit."""
     if _METRICS_AVAILABLE:
         FIRM_KNOWLEDGE_RETRIEVAL_HITS_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id),
             boost_applied="true" if boost_applied else "false",
         ).inc()
 
@@ -1812,7 +1814,7 @@ def record_correction_memory_saved(
     persists a user_correction memory."""
     if _METRICS_AVAILABLE:
         CORRECTION_MEMORIES_SAVED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id),
             scope=(scope or "workspace")[:20],
         ).inc()
 
@@ -1900,7 +1902,7 @@ def record_artifact_provenance_records(
     artifact ingest."""
     if _METRICS_AVAILABLE:
         ARTIFACT_PROVENANCE_RECORDS_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id),
         ).inc(max(0, int(count)))
 
 
@@ -1918,7 +1920,7 @@ def record_artifact_prov_resolution_failure(
     or ``source_mismatch``."""
     if _METRICS_AVAILABLE:
         ARTIFACT_PROV_RESOLUTION_FAILED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id),
             reason=(reason or "unknown")[:32],
         ).inc()
 
@@ -1927,7 +1929,7 @@ def record_tenant_spend_warning(*, tenant_id: str) -> None:
     """Phase A5 — tenant crossed the 80% daily-spend warn threshold."""
     if _METRICS_AVAILABLE:
         TENANT_SPEND_WARNING_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id),
         ).inc()
 
 
@@ -1936,7 +1938,7 @@ def record_tenant_spend_blocked(*, tenant_id: str) -> None:
     rejected with HTTP 402."""
     if _METRICS_AVAILABLE:
         TENANT_SPEND_BLOCKED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id),
         ).inc()
 
 
@@ -2022,7 +2024,7 @@ def update_failure_rate_24h_gauge(
     outside an agent context."""
     if _METRICS_AVAILABLE:
         FAILURE_RATE_24H_PCT.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id),
             agent_id=(agent_id or "")[:100],
             tool_name=(tool_name or "unknown")[:64],
         ).set(max(0.0, float(rate_pct)))
@@ -2034,7 +2036,7 @@ def update_cost_last_24h_gauge(
     """Push last-24h USD spend for one (tenant, model) pair."""
     if _METRICS_AVAILABLE:
         COST_LAST_24H_USD.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id),
             model_id=(model_id or "unknown")[:100],
         ).set(max(0.0, float(cost_usd)))
 

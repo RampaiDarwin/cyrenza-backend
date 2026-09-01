@@ -132,6 +132,124 @@ async def test_expired_vault_purge_retains_row_when_blob_cleanup_fails(
 
 
 @pytest.mark.asyncio
+async def test_expired_vault_purge_preserves_shared_blob_until_last_reference(
+    test_client, monkeypatch,
+) -> None:
+    """Deduplicated rows may share one object; purge it exactly once."""
+    from cyrenza.models import VaultFileRow
+    from cyrenza.vault.trash import purge_expired_vault_trash
+
+    deleted_at = datetime.now(UTC) - timedelta(days=31)
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        session.add_all([
+            VaultFileRow(
+                id=file_id,
+                tenant_id="test-tenant-456",
+                workspace_id="test-ws-001",
+                filename=f"{file_id}.pdf",
+                document_type="pdf",
+                size_bytes=100,
+                storage_path="trusted/shared-deduplicated.pdf",
+                storage_backend="local",
+                status="ready",
+                security_status="clean",
+                indexing_status="indexed",
+                is_indexed=True,
+                owner_id="test-user-123",
+                deleted_at=deleted_at,
+                deleted_by="test-user-123",
+            )
+            for file_id in ("expired-shared-a", "expired-shared-b")
+        ])
+        await session.commit()
+
+    delete_blob = AsyncMock(return_value=True)
+    vector_store = SimpleNamespace(
+        delete_by_source=AsyncMock(return_value=1),
+    )
+    monkeypatch.setattr("cyrenza.vault.storage.delete_blob", delete_blob)
+    monkeypatch.setattr(
+        "cyrenza.rag.vector_store.get_vector_store",
+        AsyncMock(return_value=vector_store),
+    )
+
+    async with factory() as session:
+        result = await purge_expired_vault_trash(
+            session,
+            cutoff=datetime.now(UTC) - timedelta(days=30),
+        )
+
+    assert result == {"files": 2, "folders": 0, "failed_files": 0}
+    delete_blob.assert_awaited_once_with(
+        "trusted/shared-deduplicated.pdf",
+        backend="local",
+    )
+
+
+@pytest.mark.asyncio
+async def test_expired_vault_purge_never_deletes_blob_used_by_live_file(
+    test_client, monkeypatch,
+) -> None:
+    from cyrenza.models import VaultFileRow
+    from cyrenza.vault.trash import purge_expired_vault_trash
+
+    deleted_at = datetime.now(UTC) - timedelta(days=31)
+    factory = test_client._transport.app.state.session_factory_test
+    common = {
+        "tenant_id": "test-tenant-456",
+        "workspace_id": "test-ws-001",
+        "document_type": "pdf",
+        "size_bytes": 100,
+        "storage_path": "trusted/shared-live.pdf",
+        "storage_backend": "local",
+        "status": "ready",
+        "security_status": "clean",
+        "indexing_status": "indexed",
+        "is_indexed": True,
+        "owner_id": "test-user-123",
+    }
+    async with factory() as session:
+        session.add_all([
+            VaultFileRow(
+                id="expired-shared-reference",
+                filename="expired.pdf",
+                deleted_at=deleted_at,
+                deleted_by="test-user-123",
+                **common,
+            ),
+            VaultFileRow(
+                id="live-shared-reference",
+                filename="live.pdf",
+                **common,
+            ),
+        ])
+        await session.commit()
+
+    delete_blob = AsyncMock(return_value=True)
+    vector_store = SimpleNamespace(
+        delete_by_source=AsyncMock(return_value=1),
+    )
+    monkeypatch.setattr("cyrenza.vault.storage.delete_blob", delete_blob)
+    monkeypatch.setattr(
+        "cyrenza.rag.vector_store.get_vector_store",
+        AsyncMock(return_value=vector_store),
+    )
+
+    async with factory() as session:
+        result = await purge_expired_vault_trash(
+            session,
+            cutoff=datetime.now(UTC) - timedelta(days=30),
+        )
+
+    assert result == {"files": 1, "folders": 0, "failed_files": 0}
+    delete_blob.assert_not_awaited()
+    async with factory() as session:
+        assert await session.get(VaultFileRow, "expired-shared-reference") is None
+        assert await session.get(VaultFileRow, "live-shared-reference") is not None
+
+
+@pytest.mark.asyncio
 async def test_ingestion_cancels_before_processing_deleted_evidence(
     test_client, monkeypatch,
 ) -> None:

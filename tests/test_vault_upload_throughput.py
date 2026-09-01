@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import io
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -164,6 +166,59 @@ class TestConcurrencySemaphoreSettings:
         _upload_semaphore_last_use[("t-gc", "u-gc")] = 0
         await gc_idle_upload_semaphores(idle_after_seconds=60)
         assert ("t-gc", "u-gc") not in _upload_semaphores
+
+    @pytest.mark.asyncio
+    async def test_single_upload_releases_slot_and_retains_recovery_row_when_budget_commit_fails(
+        self, test_client, monkeypatch,
+    ):
+        """Every failure after object storage remains recoverable and unlocks."""
+        from sqlalchemy import select
+
+        from cyrenza.models import PendingIngestionRow, VaultFileRow
+        from cyrenza.routers.vault import (
+            _get_upload_semaphore,
+            _upload_semaphore_caps,
+        )
+
+        grant = SimpleNamespace(ledger_id="post-store-failure-grant")
+        monkeypatch.setattr(
+            "cyrenza.vault.byte_budget.check_and_reserve",
+            AsyncMock(return_value=grant),
+        )
+        monkeypatch.setattr(
+            "cyrenza.vault.byte_budget.commit_reservation",
+            AsyncMock(side_effect=RuntimeError("ledger unavailable")),
+        )
+
+        with pytest.raises(RuntimeError, match="ledger unavailable"):
+            await test_client.post(
+                "/v1/vault/upload?workspace_id=test-ws-001",
+                headers=auth_headers(),
+                files={"file": (
+                    "recoverable.pdf",
+                    io.BytesIO(_pdf("recoverable")),
+                    "application/pdf",
+                )},
+            )
+
+        semaphore = _get_upload_semaphore(
+            "test-tenant-456", "test-user-123",
+        )
+        assert semaphore._value == _upload_semaphore_caps[
+            ("test-tenant-456", "test-user-123")
+        ]
+
+        factory = test_client._transport.app.state.session_factory_test
+        async with factory() as session:
+            file_row = await session.scalar(select(VaultFileRow).where(
+                VaultFileRow.filename == "recoverable.pdf",
+            ))
+            assert file_row is not None
+            pending = await session.scalar(select(PendingIngestionRow).where(
+                PendingIngestionRow.file_id == file_row.id,
+            ))
+            assert pending is not None
+            assert pending.status == "pending"
 
 
 class TestEffectiveBulkMax:

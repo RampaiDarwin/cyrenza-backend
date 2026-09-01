@@ -202,9 +202,14 @@ async def _extract_content_from_bytes(
         elif document_type == "csv":
             _last_extraction_method = "digital"
             return raw_bytes.decode("utf-8", errors="replace")
-        elif document_type in ("txt", "markdown", "html"):
+        elif document_type in ("txt", "markdown"):
             _last_extraction_method = "digital"
             return raw_bytes.decode("utf-8", errors="replace")
+        elif document_type == "html":
+            from cyrenza.vault.native_structure import _html_visible_text
+
+            _last_extraction_method = "digital"
+            return _html_visible_text(raw_bytes.decode("utf-8", errors="replace"))
         elif document_type == "json":
             _last_extraction_method = "digital"
             try:

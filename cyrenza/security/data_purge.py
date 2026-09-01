@@ -128,6 +128,15 @@ async def execute_data_purge(
             ConversationRow, MessageRow, ArtifactRow, VaultFileRow,
             MemoryRow, ApiKeyRow, UsageEventRow,
         )
+    # rationale: a GDPR purge spans database and external stores; every
+    # unexpected provider failure must rollback before releasing the lock.
+    except Exception:
+        # The body deliberately spans database and external stores. Never let
+        # lock release commit a half-finished database transaction after an
+        # object/vector/provider failure. External deletions are idempotent;
+        # durable rows remain as the retry ledger.
+        await db.rollback()
+        raise
     finally:
         # Always release, even if the body raised. The lease would
         # eventually expire via the reconciler, but a prompt release
@@ -171,7 +180,7 @@ async def _execute_data_purge_body(
         artifact_rows = (await db.execute(
             select(artifact_row).where(artifact_row.conversation_id.in_(conv_ids))
         )).scalars().all()
-        blob_failures = 0
+        blob_failures: list[str] = []
         for a in artifact_rows:
             if not a.storage_path:
                 continue
@@ -181,12 +190,17 @@ async def _execute_data_purge_body(
                 await _delete_blob(a.storage_path, backend=None)
             # rationale: cascading purge best-effort; partial purge logs incomplete records for retry
             except Exception as e:
-                blob_failures += 1
+                blob_failures.append(a.id)
                 logger.warning(
                     "gdpr_purge_artifact_blob_delete_failed",
                     artifact_id=a.id, error=str(e)[:200],
                 )
-        counts["artifact_blobs_failed"] = blob_failures
+        if blob_failures:
+            raise RuntimeError(
+                "GDPR purge: artifact object deletion failed for "
+                f"{len(blob_failures)} artifact(s); durable rows retained",
+            )
+        counts["artifact_blobs_failed"] = 0
 
         # Delete artifacts linked to user's conversations
         result = await db.execute(
@@ -233,27 +247,44 @@ async def _execute_data_purge_body(
                 f"files, aborting before Postgres delete: {e}"
             ) from e
 
-        # Phase 7 H7: delete vault storage blobs BEFORE the DB rows.
-        # Per-file backend is honoured so tenants whose blobs are
-        # across multiple backends all get cleaned. Failures are
-        # logged — reconciler will sweep orphans.
-        from cyrenza.vault.storage import delete_blob as _delete_blob
-        vault_blob_failures = 0
-        for f in vault_file_rows:
-            if not f.storage_path:
-                continue
-            try:
-                await _delete_blob(
-                    f.storage_path, backend=f.storage_backend,
+        # Delete each physical object once and only when no file outside this
+        # purge references it. Content-hash deduplication allows several rows
+        # to share a storage path; row-by-row deletion would corrupt the
+        # surviving file or leak a blob when all duplicate rows are purged.
+        from cyrenza.vault.storage import delete_vault_blob_if_unreferenced
+
+        target_file_ids = set(file_ids)
+        unique_blobs: dict[str, str | None] = {}
+        for file_row in vault_file_rows:
+            if file_row.storage_path:
+                unique_blobs.setdefault(
+                    file_row.storage_path,
+                    file_row.storage_backend,
                 )
-            # rationale: cascading purge best-effort; partial purge logs incomplete records for retry
-            except Exception as e:
-                vault_blob_failures += 1
+        vault_blob_failures: list[str] = []
+        for storage_path, backend in unique_blobs.items():
+            try:
+                await delete_vault_blob_if_unreferenced(
+                    db,
+                    storage_path,
+                    backend=backend,
+                    excluding_file_ids=target_file_ids,
+                )
+            # rationale: deletion is best-effort per blob and every failed
+            # object remains in the durable retry ledger.
+            except Exception as error:
+                vault_blob_failures.append(storage_path)
                 logger.warning(
                     "gdpr_purge_vault_blob_delete_failed",
-                    file_id=f.id, error=str(e)[:200],
+                    storage_path=storage_path,
+                    error=str(error)[:200],
                 )
-        counts["vault_blobs_failed"] = vault_blob_failures
+        if vault_blob_failures:
+            raise RuntimeError(
+                "GDPR purge: Vault object deletion failed for "
+                f"{len(vault_blob_failures)} object(s); durable rows retained",
+            )
+        counts["vault_blobs_failed"] = 0
 
     result = await db.execute(
         delete(vault_file_row).where(

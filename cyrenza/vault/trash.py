@@ -26,7 +26,7 @@ async def purge_expired_vault_trash(
     storage while falsely reporting that it had been purged.
     """
     from cyrenza.rag.vector_store import get_vector_store
-    from cyrenza.vault.storage import delete_blob
+    from cyrenza.vault.storage import delete_vault_blob_if_unreferenced
 
     expired_files = list((await session.scalars(
         select(VaultFileRow).where(
@@ -39,9 +39,11 @@ async def purge_expired_vault_trash(
     for file_row in expired_files:
         file_id = file_row.id
         try:
-            await delete_blob(
+            await delete_vault_blob_if_unreferenced(
+                session,
                 file_row.storage_path,
                 backend=file_row.storage_backend,
+                excluding_file_ids={file_id},
             )
             store = await get_vector_store()
             await store.delete_by_source(file_id, file_row.tenant_id)

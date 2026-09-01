@@ -27,7 +27,9 @@ from cyrenza.security.secret_guard import (
 
 @dataclass
 class _FakeSettings:
-    environment: str = "production"
+    environment: str = "staging"
+    customer_data_release_manifest: str = ""
+    release_commit_sha: str = ""
     jwt_secret: str = "x" * 64
     connector_encryption_key: str = "valid-fernet-key-base64"
     outbound_http_proxy: str = "http://egress-proxy.internal:3128"
@@ -52,6 +54,11 @@ class _FakeSettings:
     storage_backend: str = "gcs"
     gcs_quarantine_bucket: str = "cyrenza-quarantine"
     gcs_trusted_bucket: str = "cyrenza-trusted"
+    metrics_enabled: bool = True
+    metrics_bearer_token: str = "metrics-bearer-token"
+    metrics_allow_unauthenticated: bool = False
+    metrics_tenant_hash_secret: str = "metrics-hmac-secret"
+    require_weaviate_at_startup: bool = True
 
 
 class TestNoOpInLocalEnvironments:
@@ -76,6 +83,38 @@ class TestDeployedEnvironmentsEnforce:
     def test_strong_secrets_pass(self, env):
         s = _FakeSettings(environment=env)
         assert_production_secrets_configured(s)
+
+    def test_real_customer_production_requires_release_evidence(self):
+        with pytest.raises(RuntimeError) as exc:
+            assert_production_secrets_configured(_FakeSettings(environment="production"))
+        assert "CUSTOMER_DATA_RELEASE_MANIFEST" in str(exc.value)
+        assert "RELEASE_COMMIT_SHA" in str(exc.value)
+
+    def test_real_customer_production_verifies_release_evidence(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        verified: dict[str, object] = {}
+
+        def _verify(path, *, expected_commit, expected_environment):
+            verified.update({
+                "path": path,
+                "commit": expected_commit,
+                "environment": expected_environment,
+            })
+
+        monkeypatch.setattr(
+            "cyrenza.security.customer_data_release.verify_customer_data_release",
+            _verify,
+        )
+        assert_production_secrets_configured(_FakeSettings(
+            environment="production",
+            customer_data_release_manifest="/run/cyrenza/release-evidence.json",
+            release_commit_sha="a123456",
+        ))
+        assert str(verified["path"]) == "/run/cyrenza/release-evidence.json"
+        assert verified["commit"] == "a123456"
+        assert verified["environment"] == "production"
 
     def test_local_auth_refuses_deployed_boot(self):
         s = _FakeSettings(auth_provider="local")
@@ -154,6 +193,34 @@ class TestProductionRequiresControlledEgress:
         with pytest.raises(RuntimeError) as exc:
             assert_production_secrets_configured(s)
         assert "OUTBOUND_HTTP_PROXY" in str(exc.value)
+
+
+class TestProductionProtectsOperationalSurfaces:
+    @pytest.mark.parametrize(
+        ("field", "expected"),
+        [
+            ("metrics_bearer_token", "METRICS_BEARER_TOKEN"),
+            ("metrics_tenant_hash_secret", "METRICS_TENANT_HASH_SECRET"),
+        ],
+    )
+    def test_rejects_missing_metrics_secrets(self, field, expected):
+        settings = _FakeSettings()
+        setattr(settings, field, "")
+        with pytest.raises(RuntimeError) as exc:
+            assert_production_secrets_configured(settings)
+        assert expected in str(exc.value)
+
+    def test_rejects_unauthenticated_metrics(self):
+        settings = _FakeSettings(metrics_allow_unauthenticated=True)
+        with pytest.raises(RuntimeError) as exc:
+            assert_production_secrets_configured(settings)
+        assert "METRICS_ALLOW_UNAUTHENTICATED" in str(exc.value)
+
+    def test_requires_weaviate_fail_fast(self):
+        settings = _FakeSettings(require_weaviate_at_startup=False)
+        with pytest.raises(RuntimeError) as exc:
+            assert_production_secrets_configured(settings)
+        assert "REQUIRE_WEAVIATE_AT_STARTUP" in str(exc.value)
 
 
 class TestProductionRequiresVaultStorageSeparation:

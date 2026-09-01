@@ -18,6 +18,9 @@ REQUIRED_CONDITIONS = frozenset({
     "digital", "scanned", "rotated", "damaged", "handwritten",
     "mixed_layout", "table_heavy", "large", "missing_pages", "conflicting",
 })
+DOCUMENT_CORPUS_SOURCE_KINDS = frozenset({
+    "generated", "synthetic", "public_record", "controlled_mixed", "real_permissioned",
+})
 MIN_REAL_CASES_PER_DOCUMENT_KIND = 10
 _SHA256 = re.compile(r"^[a-f0-9]{64}$")
 
@@ -430,8 +433,8 @@ def _validate_case(
     missing = required - set(case)
     if missing:
         raise ValueError(f"Corpus case is missing fields: {sorted(missing)}")
-    if case["source_kind"] not in {"real_permissioned", "generated", "synthetic"}:
-        raise ValueError("source_kind must distinguish real_permissioned from fixtures")
+    if case["source_kind"] not in DOCUMENT_CORPUS_SOURCE_KINDS:
+        raise ValueError("source_kind must preserve the document corpus evidence level")
     if case["document_kind"] not in DOCUMENT_KINDS:
         raise ValueError(f"Unknown document kind: {case['document_kind']}")
     if case["deal_type"] not in DEAL_TYPES:
@@ -546,6 +549,7 @@ def _numeric_equal(left: Any, right: Any) -> bool:
 
 
 __all__ = [
+    "DOCUMENT_CORPUS_SOURCE_KINDS",
     "DocumentFamilyReadiness",
     "DocumentReadinessReport",
     "MIN_REAL_CASES_PER_DOCUMENT_KIND",

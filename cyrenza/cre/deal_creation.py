@@ -312,6 +312,9 @@ async def create_authoritative_deal(
             owner_user_id=_clean_text(work_payload.get("owner_user_id")) or assigned_user_id,
             reviewer_user_id=_clean_text(work_payload.get("reviewer_user_id")),
         )
+        # Public creation contracts use the canonical workspace-owned Work ID.
+        # ``work.id`` is only the Deal compatibility projection and cannot be
+        # opened through the canonical /professional-work API.
         professional_work_id = work.id
 
     return AuthoritativeDealCreation(

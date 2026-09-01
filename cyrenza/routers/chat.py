@@ -11,16 +11,21 @@ from __future__ import annotations
 import time
 import uuid
 from collections.abc import AsyncIterator
-from typing import Any
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from cyrenza.agents.registry import CRE_CONCIERGE_AGENT_ID, AgentRegistry
+from cyrenza.agents.registry import AgentRegistry
 from cyrenza.app_deps import AuthContext, get_current_user, get_redis, get_session
 from cyrenza.app_utils import SSEResponse, log_activity, require_workspace_member
 from cyrenza.config import get_settings
-from cyrenza.models import ChatRequest, ProfessionalWorkContext
+from cyrenza.models import (
+    AssistantStreamStateOut,
+    AssistantTabularContext,
+    ChatRequest,
+    ChatResponse,
+    ProfessionalWorkContext,
+)
 from cyrenza.pipeline.events import safety_warning
 from cyrenza.pipeline.sse_accumulator import (
     accumulate_stream,
@@ -31,6 +36,7 @@ from cyrenza.pipeline.sse_accumulator import (
     sse_frame,
 )
 from cyrenza.pipeline.stream import run_pipeline
+from cyrenza.security.deal_access import require_deal_access
 from cyrenza.security.prompt_guard import (
     detect_injection_attempt,
     sanitize_user_input,
@@ -40,7 +46,7 @@ logger = structlog.get_logger(__name__)
 router = APIRouter(tags=["chat"])
 
 
-@router.post("/chat/completions")
+@router.post("/chat/completions", response_model=ChatResponse)
 async def chat_completions(
     body: ChatRequest,
     request: Request,
@@ -48,20 +54,8 @@ async def chat_completions(
     session=Depends(get_session),
 ):
     registry: AgentRegistry = request.app.state.agent_registry
-    professional_context_was_supplied = (
-        "professional_context" in body.model_fields_set
-    )
+    tabular_context_was_supplied = "tabular_context" in body.model_fields_set
     conversation_for_focus = None
-
-    if body.agent_id:
-        if body.agent_id != CRE_CONCIERGE_AGENT_ID:
-            raise HTTPException(
-                403,
-                "CRE skills are internal; Cyrenza selects them automatically",
-            )
-        # The Concierge is the public identity. Internal routing still selects
-        # the best CRE skill for each turn.
-        body = body.model_copy(update={"agent_id": None})
 
     if body.workspace_id:
         # Chat completions create messages + artifacts in the workspace —
@@ -69,17 +63,6 @@ async def chat_completions(
         await require_workspace_member(
             body.workspace_id, auth, session, min_role="editor",
         )
-
-        if body.deal_id:
-            from cyrenza.models import DealRow
-
-            deal = await session.get(DealRow, body.deal_id)
-            if (
-                deal is None
-                or deal.tenant_id != auth.tenant_id
-                or deal.workspace_id != body.workspace_id
-            ):
-                raise HTTPException(404, "Deal not found")
 
         if body.conversation_id:
             from cyrenza.models import ConversationRow
@@ -110,17 +93,17 @@ async def chat_completions(
 
                 conversation_metadata = dict(conversation.metadata_ or {})
                 if (
-                    not professional_context_was_supplied
-                    and body.professional_context is None
+                    not tabular_context_was_supplied
+                    and body.tabular_context is None
                 ):
                     remembered_context = conversation_metadata.get(
-                        "active_professional_context",
+                        "active_tabular_context",
                     )
                     if remembered_context:
                         try:
                             body = body.model_copy(update={
-                                "professional_context": (
-                                    ProfessionalWorkContext.model_validate(
+                                "tabular_context": (
+                                    AssistantTabularContext.model_validate(
                                         remembered_context,
                                     )
                                 ),
@@ -130,26 +113,34 @@ async def chat_completions(
                             # not poison the next turn.  The frontend can set a
                             # fresh context from the current route.
                             conversation_metadata.pop(
-                                "active_professional_context", None,
+                                "active_tabular_context", None,
                             )
                             conversation.metadata_ = conversation_metadata
                             await session.flush()
 
-        if body.professional_context is not None:
-            if body.deal_id is None:
-                raise HTTPException(
-                    422,
-                    "Professional work context requires an active Deal",
-                )
-            await _validate_professional_context(body, auth, session)
+        # Resolve this *after* conversation focus inheritance. A Deal that was
+        # accessible when a conversation began may later be placed behind an
+        # ethical wall; resuming that conversation must not preserve stale
+        # authority.
+        if body.deal_id:
+            await require_deal_access(
+                deal_id=body.deal_id,
+                auth=auth,
+                session=session,
+                min_role="editor",
+                expected_workspace_id=body.workspace_id,
+            )
 
-        if conversation_for_focus is not None and professional_context_was_supplied:
+        if body.tabular_context is not None:
+            await _validate_tabular_context(body, auth, session)
+
+        if conversation_for_focus is not None and tabular_context_was_supplied:
             conversation_metadata = dict(conversation_for_focus.metadata_ or {})
-            if body.professional_context is None:
-                conversation_metadata.pop("active_professional_context", None)
+            if body.tabular_context is None:
+                conversation_metadata.pop("active_tabular_context", None)
             else:
-                conversation_metadata["active_professional_context"] = (
-                    body.professional_context.model_dump(mode="json")
+                conversation_metadata["active_tabular_context"] = (
+                    body.tabular_context.model_dump(mode="json")
                 )
             conversation_for_focus.metadata_ = conversation_metadata
             await session.commit()
@@ -240,8 +231,10 @@ async def chat_completions(
                 "informational.",
             )
             pipeline_gen = _prepend_safety_warning(warning_evt.to_sse(), pipeline_gen)
+        from cyrenza.pipeline.public_stream import project_public_stream
+        public_stream = project_public_stream(pipeline_gen)
         accumulated = accumulate_stream(
-            pipeline_gen,
+            public_stream,
             stream_id=stream_id,
             redis=redis,
             tenant_id=auth.tenant_id,
@@ -278,162 +271,78 @@ async def chat_completions(
         return result
 
 
-async def _validate_professional_context(
+async def _validate_tabular_context(
     body: ChatRequest,
     auth: AuthContext,
     session,
 ) -> None:
-    """Resolve the current working surface against authoritative Deal state."""
-    from sqlalchemy import func, or_, select
+    """Resolve public table focus into private production authority."""
+    from sqlalchemy import func, select
 
-    from cyrenza.cre.professional_work import natural_surface
     from cyrenza.models import (
-        DealDiligenceIssueRow,
-        DealDocumentRow,
-        DealProfessionalWorkComponentRow,
-        DealProfessionalWorkRow,
-        DealTabularCellRow,
-        DealTabularColumnRow,
-        DealTabularSubjectRow,
-        ProductionDeliverableVersionRow,
+        ProfessionalWorkSelection,
+        TabularCellRow,
+        TabularColumnRow,
+        TabularSubjectRow,
     )
+    from cyrenza.security.tabular_access import require_tabular_access
 
-    context = body.professional_context
+    context = body.tabular_context
     assert context is not None
-    work = await session.get(
-        DealProfessionalWorkRow, context.professional_work_id,
+    access = await require_tabular_access(
+        tabular_id=context.tabular_id,
+        auth=auth,
+        session=session,
+        min_role="editor",
+        expected_deal_id=body.deal_id if body.deal_id is not None else None,
     )
-    if (
-        work is None
-        or work.tenant_id != auth.tenant_id
-        or work.workspace_id != body.workspace_id
-        or work.deal_id != body.deal_id
-        or work.status == "cancelled"
-    ):
-        raise HTTPException(404, "Professional work not found")
-    if natural_surface(work.assignment_type) != context.surface:
-        raise HTTPException(
-            409,
-            "The selected surface does not match this professional work",
-        )
-
-    if context.component_id:
-        component = await session.scalar(
-            select(DealProfessionalWorkComponentRow).where(
-                DealProfessionalWorkComponentRow.tenant_id == auth.tenant_id,
-                DealProfessionalWorkComponentRow.professional_work_id == work.id,
-                or_(
-                    DealProfessionalWorkComponentRow.document_interpretation_run_id
-                    == context.component_id,
-                    DealProfessionalWorkComponentRow.tabular_review_id
-                    == context.component_id,
-                    DealProfessionalWorkComponentRow.analysis_run_id
-                    == context.component_id,
-                    DealProfessionalWorkComponentRow.valuation_run_id
-                    == context.component_id,
-                    DealProfessionalWorkComponentRow.diligence_issue_id
-                    == context.component_id,
-                    DealProfessionalWorkComponentRow.deliverable_id
-                    == context.component_id,
-                ),
-            )
-        )
-        surface_by_component = {
-            "document_interpretation_run": "tabular",
-            "tabular_review": "tabular",
-            "analysis_run": "analysis",
-            "valuation_run": "analysis",
-            "diligence_issue": "diligence",
-            "deliverable": "deliverable",
-        }
-        if component is None:
-            raise HTTPException(404, "Professional work component not found")
-        if surface_by_component[component.component_type] != context.surface:
-            raise HTTPException(
-                409,
-                "The selected component does not belong to this surface",
-            )
+    if access.work.workspace_id != body.workspace_id:
+        raise HTTPException(404, "Tabular result not found")
 
     if context.selection is not None:
-        expected_surface = {
-            "tabular_cell": "tabular",
-            "tabular_row": "tabular",
-            "tabular_column": "tabular",
-            "analysis_input": "analysis",
-            "analysis_result": "analysis",
-            "diligence_issue": "diligence",
-            "deliverable_version": "deliverable",
-        }.get(context.selection.kind)
-        if expected_surface and expected_surface != context.surface:
-            raise HTTPException(
-                409,
-                "The selected records do not belong to this surface",
-            )
-        if (
-            context.selection.kind not in {"source_evidence", "diligence_issue"}
-            and not context.component_id
-        ):
-            raise HTTPException(
-                422,
-                "A native component is required for this selection",
-            )
         selected_ids = set(context.selection.ids)
         if len(selected_ids) != len(context.selection.ids):
             raise HTTPException(422, "Selected records must be unique")
-        selection_model: Any = {
-            "tabular_cell": DealTabularCellRow,
-            "tabular_row": DealTabularSubjectRow,
-            "tabular_column": DealTabularColumnRow,
-        }.get(context.selection.kind)
-        if selection_model is not None:
-            selected_count = int(await session.scalar(
-                select(func.count(selection_model.id)).where(
-                    selection_model.tenant_id == auth.tenant_id,
-                    selection_model.review_id == context.component_id,
-                    selection_model.id.in_(selected_ids),
+        selection_id = {
+            "tabular_cell": TabularCellRow.id,
+            "tabular_row": TabularSubjectRow.id,
+            "tabular_column": TabularColumnRow.id,
+        }[context.selection.kind]
+        selection_tenant_id = {
+            "tabular_cell": TabularCellRow.tenant_id,
+            "tabular_row": TabularSubjectRow.tenant_id,
+            "tabular_column": TabularColumnRow.tenant_id,
+        }[context.selection.kind]
+        selection_tabular_id = {
+            "tabular_cell": TabularCellRow.tabular_id,
+            "tabular_row": TabularSubjectRow.tabular_id,
+            "tabular_column": TabularColumnRow.tabular_id,
+        }[context.selection.kind]
+        selected_count = int(
+            await session.scalar(
+                select(func.count(selection_id)).where(
+                    selection_tenant_id == auth.tenant_id,
+                    selection_tabular_id == access.review.id,
+                    selection_id.in_(selected_ids),
                 )
-            ) or 0)
-            if selected_count != len(selected_ids):
-                raise HTTPException(404, "Selected Tabular records not found")
-        elif context.selection.kind == "diligence_issue":
-            selected_count = int(await session.scalar(
-                select(func.count(DealDiligenceIssueRow.id))
-                .join(
-                    DealProfessionalWorkComponentRow,
-                    DealProfessionalWorkComponentRow.diligence_issue_id
-                    == DealDiligenceIssueRow.id,
-                )
-                .where(
-                    DealDiligenceIssueRow.tenant_id == auth.tenant_id,
-                    DealDiligenceIssueRow.deal_id == body.deal_id,
-                    DealDiligenceIssueRow.id.in_(selected_ids),
-                    DealProfessionalWorkComponentRow.tenant_id == auth.tenant_id,
-                    DealProfessionalWorkComponentRow.professional_work_id == work.id,
-                )
-            ) or 0)
-            if selected_count != len(selected_ids):
-                raise HTTPException(404, "Selected diligence issues not found")
-        elif context.selection.kind == "deliverable_version":
-            selected_count = int(await session.scalar(
-                select(func.count(ProductionDeliverableVersionRow.id)).where(
-                    ProductionDeliverableVersionRow.tenant_id == auth.tenant_id,
-                    ProductionDeliverableVersionRow.deliverable_id
-                    == context.component_id,
-                    ProductionDeliverableVersionRow.id.in_(selected_ids),
-                )
-            ) or 0)
-            if selected_count != len(selected_ids):
-                raise HTTPException(404, "Selected deliverable versions not found")
-        elif context.selection.kind == "source_evidence":
-            selected_count = int(await session.scalar(
-                select(func.count(DealDocumentRow.id)).where(
-                    DealDocumentRow.tenant_id == auth.tenant_id,
-                    DealDocumentRow.deal_id == body.deal_id,
-                    DealDocumentRow.id.in_(selected_ids),
-                )
-            ) or 0)
-            if selected_count != len(selected_ids):
-                raise HTTPException(404, "Selected Deal evidence not found")
+            )
+            or 0
+        )
+        if selected_count != len(selected_ids):
+            raise HTTPException(404, "Selected Tabular records not found")
+
+    body._execution_context = ProfessionalWorkContext(
+        professional_work_id=access.work.id,
+        surface="tabular",
+        component_id=access.review.id,
+        selection=(
+            ProfessionalWorkSelection.model_validate(
+                context.selection.model_dump(mode="json"),
+            )
+            if context.selection is not None
+            else None
+        ),
+    )
 
 
 @router.get("/chat/completions/{stream_id}/resume")
@@ -500,7 +409,12 @@ async def chat_completions_resume(
     )
 
 
-@router.get("/chat/completions/{stream_id}/state")
+@router.get(
+    "/chat/completions/{stream_id}/state",
+    response_model=AssistantStreamStateOut,
+    response_model_exclude_none=True,
+    response_model_exclude_defaults=True,
+)
 async def chat_completions_state(
     stream_id: str,
     auth: AuthContext = Depends(get_current_user),
@@ -511,8 +425,9 @@ async def chat_completions_state(
     The streaming-resume endpoint replays SSE events; this endpoint
     returns the current accumulated state as JSON. Useful when the FE
     has lost SSE connectivity (page reload, mobile background) and just
-    wants the latest text + tool calls + status without re-establishing
-    a stream.
+    wants the latest text, customer-facing results, and status without
+    re-establishing a stream. Private tool execution and model state are
+    intentionally not part of this response.
 
     Behaviour:
       * Stream not found / wrong tenant → 404
@@ -525,7 +440,7 @@ async def chat_completions_state(
     turns the canonical ``MessageRow`` is the eventual source of truth;
     the snapshot mirrors the final content for fast reads.
     """
-    from cyrenza.pipeline.presentation import project_assistant_tool_calls
+    from cyrenza.pipeline.presentation import project_assistant_results
     from cyrenza.pipeline.stream_persistence import fetch_snapshot
 
     snap = await fetch_snapshot(
@@ -541,12 +456,9 @@ async def chat_completions_state(
         "stream_id": snap["stream_id"],
         "conversation_id": snap["conversation_id"],
         "message_id": snap["message_id"],
-        "agent_id": snap["agent_id"],
-        "model": snap["model"],
         "status": snap["status"],
         "content": snap["content"],
-        "tool_calls": project_assistant_tool_calls(snap["tool_calls"]),
-        "thinking_content": snap["thinking_content"],
+        "results": project_assistant_results(snap["tool_calls"]),
         "started_at": snap["started_at"],
         "updated_at": snap["updated_at"],
         "final_committed_at": snap["final_committed_at"],

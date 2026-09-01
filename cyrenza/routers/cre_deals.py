@@ -31,9 +31,7 @@ from cyrenza.cre.professional_work import (
     list_deal_property_links,
 )
 from cyrenza.cre.queries import (
-    deal_brief_read_model,
     deal_list_signals,
-    deal_transaction_summary,
     fetch_deal_documents,
     fetch_deal_list,
     fetch_deal_room_document_rows,
@@ -47,12 +45,10 @@ from cyrenza.cre.taxonomy import (
     DEAL_DECISION_LABELS,
     DEAL_DEFAULT_HEADLINE_AMOUNT_TYPES,
     DEAL_HEADLINE_AMOUNT_TYPES,
-    DEAL_INITIAL_ASSIGNMENT_TYPES,
     DEAL_INITIAL_STAGES,
     DEAL_STAGES_BY_TYPE,
     DEAL_TERMINAL_STAGES,
     DEAL_TYPES,
-    PROFESSIONAL_ASSIGNMENT_SURFACES,
     assert_known_deal_stage,
     assert_known_headline_amount_type,
     initial_deal_stage,
@@ -70,20 +66,25 @@ from cyrenza.models import (
     DealOriginRow,
     DealParticipantRow,
     DealProductionDeliverableRow,
-    DealProfessionalWorkComponentRow,
-    DealProfessionalWorkRow,
-    DealProfessionalWorkSubjectRow,
     DealRow,
-    DealTabularActivityRow,
-    DealTabularReviewRow,
     DealUnderwritingRunRow,
     DealVarianceRow,
     DocumentCandidateFactRow,
+    ProfessionalWorkComponentRow,
+    ProfessionalWorkEvidenceRow,
+    ProfessionalWorkRow,
+    ProfessionalWorkSubjectRow,
     PropertyRow,
+    TabularActivityRow,
+    TabularTableRow,
     UserRow,
     VaultFileRow,
     WorkspaceMemberRow,
     WorkspaceRow,
+)
+from cyrenza.security.deal_access import (
+    excluded_deal_ids_for_user,
+    require_deal_access,
 )
 
 router = APIRouter(tags=["cre-deals"])
@@ -289,20 +290,6 @@ class DealOriginCreate(_StrictModel):
     reference: str | None = Field(None, max_length=1000)
 
 
-class DealInitialProfessionalWorkCreate(_StrictModel):
-    assignment_type: str = Field(..., min_length=1, max_length=64)
-    subject_type: Literal["deal", "property", "property_group", "lease", "document_set"] = "deal"
-    title: str = Field(..., min_length=1, max_length=255)
-    purpose: str = Field(..., min_length=1, max_length=4000)
-    instructions: str | None = Field(None, max_length=20000)
-    scope: dict[str, Any] = Field(default_factory=dict)
-    exclusions: list[str] = Field(default_factory=list, max_length=100)
-    expected_outputs: list[str] = Field(default_factory=list, max_length=100)
-    due_at: datetime | None = None
-    owner_user_id: str | None = Field(None, max_length=36)
-    reviewer_user_id: str | None = Field(None, max_length=36)
-
-
 class DealCreate(_StrictModel):
     workspace_id: str = Field(..., min_length=1, max_length=36)
     name: str = Field(..., min_length=1, max_length=255)
@@ -324,7 +311,6 @@ class DealCreate(_StrictModel):
     origin: DealOriginCreate | None = None
     participants: list[DealParticipantCreate] = Field(default_factory=list, max_length=100)
     critical_dates: list[DealCriticalDateCreate] = Field(default_factory=list, max_length=100)
-    professional_work: DealInitialProfessionalWorkCreate | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -357,9 +343,6 @@ class DealCreate(_StrictModel):
             raise ValueError(
                 "headline_amount requires a transaction-specific headline_amount_type",
             )
-        if self.professional_work:
-            if self.professional_work.assignment_type not in PROFESSIONAL_ASSIGNMENT_SURFACES:
-                raise ValueError("Unsupported initial professional assignment type")
         return self
 
 
@@ -522,7 +505,6 @@ class DealContractResponse(BaseModel):
     initial_stage_by_deal_type: dict[str, str]
     headline_amount_types_by_deal_type: dict[str, list[str]]
     default_headline_amount_type_by_deal_type: dict[str, str | None]
-    initial_assignment_type_by_deal_type: dict[str, str]
     unknown_currency_code: Literal["XXX"] = "XXX"
 
 
@@ -618,7 +600,6 @@ class DealMutationResponse(BaseModel):
     property: PropertyResponse | None = None
     properties: list[PropertyResponse] = Field(default_factory=list)
     capabilities: DealCapabilitiesResponse
-    professional_work_id: str | None = None
 
 
 @router.get("/deals/contract", response_model=DealContractResponse)
@@ -637,7 +618,6 @@ async def get_deal_contract(
         "default_headline_amount_type_by_deal_type": dict(
             DEAL_DEFAULT_HEADLINE_AMOUNT_TYPES,
         ),
-        "initial_assignment_type_by_deal_type": dict(DEAL_INITIAL_ASSIGNMENT_TYPES),
         "unknown_currency_code": "XXX",
     }
 
@@ -688,39 +668,6 @@ class DealListResponse(BaseModel):
     has_more: bool
     deals: list[DealListItemResponse]
     capabilities: DealCapabilitiesResponse
-
-
-class DealOperatingSnapshotResponse(BaseModel):
-    occupancy: float | None = None
-    reported_noi: Decimal | None = None
-    rebuilt_noi: Decimal | None = None
-    gross_leasable_area: Decimal | None = None
-    area_unit: str | None = None
-
-
-class DealEvidenceReadinessResponse(BaseModel):
-    ready: bool
-    document_count: int
-    documents_pending_extraction: int
-    documents_pending_review: int
-    open_material_variance_count: int
-    open_blocking_issue_count: int
-    missing_evidence: list[str]
-
-
-class DealNextActionResponse(BaseModel):
-    code: str
-    label: str
-    surface: Literal[
-        "deal_room",
-        "work",
-        "tabular",
-        "analysis",
-        "decision",
-        "deliverable",
-    ]
-    target_id: str | None = None
-    blocking: bool
 
 
 class ExpectedActorResponse(BaseModel):
@@ -778,58 +725,10 @@ class DealCommercialContextResponse(BaseModel):
     attention: list[ProfessionalAttentionResponse]
 
 
-class DealProfessionalWorkResponse(BaseModel):
-    professional_work_id: str
-    assignment_type: str
-    subject_type: str
-    title: str
-    purpose: str
-    natural_surface: Literal["tabular", "analysis", "diligence", "deliverable"]
-    status: str
-    owner_user_id: str | None = None
-    reviewer_user_id: str | None = None
-    action_required_by_user_id: str | None = None
-    needs_attention: bool = False
-    attention_reason: str | None = None
-    next_action: str | None = None
-    due_at: datetime | None = None
-    version: int
-    component_links: dict[str, list[str]]
-    updated_at: datetime
-
-
-class DealDecisionGateResponse(BaseModel):
-    decision_package_id: str
-    decision_gate_type: str
-    status: str
-    recommendation: str
-    authority_policy_version_id: str | None = None
-    submitted_at: datetime | None = None
-    finalized_at: datetime | None = None
-    updated_at: datetime
-
-
-class DealBriefResponse(BaseModel):
-    headline_metrics: dict[str, Any]
-    operating_snapshot: DealOperatingSnapshotResponse
-    investment_case: str | None = None
-    material_risks: list[Any]
-    evidence_readiness: DealEvidenceReadinessResponse
-    unresolved_assumptions: list[Any]
-    current_recommendation: str | None = None
-    approval_position: dict[str, Any]
-    professional_work: list[DealProfessionalWorkResponse]
-    decision_gates: list[DealDecisionGateResponse]
-    next_actions: list[DealNextActionResponse]
-
-
 class DealDetailResponse(BaseModel):
     deal: DealResponse
     property: PropertyResponse | None = None
     properties: list[PropertyResponse] = Field(default_factory=list)
-    summary: DealTransactionSummaryResponse
-    brief: DealBriefResponse
-    commercial_context: DealCommercialContextResponse
     capabilities: DealCapabilitiesResponse
 
 
@@ -858,14 +757,6 @@ class DealActivityResponse(BaseModel):
     limit: int
     has_more: bool
     events: list[DealActivityEventResponse]
-
-
-class DealBriefEnvelope(BaseModel):
-    deal: DealResponse
-    property: PropertyResponse | None = None
-    properties: list[PropertyResponse] = Field(default_factory=list)
-    brief: DealBriefResponse
-    capabilities: DealCapabilitiesResponse
 
 
 class DealDocumentResponse(BaseModel):
@@ -1136,7 +1027,6 @@ async def create_deal(
             for prop in (([creation.property_row] if creation.property_row else []) + creation.additional_properties)
         ],
         "capabilities": _serialize_deal_capabilities(member, creation.deal.deal_type),
-        "professional_work_id": creation.professional_work_id,
     }
 
 
@@ -1198,6 +1088,10 @@ async def list_deals(
         session,
         min_role="viewer",
     )
+    excluded_deal_ids = await excluded_deal_ids_for_user(
+        auth=auth,
+        session=session,
+    )
     total, rows = await fetch_deal_list(
         session,
         tenant_id=auth.tenant_id,
@@ -1230,6 +1124,7 @@ async def list_deals(
         order=order,
         offset=offset,
         limit=limit,
+        excluded_deal_ids=excluded_deal_ids,
     )
     deal_ids = [deal.id for deal, _property in rows]
     signals = await deal_list_signals(
@@ -1281,36 +1176,16 @@ async def get_deal(
     row = await _load_deal_or_404(deal_id, auth, session)
     property_row = await session.get(PropertyRow, row.property_id) if row.property_id else None
     property_rows = await _deal_property_rows(session, row)
-    summary = await deal_transaction_summary(
-        session,
-        tenant_id=auth.tenant_id,
-        deal_id=row.id,
-    )
-    brief = await deal_brief_read_model(
-        session,
-        tenant_id=auth.tenant_id,
-        deal=row,
-        property_row=property_row,
-        summary=summary,
-    )
     member = await require_workspace_member(
         row.workspace_id,
         auth,
         session,
         min_role="viewer",
     )
-    commercial_context = await _deal_commercial_context(
-        session,
-        deal=row,
-        auth=auth,
-    )
     return {
         "deal": _serialize_deal(row),
         "property": _serialize_property(property_row) if property_row else None,
         "properties": [_serialize_property(prop) for prop in property_rows],
-        "summary": summary,
-        "brief": brief,
-        "commercial_context": commercial_context,
         "capabilities": _serialize_deal_capabilities(member, row.deal_type),
     }
 
@@ -1318,6 +1193,7 @@ async def get_deal(
 @router.get(
     "/deals/{deal_id}/commercial-context",
     response_model=DealCommercialContextEnvelope,
+    include_in_schema=False,
 )
 async def get_deal_commercial_context(
     deal_id: str,
@@ -1345,6 +1221,7 @@ async def get_deal_commercial_context(
 @router.put(
     "/deals/{deal_id}/origin",
     response_model=DealCommercialContextEnvelope,
+    include_in_schema=False,
 )
 async def upsert_deal_origin(
     deal_id: str,
@@ -1354,12 +1231,17 @@ async def upsert_deal_origin(
 ) -> dict[str, Any]:
     deal = await _load_deal_or_404(deal_id, auth, session, min_role="editor")
     await require_workspace_member(
-        deal.workspace_id, auth, session, min_role="editor",
+        deal.workspace_id,
+        auth,
+        session,
+        min_role="editor",
     )
-    origin = await session.scalar(select(DealOriginRow).where(
-        DealOriginRow.tenant_id == auth.tenant_id,
-        DealOriginRow.deal_id == deal.id,
-    ))
+    origin = await session.scalar(
+        select(DealOriginRow).where(
+            DealOriginRow.tenant_id == auth.tenant_id,
+            DealOriginRow.deal_id == deal.id,
+        )
+    )
     if origin is None:
         origin = DealOriginRow(
             tenant_id=auth.tenant_id,
@@ -1387,17 +1269,19 @@ async def upsert_deal_origin(
     return await _deal_context_envelope(session, auth=auth, deal=deal)
 
 
-@router.delete("/deals/{deal_id}/origin", status_code=204)
+@router.delete("/deals/{deal_id}/origin", status_code=204, include_in_schema=False)
 async def clear_deal_origin(
     deal_id: str,
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> None:
     deal = await _load_deal_or_404(deal_id, auth, session, min_role="editor")
-    origin = await session.scalar(select(DealOriginRow).where(
-        DealOriginRow.tenant_id == auth.tenant_id,
-        DealOriginRow.deal_id == deal.id,
-    ))
+    origin = await session.scalar(
+        select(DealOriginRow).where(
+            DealOriginRow.tenant_id == auth.tenant_id,
+            DealOriginRow.deal_id == deal.id,
+        )
+    )
     if origin is not None:
         await session.delete(origin)
         await _record_deal_activity(
@@ -1414,6 +1298,7 @@ async def clear_deal_origin(
     "/deals/{deal_id}/participants",
     status_code=201,
     response_model=DealCommercialContextEnvelope,
+    include_in_schema=False,
 )
 async def create_deal_participant(
     deal_id: str,
@@ -1423,12 +1308,17 @@ async def create_deal_participant(
 ) -> dict[str, Any]:
     deal = await _load_deal_or_404(deal_id, auth, session, min_role="editor")
     await require_workspace_member(
-        deal.workspace_id, auth, session, min_role="editor",
+        deal.workspace_id,
+        auth,
+        session,
+        min_role="editor",
     )
-    max_position = await session.scalar(select(func.max(DealParticipantRow.position)).where(
-        DealParticipantRow.tenant_id == auth.tenant_id,
-        DealParticipantRow.deal_id == deal.id,
-    ))
+    max_position = await session.scalar(
+        select(func.max(DealParticipantRow.position)).where(
+            DealParticipantRow.tenant_id == auth.tenant_id,
+            DealParticipantRow.deal_id == deal.id,
+        )
+    )
     participant = DealParticipantRow(
         tenant_id=auth.tenant_id,
         workspace_id=deal.workspace_id,
@@ -1453,6 +1343,7 @@ async def create_deal_participant(
 @router.patch(
     "/deals/{deal_id}/participants/{participant_id}",
     response_model=DealCommercialContextEnvelope,
+    include_in_schema=False,
 )
 async def update_deal_participant(
     deal_id: str,
@@ -1483,7 +1374,11 @@ async def update_deal_participant(
     return await _deal_context_envelope(session, auth=auth, deal=deal)
 
 
-@router.delete("/deals/{deal_id}/participants/{participant_id}", status_code=204)
+@router.delete(
+    "/deals/{deal_id}/participants/{participant_id}",
+    status_code=204,
+    include_in_schema=False,
+)
 async def delete_deal_participant(
     deal_id: str,
     participant_id: str,
@@ -1515,6 +1410,7 @@ async def delete_deal_participant(
     "/deals/{deal_id}/critical-dates",
     status_code=201,
     response_model=DealCommercialContextEnvelope,
+    include_in_schema=False,
 )
 async def create_deal_critical_date(
     deal_id: str,
@@ -1524,12 +1420,17 @@ async def create_deal_critical_date(
 ) -> dict[str, Any]:
     deal = await _load_deal_or_404(deal_id, auth, session, min_role="editor")
     await require_workspace_member(
-        deal.workspace_id, auth, session, min_role="editor",
+        deal.workspace_id,
+        auth,
+        session,
+        min_role="editor",
     )
-    max_position = await session.scalar(select(func.max(DealCriticalDateRow.position)).where(
-        DealCriticalDateRow.tenant_id == auth.tenant_id,
-        DealCriticalDateRow.deal_id == deal.id,
-    ))
+    max_position = await session.scalar(
+        select(func.max(DealCriticalDateRow.position)).where(
+            DealCriticalDateRow.tenant_id == auth.tenant_id,
+            DealCriticalDateRow.deal_id == deal.id,
+        )
+    )
     row = DealCriticalDateRow(
         tenant_id=auth.tenant_id,
         workspace_id=deal.workspace_id,
@@ -1555,6 +1456,7 @@ async def create_deal_critical_date(
 @router.patch(
     "/deals/{deal_id}/critical-dates/{critical_date_id}",
     response_model=DealCommercialContextEnvelope,
+    include_in_schema=False,
 )
 async def update_deal_critical_date(
     deal_id: str,
@@ -1591,6 +1493,7 @@ async def update_deal_critical_date(
 @router.delete(
     "/deals/{deal_id}/critical-dates/{critical_date_id}",
     status_code=204,
+    include_in_schema=False,
 )
 async def delete_deal_critical_date(
     deal_id: str,
@@ -1619,7 +1522,11 @@ async def delete_deal_critical_date(
     await session.commit()
 
 
-@router.get("/deals/{deal_id}/activity", response_model=DealActivityResponse)
+@router.get(
+    "/deals/{deal_id}/activity",
+    response_model=DealActivityResponse,
+    include_in_schema=False,
+)
 async def get_deal_activity(
     deal_id: str,
     object_type: str | None = Query(None, max_length=64),
@@ -1646,42 +1553,6 @@ async def get_deal_activity(
         "limit": limit,
         "has_more": offset + len(page) < total,
         "events": page,
-    }
-
-
-@router.get("/deals/{deal_id}/brief", response_model=DealBriefEnvelope)
-async def get_deal_brief(
-    deal_id: str,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-) -> dict[str, Any]:
-    row = await _load_deal_or_404(deal_id, auth, session)
-    property_row = await session.get(PropertyRow, row.property_id) if row.property_id else None
-    property_rows = await _deal_property_rows(session, row)
-    summary = await deal_transaction_summary(
-        session,
-        tenant_id=auth.tenant_id,
-        deal_id=row.id,
-    )
-    brief = await deal_brief_read_model(
-        session,
-        tenant_id=auth.tenant_id,
-        deal=row,
-        property_row=property_row,
-        summary=summary,
-    )
-    member = await require_workspace_member(
-        row.workspace_id,
-        auth,
-        session,
-        min_role="viewer",
-    )
-    return {
-        "deal": _serialize_deal(row),
-        "property": _serialize_property(property_row) if property_row else None,
-        "properties": [_serialize_property(prop) for prop in property_rows],
-        "brief": brief,
-        "capabilities": _serialize_deal_capabilities(member, row.deal_type),
     }
 
 
@@ -1768,11 +1639,7 @@ async def update_deal(
         metadata = dict(row.metadata_ or current_metadata)
         lifecycle = dict(metadata.get("_cyrenza_lifecycle") or {})
         restored_status = str(lifecycle.pop("status_before_archive", "active"))
-        changes["status"] = (
-            restored_status
-            if restored_status in {"active", "on_hold", "completed"}
-            else "active"
-        )
+        changes["status"] = restored_status if restored_status in {"active", "on_hold", "completed"} else "active"
         if lifecycle:
             metadata["_cyrenza_lifecycle"] = lifecycle
         else:
@@ -1799,18 +1666,20 @@ async def update_deal(
         previous=previous,
         changed_fields=changed_fields,
     )
-    session.add(ActivityLogRow(
-        tenant_id=auth.tenant_id,
-        actor_id=auth.user_id,
-        actor_email=auth.email,
-        action=activity_action,
-        resource_type="deal",
-        resource_id=row.id,
-        details={
-            "professional_summary": activity_summary,
-            "changes": changed_fields,
-        },
-    ))
+    session.add(
+        ActivityLogRow(
+            tenant_id=auth.tenant_id,
+            actor_id=auth.user_id,
+            actor_email=auth.email,
+            action=activity_action,
+            resource_type="deal",
+            resource_id=row.id,
+            details={
+                "professional_summary": activity_summary,
+                "changes": changed_fields,
+            },
+        )
+    )
     await session.commit()
     await session.refresh(row)
     member = await require_workspace_member(
@@ -1833,7 +1702,7 @@ async def delete_empty_deal(
 ) -> None:
     """Delete only an archived, substantively empty mistaken Deal record.
 
-    Evidence, Professional Work, analysis, diligence or Decision history makes
+    Evidence, accepted results, analysis, diligence or Decision history makes
     a Deal part of the firm's professional record.  Those Deals are retained
     and archived rather than cascade-deleted.
     """
@@ -1843,8 +1712,8 @@ async def delete_empty_deal(
         raise HTTPException(409, "Archive the Deal before deleting it")
     dependency_models: dict[str, Any] = {
         "evidence": DealDocumentRow,
-        "professional_work": DealProfessionalWorkRow,
-        "tabular_reviews": DealTabularReviewRow,
+        "professional_work": ProfessionalWorkRow,
+        "tabular_tables": TabularTableRow,
         "underwriting": DealUnderwritingRunRow,
         "diligence": DealDiligenceIssueRow,
         "variances": DealVarianceRow,
@@ -1852,12 +1721,46 @@ async def delete_empty_deal(
     }
     blockers: dict[str, int] = {}
     for label, model in dependency_models.items():
-        count = int(await session.scalar(select(func.count()).select_from(model).where(
-            model.tenant_id == auth.tenant_id,
-            model.deal_id == row.id,
-        )) or 0)
+        count = int(
+            await session.scalar(
+                select(func.count())
+                .select_from(model)
+                .where(
+                    model.tenant_id == auth.tenant_id,
+                    (
+                        model.deal_context_id == row.id
+                        if model is ProfessionalWorkRow
+                        else model.deal_id == row.id
+                    ),
+                )
+            )
+            or 0
+        )
         if count:
             blockers[label] = count
+    authority_work_count = int(
+        await session.scalar(
+            select(func.count(func.distinct(ProfessionalWorkRow.id)))
+            .select_from(ProfessionalWorkRow)
+            .outerjoin(
+                ProfessionalWorkSubjectRow,
+                ProfessionalWorkSubjectRow.professional_work_id == ProfessionalWorkRow.id,
+            )
+            .where(
+                ProfessionalWorkRow.tenant_id == auth.tenant_id,
+                or_(
+                    ProfessionalWorkRow.deal_context_id == row.id,
+                    ProfessionalWorkSubjectRow.deal_id == row.id,
+                ),
+            )
+        )
+        or 0
+    )
+    if authority_work_count:
+        blockers["professional_work"] = max(
+            blockers.get("professional_work", 0),
+            authority_work_count,
+        )
     if blockers:
         raise HTTPException(
             409,
@@ -1866,16 +1769,18 @@ async def delete_empty_deal(
                 "blocking_records": blockers,
             },
         )
-    session.add(ActivityLogRow(
-        tenant_id=auth.tenant_id,
-        actor_id=auth.user_id,
-        actor_email=auth.email,
-        action="deal.deleted",
-        resource_type="deal",
-        resource_id=row.id,
-        details={"name": row.name, "deal_type": row.deal_type},
-        immutable=True,
-    ))
+    session.add(
+        ActivityLogRow(
+            tenant_id=auth.tenant_id,
+            actor_id=auth.user_id,
+            actor_email=auth.email,
+            action="deal.deleted",
+            resource_type="deal",
+            resource_id=row.id,
+            details={"name": row.name, "deal_type": row.deal_type},
+            immutable=True,
+        )
+    )
     await session.delete(row)
     await session.commit()
 
@@ -1899,11 +1804,20 @@ async def link_deal_document(
         min_role="editor",
     )
     metadata = dict(body.metadata or {})
+    from cyrenza.vault.acl import authorized_vault_file
+
+    vault_source = await authorized_vault_file(
+        tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
+        file_id=body.vault_file_id,
+        db=session,
+        latest_only=False,
+        tenant_role=auth.role,
+    )
+    if vault_source is None or vault_source.workspace_id != deal.workspace_id:
+        raise HTTPException(404, "Vault file not found")
     document_kind: str
     if body.document_kind is None:
-        vault_source = await session.get(VaultFileRow, body.vault_file_id)
-        if vault_source is None or vault_source.tenant_id != auth.tenant_id:
-            raise HTTPException(404, "Vault file not found")
         from cyrenza.cre.document_classification import classify_cre_document
 
         predictions = classify_cre_document(filename=vault_source.filename, text="")
@@ -1929,6 +1843,7 @@ async def link_deal_document(
             vault_file_id=body.vault_file_id,
             document_kind=document_kind,
             linked_by_user_id=auth.user_id,
+            linked_by_tenant_role=auth.role,
             source_party=body.source_party,
             as_of_date=body.as_of_date,
             effective_date=body.effective_date,
@@ -1981,6 +1896,7 @@ async def list_deal_documents(
 @router.get(
     "/deals/{deal_id}/deal-room",
     response_model=DealRoomResponse,
+    include_in_schema=False,
 )
 async def get_deal_room(
     deal_id: str,
@@ -2214,13 +2130,20 @@ async def unlink_deal_document(
     if row is None or row.tenant_id != auth.tenant_id or row.deal_id != deal.id:
         raise HTTPException(404, "Deal document not found")
     await clear_deal_document_extraction(session, document_id=row.id)
+    vault_file = await session.get(VaultFileRow, row.vault_file_id)
     await session.delete(row)
+    await session.flush()
+    if vault_file is not None:
+        from cyrenza.cre.deal_documents import sync_vault_file_deal_scope
+
+        await sync_vault_file_deal_scope(session, vault_file=vault_file)
     await session.commit()
 
 
 @router.get(
     "/deals/{deal_id}/variances",
     response_model=DealVarianceListResponse,
+    include_in_schema=False,
 )
 async def list_deal_variances(
     deal_id: str,
@@ -2276,6 +2199,7 @@ async def list_deal_variances(
 @router.patch(
     "/deals/{deal_id}/variances/{variance_id}",
     response_model=DealVarianceEnvelope,
+    include_in_schema=False,
 )
 async def resolve_deal_variance(
     deal_id: str,
@@ -2306,6 +2230,7 @@ async def resolve_deal_variance(
     "/deals/{deal_id}/diligence/issues",
     status_code=201,
     response_model=DiligenceIssueEnvelope,
+    include_in_schema=False,
 )
 async def create_diligence_issue(
     deal_id: str,
@@ -2328,32 +2253,41 @@ async def create_diligence_issue(
     )
     payload = body.model_dump()
     professional_work_id = payload.pop("professional_work_id", None)
+    from cyrenza.cre.professional_work import ensure_deal_production_work
+
+    try:
+        work = await ensure_deal_production_work(
+            session,
+            deal=deal,
+            user_id=auth.user_id,
+            professional_work_id=professional_work_id,
+            assignment_type="diligence_review",
+            title=body.title,
+            purpose=body.description,
+            expected_outputs=["material diligence findings"],
+        )
+    except ProfessionalWorkNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ProfessionalWorkConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
     row = DealDiligenceIssueRow(
         tenant_id=auth.tenant_id,
         workspace_id=deal.workspace_id,
+        professional_work_id=work.id,
         deal_id=deal.id,
         created_by_user_id=auth.user_id,
         **payload,
     )
     session.add(row)
     await session.flush()
-    if professional_work_id:
-        work = await session.get(DealProfessionalWorkRow, professional_work_id)
-        if work is None or work.tenant_id != auth.tenant_id or work.deal_id != deal.id:
-            raise HTTPException(404, "Professional work not found")
-        try:
-            await attach_component(
-                session,
-                work=work,
-                component_type="diligence_issue",
-                component_id=row.id,
-                role="finding",
-                user_id=auth.user_id,
-            )
-        except ProfessionalWorkNotFoundError as exc:
-            raise HTTPException(404, str(exc)) from exc
-        except ProfessionalWorkConflictError as exc:
-            raise HTTPException(409, str(exc)) from exc
+    await attach_component(
+        session,
+        work=work,
+        component_type="diligence_issue",
+        component_id=row.id,
+        role="finding",
+        user_id=auth.user_id,
+    )
     await session.commit()
     await session.refresh(row)
     owner = await session.get(UserRow, row.owner_user_id) if row.owner_user_id else None
@@ -2363,6 +2297,7 @@ async def create_diligence_issue(
 @router.get(
     "/deals/{deal_id}/diligence/issues",
     response_model=DiligenceIssueListResponse,
+    include_in_schema=False,
 )
 async def list_diligence_issues(
     deal_id: str,
@@ -2419,12 +2354,12 @@ async def list_diligence_issues(
         )
     if professional_work_id:
         stmt = stmt.where(
-            select(DealProfessionalWorkComponentRow.id)
+            select(ProfessionalWorkComponentRow.id)
             .where(
-                DealProfessionalWorkComponentRow.tenant_id == auth.tenant_id,
-                DealProfessionalWorkComponentRow.professional_work_id == professional_work_id,
-                DealProfessionalWorkComponentRow.component_type == "diligence_issue",
-                DealProfessionalWorkComponentRow.diligence_issue_id == DealDiligenceIssueRow.id,
+                ProfessionalWorkComponentRow.tenant_id == auth.tenant_id,
+                ProfessionalWorkComponentRow.professional_work_id == professional_work_id,
+                ProfessionalWorkComponentRow.component_type == "diligence_issue",
+                ProfessionalWorkComponentRow.diligence_issue_id == DealDiligenceIssueRow.id,
             )
             .correlate(DealDiligenceIssueRow)
             .exists()
@@ -2510,6 +2445,7 @@ async def list_diligence_issues(
 @router.patch(
     "/deals/{deal_id}/diligence/issues/{issue_id}",
     response_model=DiligenceIssueEnvelope,
+    include_in_schema=False,
 )
 async def update_diligence_issue(
     deal_id: str,
@@ -2562,9 +2498,11 @@ async def update_diligence_issue(
 @router.post(
     "/deals/{deal_id}/diligence/issues/sync",
     response_model=DiligenceSyncResponse,
+    include_in_schema=False,
 )
 async def sync_diligence_issues(
     deal_id: str,
+    professional_work_id: str | None = Query(None, max_length=36),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
@@ -2573,6 +2511,7 @@ async def sync_diligence_issues(
         session,
         deal=deal,
         created_by_user_id=auth.user_id,
+        professional_work_id=professional_work_id,
     )
     await session.commit()
     return {"deal_id": deal.id, "changed": changed}
@@ -2599,11 +2538,12 @@ async def _load_deal_or_404(
     *,
     min_role: str = "viewer",
 ) -> DealRow:
-    row = await session.get(DealRow, deal_id)
-    if row is None or row.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Deal not found")
-    await require_workspace_member(row.workspace_id, auth, session, min_role=min_role)
-    return row
+    return await require_deal_access(
+        deal_id=deal_id,
+        auth=auth,
+        session=session,
+        min_role=min_role,
+    )
 
 
 def _clean_optional_code(value: str | None) -> str | None:
@@ -2701,11 +2641,13 @@ async def _require_active_workspace_user(
 ) -> UserRow:
     user = await session.get(UserRow, user_id)
     workspace = await session.get(WorkspaceRow, workspace_id)
-    membership = await session.scalar(select(WorkspaceMemberRow).where(
-        WorkspaceMemberRow.tenant_id == tenant_id,
-        WorkspaceMemberRow.workspace_id == workspace_id,
-        WorkspaceMemberRow.user_id == user_id,
-    ))
+    membership = await session.scalar(
+        select(WorkspaceMemberRow).where(
+            WorkspaceMemberRow.tenant_id == tenant_id,
+            WorkspaceMemberRow.workspace_id == workspace_id,
+            WorkspaceMemberRow.user_id == user_id,
+        )
+    )
     if (
         user is None
         or user.tenant_id != tenant_id
@@ -2740,18 +2682,20 @@ async def _record_deal_activity(
     professional_summary: str,
     details: dict[str, Any] | None = None,
 ) -> None:
-    session.add(ActivityLogRow(
-        tenant_id=auth.tenant_id,
-        actor_id=auth.user_id,
-        actor_email=auth.email,
-        action=action,
-        resource_type="deal",
-        resource_id=deal.id,
-        details={
-            "professional_summary": professional_summary,
-            **dict(details or {}),
-        },
-    ))
+    session.add(
+        ActivityLogRow(
+            tenant_id=auth.tenant_id,
+            actor_id=auth.user_id,
+            actor_email=auth.email,
+            action=action,
+            resource_type="deal",
+            resource_id=deal.id,
+            details={
+                "professional_summary": professional_summary,
+                **dict(details or {}),
+            },
+        )
+    )
 
 
 async def _deal_context_envelope(
@@ -2804,18 +2748,12 @@ def _deal_update_activity(
     if previous["name"] != row.name:
         return "deal.renamed", f"Renamed Deal to {row.name}"
     return "deal.updated", (
-        f"Updated {row.name}"
-        if changed_fields
-        else f"Reviewed {row.name} without changing its record"
+        f"Updated {row.name}" if changed_fields else f"Reviewed {row.name} without changing its record"
     )
 
 
 def _public_deal_metadata(metadata: dict[str, Any] | None) -> dict[str, Any]:
-    return {
-        key: value
-        for key, value in dict(metadata or {}).items()
-        if key != "_cyrenza_lifecycle"
-    }
+    return {key: value for key, value in dict(metadata or {}).items() if key != "_cyrenza_lifecycle"}
 
 
 async def _deal_commercial_context(
@@ -2918,21 +2856,26 @@ async def _compose_deal_room_items(
         relations_by_document.setdefault(relation.from_document_id, []).append(relation)
         relations_by_document.setdefault(relation.to_document_id, []).append(relation)
 
-    work_subjects = list(
+    evidence_links = list(
         (
             await session.scalars(
-                select(DealProfessionalWorkSubjectRow).where(
-                    DealProfessionalWorkSubjectRow.tenant_id == tenant_id,
-                    DealProfessionalWorkSubjectRow.deal_id == deal_id,
-                    DealProfessionalWorkSubjectRow.deal_document_id.in_(document_ids),
+                select(ProfessionalWorkEvidenceRow).where(
+                    ProfessionalWorkEvidenceRow.tenant_id == tenant_id,
+                    ProfessionalWorkEvidenceRow.vault_file_id.in_(
+                        [file_row.id for _document, file_row in document_rows],
+                    ),
                 )
             )
         ).all()
     )
+    document_by_file = {
+        file_row.id: document.id for document, file_row in document_rows
+    }
     work_by_document: dict[str, list[str]] = {value: [] for value in document_ids}
-    for subject in work_subjects:
-        if subject.deal_document_id:
-            work_by_document[subject.deal_document_id].append(subject.professional_work_id)
+    for evidence in evidence_links:
+        document_id = document_by_file.get(evidence.vault_file_id)
+        if document_id:
+            work_by_document[document_id].append(evidence.professional_work_id)
 
     decision_packages = list(
         (
@@ -3145,8 +3088,7 @@ async def _compose_deal_activity(
             "object_type": "deal",
             "object_id": deal.id,
             "professional_summary": str(
-                (row.details or {}).get("professional_summary")
-                or row.action.replace(".", " ")
+                (row.details or {}).get("professional_summary") or row.action.replace(".", " ")
             ),
             "detail": row.details or {},
         }
@@ -3185,9 +3127,9 @@ async def _compose_deal_activity(
     work_rows = list(
         (
             await session.scalars(
-                select(DealProfessionalWorkRow).where(
-                    DealProfessionalWorkRow.tenant_id == tenant_id,
-                    DealProfessionalWorkRow.deal_id == deal.id,
+                select(ProfessionalWorkRow).where(
+                    ProfessionalWorkRow.tenant_id == tenant_id,
+                    ProfessionalWorkRow.deal_context_id == deal.id,
                 )
             )
         ).all()
@@ -3299,9 +3241,9 @@ async def _compose_deal_activity(
     tabular = list(
         (
             await session.scalars(
-                select(DealTabularActivityRow).where(
-                    DealTabularActivityRow.tenant_id == tenant_id,
-                    DealTabularActivityRow.deal_id == deal.id,
+                select(TabularActivityRow).where(
+                    TabularActivityRow.tenant_id == tenant_id,
+                    TabularActivityRow.deal_id == deal.id,
                 )
             )
         ).all()
@@ -3312,8 +3254,8 @@ async def _compose_deal_activity(
             "event_type": row.activity_type,
             "occurred_at": row.created_at,
             "actor_user_id": row.actor_user_id,
-            "object_type": row.target_type or "tabular_review",
-            "object_id": row.target_id or row.review_id,
+            "object_type": row.target_type or "tabular",
+            "object_id": row.target_id or row.tabular_id,
             "professional_summary": row.summary,
             "detail": row.metadata_ or {},
         }

@@ -128,6 +128,9 @@ async def test_assistant_applies_policy_but_cannot_decide_exception(
         required_approval_role="Head of Investments",
         position=1,
     )
+    from tests.production_ownership import own_production
+
+    own_production(db_session, run)
     db_session.add_all([
         prop, deal, vault_file, document, run, policy_set, version, rule,
     ])

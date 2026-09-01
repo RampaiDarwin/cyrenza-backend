@@ -12,7 +12,6 @@ from cyrenza.cre.firm_policy import validate_rule_definition
 from cyrenza.models import (
     DealDecisionPackageRow,
     DealInvestmentDecisionRow,
-    DealProfessionalWorkRow,
     DealRow,
     DealUnderwritingPrecedentRow,
     FirmIntelligenceRecordRow,
@@ -21,6 +20,7 @@ from cyrenza.models import (
     FirmPolicyVersionRow,
     FirmStandardCandidateRow,
     ProductionLearningEventRow,
+    ProfessionalWorkRow,
     PropertyPerformancePeriodRow,
     PropertyRow,
     PropertySurveillanceReviewRow,
@@ -329,10 +329,11 @@ async def _capture_source_snapshot(
             and period.workspace_id == workspace_id
             and period.status == "approved"
         ):
-            work = await session.get(
-                DealProfessionalWorkRow, period.professional_work_id,
+            work = await session.get(ProfessionalWorkRow, period.professional_work_id)
+            deal = (
+                await session.get(DealRow, work.deal_context_id)
+                if work and work.deal_context_id else None
             )
-            deal = await session.get(DealRow, work.deal_id) if work else None
             property_row = await session.get(PropertyRow, period.property_id)
             if work is None or deal is None or property_row is None:
                 raise LookupError("Performance Learning source state is incomplete")

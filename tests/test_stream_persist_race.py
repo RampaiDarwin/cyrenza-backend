@@ -75,7 +75,10 @@ def _parse_sse(sse_strings):
 
 @pytest.mark.asyncio
 async def test_db_commit_happens_before_message_stop(
-    agent_registry, db_session, mock_redis, auth_context,
+    agent_registry,
+    db_session,
+    mock_redis,
+    auth_context,
 ):
     """The clean-path commit must land BEFORE the client sees message_stop.
 
@@ -87,7 +90,6 @@ async def test_db_commit_happens_before_message_stop(
     request = ChatRequest(
         message="Brief me on the Fed meeting.",
         workspace_id="test-ws",
-        agent_id="test-analyst",
     )
 
     # Track event count at each commit; capture SSE sequence index.
@@ -116,9 +118,7 @@ async def test_db_commit_happens_before_message_stop(
                     sse_events.append(sse)
 
     parsed = _parse_sse(sse_events)
-    stop_idx = next(
-        i for i, e in enumerate(parsed) if e.get("event") == "message_stop"
-    )
+    stop_idx = next(i for i, e in enumerate(parsed) if e.get("event") == "message_stop")
     # At least one commit must have fired BEFORE message_stop.
     # (Title-emit + persist both commit; we want persist in particular
     # before stop — the number of pre-stop commits is >= 1.)
@@ -167,6 +167,7 @@ def test_idempotency_key_is_deterministic():
 def test_idempotency_key_length_and_charset():
     """Key is 32 lowercase hex chars — safe for the VARCHAR(64) column."""
     import string
+
     k = _compute_message_idempotency_key(
         conversation_id="conv",
         role="user",
@@ -180,13 +181,15 @@ def test_idempotency_key_length_and_charset():
 
 @pytest.mark.asyncio
 async def test_persist_sets_idempotency_key_on_both_rows(
-    agent_registry, db_session, mock_redis, auth_context,
+    agent_registry,
+    db_session,
+    mock_redis,
+    auth_context,
 ):
     """User + assistant rows both carry a non-null idempotency_key."""
     request = ChatRequest(
         message="Quick question.",
         workspace_id="test-ws",
-        agent_id="test-analyst",
     )
 
     with patch(

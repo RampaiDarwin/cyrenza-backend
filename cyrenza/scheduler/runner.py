@@ -8,6 +8,10 @@ from datetime import UTC, datetime, timedelta
 import structlog
 
 from cyrenza.db_typing import affected_rows
+from cyrenza.observability.runtime_readiness import (
+    mark_runtime_failed,
+    mark_runtime_ready,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -18,6 +22,7 @@ async def scheduler_loop(interval: int = 60) -> None:
     firm knowledge, and memory jobs.
     """
     logger.info("scheduler_started", interval=interval)
+    mark_runtime_ready("scheduler_loop")
     last_purge_run = datetime.now(UTC)
     # The 15-minute vault reconciler starts after service initialization so
     # the service has time to finish
@@ -76,10 +81,6 @@ async def scheduler_loop(interval: int = 60) -> None:
                 await _run_tool_audit_sweep()
                 last_tool_audit_sweep = now
 
-            # Firm Intelligence artifacts land in a durable ingest queue; this
-            # tick drains due rows with retry and dead-letter handling.
-            await _run_firm_knowledge_ingest_drainer()
-
             # A process exit after a connected Deal-intake selection commits
             # cannot run the task-local exception handler. Recover stale rows
             # so the browser can safely retry the same selection.
@@ -97,15 +98,25 @@ async def scheduler_loop(interval: int = 60) -> None:
             # processing attempts on the same bounded maintenance cadence.
             await _run_document_processing_drainer()
 
+            # Tabular executions are durable leased queue rows. Reclaim queued
+            # work and owners whose lease expired after a process exit.
+            await _run_tabular_drainer()
+
+            # An abrupt process exit cannot run the stream cancellation path.
+            # Convert abandoned snapshots into explicit recoverable state.
+            await _run_stream_snapshot_recovery()
+
             # Auth0 outages must not leave provider memberships pending
             # indefinitely after Cyrenza has revoked local access.
             await _run_auth0_deprovisioning_drainer()
+            mark_runtime_ready("scheduler_loop")
 
         except asyncio.CancelledError:
             logger.info("scheduler_stopped")
             break
         # rationale: scheduler best-effort — one job's failure must not kill the tick loop
         except Exception as e:
+            mark_runtime_failed("scheduler_loop", e)
             logger.error("scheduler_error", error=str(e))
 
 
@@ -160,43 +171,11 @@ async def _run_auth0_deprovisioning_drainer() -> None:
             break
     # rationale: this maintenance job is best-effort and must never terminate
     # the shared scheduler loop when Auth0 or its worker session is unavailable.
+    # rationale: scheduler isolation keeps other durable queues draining while recording this queue as not ready
     except Exception as exc:
         logger.warning(
             "auth0_deprovisioning_drainer_failed",
             error=str(exc)[:300],
-        )
-
-
-async def _run_firm_knowledge_ingest_drainer() -> None:
-    """Drain up to 25 due rows from the
-    firm-knowledge ingest durable queue per tick. Exceptions at the
-    per-row level are already handled inside
-    :func:`drain_firm_knowledge_ingest_queue`; the catch here only
-    guards against session / DB hand-off bugs."""
-    try:
-        from cyrenza.db import get_worker_session
-        from cyrenza.knowledge.ingest import (
-            drain_firm_knowledge_ingest_queue,
-        )
-        async for session in get_worker_session():
-            try:
-                processed = await drain_firm_knowledge_ingest_queue(
-                    session, max_batch=25,
-                )
-                if processed:
-                    await session.commit()
-                    logger.info(
-                        "firm_knowledge_ingest_drained",
-                        processed=processed,
-                    )
-            finally:
-                await session.close()
-            break
-    # rationale: scheduler best-effort — one job's failure must not kill the tick loop
-    except Exception as e:
-        logger.warning(
-            "firm_knowledge_ingest_drainer_failed",
-            error=str(e)[:300],
         )
 
 
@@ -211,23 +190,67 @@ async def _run_vault_ingest_drainer() -> None:
         from cyrenza.vault.ingestion_task import retry_stuck_ingestions
 
         await retry_stuck_ingestions()
+        mark_runtime_ready("vault_ingest_recovery")
     # rationale: scheduler best-effort — one job's failure must not kill the tick loop
     except Exception as e:
+        mark_runtime_failed("vault_ingest_recovery", e)
         logger.warning("vault_ingest_drainer_failed", error=str(e)[:300])
 
 
 async def _run_document_processing_drainer() -> None:
-    """Recover queued, due, or interrupted Deal-document production runs."""
+    """Recover Deal and Work document-production runs."""
+    from cyrenza.cre.document_processing import recover_document_processing_runs
+    from cyrenza.cre.work_document_interpretation import (
+        recover_work_document_interpretation_runs,
+    )
+
+    recoveries = (
+        ("document_processing_recovery", recover_document_processing_runs),
+        (
+            "work_document_interpretation_recovery",
+            recover_work_document_interpretation_runs,
+        ),
+    )
+    for component, recovery in recoveries:
+        try:
+            await recovery()
+            mark_runtime_ready(component)
+        # rationale: one document family must never terminate the shared scheduler
+        except Exception as exc:
+            mark_runtime_failed(component, exc)
+            logger.warning(
+                "document_processing_drainer_failed",
+                component=component,
+                error_type=exc.__class__.__name__,
+            )
+
+
+async def _run_tabular_drainer() -> None:
     try:
-        from cyrenza.cre.document_processing import (
-            recover_document_processing_runs,
+        from cyrenza.cre.tabular import recover_tabular_runs
+
+        await recover_tabular_runs()
+        mark_runtime_ready("tabular_recovery")
+    # rationale: scheduler isolation keeps other durable queues draining while recording this queue as not ready
+    except Exception as exc:
+        mark_runtime_failed("tabular_recovery", exc)
+        logger.warning("tabular_drainer_failed", error=str(exc)[:300])
+
+
+async def _run_stream_snapshot_recovery() -> None:
+    try:
+        from cyrenza.pipeline.stream_persistence import (
+            recover_stale_stream_snapshots,
         )
 
-        await recover_document_processing_runs()
-    # rationale: one document family must never terminate the shared scheduler
+        await recover_stale_stream_snapshots()
+        mark_runtime_ready("stream_recovery")
+    # rationale: scheduler isolation keeps other durable queues draining while recording this queue as not ready
     except Exception as exc:
+        mark_runtime_failed("stream_recovery", exc)
         logger.warning(
-            "document_processing_drainer_failed", error=str(exc)[:300],
+            "stream_snapshot_recovery_failed",
+            error=str(exc)[:300],
         )
 
 

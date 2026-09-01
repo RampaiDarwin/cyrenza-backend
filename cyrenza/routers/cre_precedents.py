@@ -11,13 +11,17 @@ from sqlalchemy import Float, cast, func, or_, select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import (
-    list_firm_workspace_ids,
     list_user_visible_workspace_ids,
+    require_admin,
     require_workspace_member,
 )
-from cyrenza.cre.intelligence_queries import (
-    fetch_deal_precedent_rows,
-    fetch_performance_learning_rows,
+from cyrenza.cre.firm_intelligence_publication import (
+    FirmIntelligencePublicationConflictError,
+    create_firm_publication,
+    get_firm_publication,
+    list_firm_publications,
+    publication_metadata,
+    publication_snapshot,
 )
 from cyrenza.cre.outcome_schemas import outcome_schema, validate_outcome_metrics
 from cyrenza.cre.precedents import rank_comparable_precedents
@@ -28,12 +32,13 @@ from cyrenza.models import (
     DealDocumentRow,
     DealInvestmentDecisionRow,
     DealProductionDeliverableRow,
-    DealProfessionalWorkRow,
     DealRow,
     DealUnderwritingPrecedentRow,
     DealUnderwritingRunRow,
     FirmIntelligenceRecordRow,
     FirmStandardCandidateRow,
+    ProfessionalWorkEvidenceRow,
+    ProfessionalWorkRow,
     PropertyPerformancePeriodRow,
     PropertyRow,
     PropertySurveillanceReviewRow,
@@ -41,68 +46,14 @@ from cyrenza.models import (
     VaultFileRow,
     WorkspaceRow,
 )
+from cyrenza.security.audit import log_security_event
+from cyrenza.security.deal_access import (
+    excluded_deal_ids_for_user,
+    require_deal_access,
+)
+from cyrenza.vault.acl import authorized_vault_files
 
 router = APIRouter(tags=["cre-firm-intelligence"])
-
-
-FirmIntelligenceRecordType = Literal[
-    "decision", "assumption", "benchmark", "risk", "criteria",
-    "relationship", "outcome",
-]
-FirmIntelligenceFamily = Literal[
-    "firm_playbook", "precedents", "outcomes",
-]
-
-FIRM_INTELLIGENCE_FAMILY_RECORD_TYPES: dict[str, frozenset[str]] = {
-    "firm_playbook": frozenset({"assumption", "benchmark", "criteria"}),
-    "precedents": frozenset({"decision", "risk", "relationship"}),
-    "outcomes": frozenset({"outcome"}),
-}
-
-
-def _resolve_firm_intelligence_record_types(
-    *,
-    family: FirmIntelligenceFamily | None,
-    record_type: FirmIntelligenceRecordType | None,
-    record_types: list[FirmIntelligenceRecordType] | None,
-) -> frozenset[str] | None:
-    """Resolve product-family and explicit record-type filters.
-
-    Explicit types narrow a selected family. The legacy singular filter and
-    the repeatable filter are additive so existing links remain valid.
-    ``None`` means no type filter; an empty set means the requested filters do
-    not overlap and must return no records.
-    """
-    explicit_types = set(record_types or [])
-    if record_type:
-        explicit_types.add(record_type)
-    if family:
-        family_types = FIRM_INTELLIGENCE_FAMILY_RECORD_TYPES[family]
-        if explicit_types:
-            return frozenset(explicit_types.intersection(family_types))
-        return family_types
-    if explicit_types:
-        return frozenset(explicit_types)
-    return None
-
-
-class FirmIntelligenceRecordCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    workspace_id: str = Field(..., min_length=1, max_length=36)
-    deal_id: str | None = Field(None, max_length=36)
-    record_type: FirmIntelligenceRecordType
-    title: str = Field(..., min_length=1, max_length=255)
-    summary: str = Field(..., min_length=1, max_length=10000)
-    content: dict[str, Any] = Field(default_factory=dict)
-    source_links: dict[str, Any] = Field(default_factory=dict)
-    tags: list[str] = Field(default_factory=list, max_length=50)
-    asset_class: str | None = Field(None, max_length=40)
-    deal_type: str | None = Field(None, max_length=32)
-    city: str | None = Field(None, max_length=120)
-    region: str | None = Field(None, max_length=120)
-    country_code: str | None = Field(None, min_length=2, max_length=2)
-    effective_at: datetime | None = None
 
 
 class DealOutcomeCreate(BaseModel):
@@ -202,15 +153,6 @@ class FirmIntelligenceRecordEnvelope(BaseModel):
     record: FirmIntelligenceRecordResponse
 
 
-class FirmIntelligenceRecordListResponse(BaseModel):
-    count: int
-    total: int
-    offset: int
-    limit: int
-    has_more: bool
-    records: list[FirmIntelligenceRecordResponse]
-
-
 class OutcomeComparisonResponse(BaseModel):
     record_id: str
     effective_at: datetime | None = None
@@ -289,40 +231,26 @@ class ComparablePrecedentListResponse(BaseModel):
 
 
 class DealPrecedentSummaryResponse(BaseModel):
+    """One deliberately published and redacted precedent snapshot."""
+
     precedent_id: str
-    deal_id: str
-    workspace_id: str
-    deal_name: str
-    deal_type: str
-    subject: str
-    property_id: str | None = None
-    property_name: str | None = None
+    title: str
+    summary: str
+    deal_type: str | None = None
     asset_class: str | None = None
     location: IntelligenceLocationResponse
-    currency: str
-    transaction_context: dict[str, Any]
-    decision_gate_type: str
-    decision: str
-    recommendation: str
-    headline_economics: dict[str, Any]
-    material_conditions: list[Any]
-    decided_by_user_id: str
-    decided_at: datetime
-    outcome_state: str | None = None
-    updated_at: datetime
+    decision: str | None = None
+    recommendation: str | None = None
+    material_conditions: list[Any] = Field(default_factory=list)
+    effective_at: datetime | None = None
+    published_at: datetime
+    published_by_user_id: str | None = None
 
 
 class DealPrecedentDetailResponse(DealPrecedentSummaryResponse):
-    rationale: str
-    authority: dict[str, Any]
-    accepted_work: list[dict[str, Any]]
-    accepted_outputs: list[dict[str, Any]]
-    approved_analysis: dict[str, Any] | None = None
-    material_findings: list[dict[str, Any]]
-    supporting_evidence: list[dict[str, Any]]
-    outcome: dict[str, Any] | None = None
-    provenance: dict[str, Any]
-    capabilities: dict[str, bool]
+    snapshot: dict[str, Any]
+    source_access: Literal["available", "restricted"]
+    source: dict[str, Any] | None = None
 
 
 class DealPrecedentListResponse(BaseModel):
@@ -337,34 +265,26 @@ class DealPrecedentListResponse(BaseModel):
 
 
 class PerformanceLearningSummaryResponse(BaseModel):
+    """One deliberately published and redacted performance lesson."""
+
     performance_id: str
-    workspace_id: str
-    property_id: str
-    property_name: str
-    asset_class: str
+    title: str
+    summary: str
+    asset_class: str | None = None
     location: IntelligenceLocationResponse
-    deal_id: str
-    deal_name: str
-    deal_type: str
-    measurement_period: dict[str, Any]
-    performance_state: str
+    deal_type: str | None = None
+    measurement_period: dict[str, Any] = Field(default_factory=dict)
+    performance_state: str | None = None
     largest_material_variance: dict[str, Any] | None = None
-    actual_data_cutoff: date
-    original_decision: dict[str, Any] | None = None
-    updated_at: datetime
+    effective_at: datetime | None = None
+    published_at: datetime
+    published_by_user_id: str | None = None
 
 
 class PerformanceLearningDetailResponse(PerformanceLearningSummaryResponse):
-    accepted_case: dict[str, Any]
-    approved_metrics: dict[str, Any]
-    actual_metrics: dict[str, Any]
-    comparison: dict[str, Any]
-    material_drivers: list[dict[str, Any]]
-    source_links: dict[str, Any]
-    subsequent_action: dict[str, Any] | None = None
-    standard_candidates: list[dict[str, Any]]
-    provenance: dict[str, Any]
-    capabilities: dict[str, bool]
+    snapshot: dict[str, Any]
+    source_access: Literal["available", "restricted"]
+    source: dict[str, Any] | None = None
 
 
 class PerformanceLearningListResponse(BaseModel):
@@ -397,41 +317,43 @@ class FirmIntelligenceDimensionsResponse(BaseModel):
     users: list[FirmIntelligenceUserOption]
 
 
-@router.post(
-    "/firm-intelligence/records",
-    status_code=201,
-    response_model=FirmIntelligenceRecordEnvelope,
-)
-async def create_firm_intelligence_record(
-    body: FirmIntelligenceRecordCreate = Body(...),
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-) -> dict[str, Any]:
-    await require_workspace_member(
-        body.workspace_id, auth, session, min_role="editor",
-    )
-    if body.deal_id:
-        deal = await session.get(DealRow, body.deal_id)
-        if (
-            deal is None
-            or deal.tenant_id != auth.tenant_id
-            or deal.workspace_id != body.workspace_id
-        ):
-            raise HTTPException(404, "Deal not found")
-    values = body.model_dump()
-    values["country_code"] = (
-        body.country_code.upper() if body.country_code else None
-    )
-    row = FirmIntelligenceRecordRow(
-        tenant_id=auth.tenant_id,
-        created_by_user_id=auth.user_id,
-        **values,
-    )
-    session.add(row)
-    await session.commit()
-    await session.refresh(row)
-    context = await _load_intelligence_context(session, [row])
-    return {"record": _serialize_intelligence_record(row, context)}
+class FirmIntelligencePublicationCreate(BaseModel):
+    """The exact redacted scope an authorized publisher intends to share."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    publication_workspace_id: str = Field(..., min_length=1, max_length=36)
+    title: str = Field(..., min_length=3, max_length=255)
+    summary: str = Field(..., min_length=10, max_length=4000)
+    include_fields: list[str] = Field(default_factory=list, max_length=20)
+
+
+class FirmIntelligencePublicationResponse(BaseModel):
+    publication_id: str
+    family: Literal["precedent", "performance"]
+    title: str
+    summary: str
+    published_at: datetime
+    published_by_user_id: str | None = None
+    snapshot: dict[str, Any]
+
+
+_PRECEDENT_PUBLICATION_FIELDS = frozenset({
+    "subject",
+    "location",
+    "rationale",
+    "recommendation",
+    "material_conditions",
+    "headline_economics",
+})
+_PERFORMANCE_PUBLICATION_FIELDS = frozenset({
+    "property_name",
+    "location",
+    "largest_material_variance",
+    "actual_metrics",
+    "comparison",
+    "material_drivers",
+})
 
 
 @router.get(
@@ -491,163 +413,293 @@ async def get_firm_intelligence_dimensions(
     }
 
 
-@router.get(
-    "/firm-intelligence/records",
-    response_model=FirmIntelligenceRecordListResponse,
+@router.post(
+    "/firm-intelligence/precedent/{decision_id}/publish",
+    status_code=201,
+    response_model=FirmIntelligencePublicationResponse,
 )
-async def list_firm_intelligence_records(
-    workspace_id: str | None = Query(None),
-    family: FirmIntelligenceFamily | None = Query(
-        None,
-        description=(
-            "CRE product family: Firm Playbook, Precedents, or Outcomes. "
-            "Omit for all Firm Intelligence."
-        ),
-    ),
-    record_type: FirmIntelligenceRecordType | None = Query(
-        None,
-        description="One record type; retained for existing clients.",
-    ),
-    record_types: list[FirmIntelligenceRecordType] | None = Query(
-        None,
-        min_length=1,
-        max_length=7,
-        description=(
-            "Repeat this parameter to select several record types. When used "
-            "with family, only types in that family are returned."
-        ),
-    ),
-    deal_id: str | None = Query(None, max_length=36),
-    asset_class: str | None = Query(None, max_length=40),
-    deal_type: str | None = Query(None, max_length=32),
-    decision: Literal["approved", "declined", "conditional"] | None = Query(None),
-    city: str | None = Query(None, max_length=120),
-    region: str | None = Query(None, max_length=120),
-    country_code: str | None = Query(None, min_length=2, max_length=2),
-    effective_from: datetime | None = Query(None),
-    effective_to: datetime | None = Query(None),
-    q: str | None = Query(None, min_length=2, max_length=120),
-    sort: Literal["newest", "oldest"] = Query("newest"),
-    offset: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=200),
+async def publish_deal_precedent(
+    decision_id: str,
+    body: FirmIntelligencePublicationCreate = Body(...),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
-    visible_ids = await list_firm_workspace_ids(
-        tenant_id=auth.tenant_id,
+    """Deliberately publish a bounded Decision snapshot to the firm library."""
+
+    require_admin(auth)
+    await _require_publication_destination(
+        body.publication_workspace_id,
+        auth=auth,
         session=session,
     )
-    if workspace_id:
-        await require_workspace_member(
-            workspace_id, auth, session, min_role="viewer",
-        )
-        visible_ids = [workspace_id]
-    if not visible_ids:
-        return {
-            "count": 0,
-            "total": 0,
-            "offset": offset,
-            "limit": limit,
-            "has_more": False,
-            "records": [],
-        }
-    stmt = select(FirmIntelligenceRecordRow).where(
-        FirmIntelligenceRecordRow.tenant_id == auth.tenant_id,
-        FirmIntelligenceRecordRow.workspace_id.in_(visible_ids),
+    await require_workspace_member(
+        body.publication_workspace_id,
+        auth,
+        session,
+        min_role="admin",
     )
-    selected_record_types = _resolve_firm_intelligence_record_types(
-        family=family,
-        record_type=record_type,
-        record_types=record_types,
+    include_fields = _validated_publication_fields(
+        body.include_fields,
+        allowed=_PRECEDENT_PUBLICATION_FIELDS,
     )
-    if selected_record_types is not None:
-        if not selected_record_types:
-            return {
-                "count": 0,
-                "total": 0,
-                "offset": offset,
-                "limit": limit,
-                "has_more": False,
-                "records": [],
-            }
-        stmt = stmt.where(
-            FirmIntelligenceRecordRow.record_type.in_(selected_record_types),
+    decision_row = await session.scalar(
+        select(DealInvestmentDecisionRow)
+        .where(
+            DealInvestmentDecisionRow.id == decision_id,
+            DealInvestmentDecisionRow.tenant_id == auth.tenant_id,
         )
-    if deal_id:
-        stmt = stmt.where(FirmIntelligenceRecordRow.deal_id == deal_id)
-    if asset_class:
-        stmt = stmt.where(FirmIntelligenceRecordRow.asset_class == asset_class)
-    if deal_type:
-        stmt = stmt.where(FirmIntelligenceRecordRow.deal_type == deal_type)
-    if decision:
-        stmt = stmt.where(
-            FirmIntelligenceRecordRow.content["decision"].as_string() == decision,
-        )
-    if city:
-        stmt = stmt.where(FirmIntelligenceRecordRow.city == city)
-    if region:
-        stmt = stmt.where(FirmIntelligenceRecordRow.region == region)
-    if country_code:
-        stmt = stmt.where(
-            FirmIntelligenceRecordRow.country_code == country_code.upper(),
-        )
-    if effective_from:
-        stmt = stmt.where(
-            FirmIntelligenceRecordRow.effective_at >= effective_from,
-        )
-    if effective_to:
-        stmt = stmt.where(
-            FirmIntelligenceRecordRow.effective_at <= effective_to,
-        )
-    if q:
-        search = f"%{q}%"
-        stmt = stmt.where(or_(
-            FirmIntelligenceRecordRow.title.ilike(search),
-            FirmIntelligenceRecordRow.summary.ilike(search),
-        ))
-    total = int(await session.scalar(
-        select(func.count()).select_from(stmt.order_by(None).subquery()),
-    ) or 0)
-    direction = (
-        FirmIntelligenceRecordRow.effective_at.asc
-        if sort == "oldest"
-        else FirmIntelligenceRecordRow.effective_at.desc
+        .with_for_update(),
     )
-    created_direction = (
-        FirmIntelligenceRecordRow.created_at.asc
-        if sort == "oldest"
-        else FirmIntelligenceRecordRow.created_at.desc
+    if decision_row is None or decision_row.decision_gate_type != "final":
+        raise HTTPException(404, "Final Deal Decision not found")
+    deal = await require_deal_access(
+        deal_id=decision_row.deal_id,
+        auth=auth,
+        session=session,
+        min_role="admin",
     )
-    rows = list((await session.scalars(
-        stmt.order_by(direction(), created_direction()).offset(offset).limit(limit)
-    )).all())
-    context = await _load_intelligence_context(session, rows)
-    return {
-        "count": len(rows),
-        "total": total,
-        "offset": offset,
-        "limit": limit,
-        "has_more": offset + len(rows) < total,
-        "records": [
-            _serialize_intelligence_record(row, context) for row in rows
-        ],
+    package = await session.get(
+        DealDecisionPackageRow,
+        decision_row.decision_package_id,
+    )
+    if package is None or package.tenant_id != auth.tenant_id:
+        raise HTTPException(409, "Decision source state is incomplete")
+    property_row = (
+        await session.get(PropertyRow, deal.property_id)
+        if deal.property_id else None
+    )
+    outcome = (await _outcomes_by_deal(
+        session,
+        tenant_id=auth.tenant_id,
+        deal_ids=[deal.id],
+    )).get(deal.id)
+    composed = await _compose_deal_precedent(
+        session,
+        decision_row=decision_row,
+        deal=deal,
+        property_row=property_row,
+        package=package,
+        outcome=outcome,
+        detail=True,
+    )
+    snapshot: dict[str, Any] = {
+        "deal_type": deal.deal_type,
+        "asset_class": property_row.asset_class if property_row else None,
+        "decision": decision_row.decision,
+        "decision_gate_type": decision_row.decision_gate_type,
+        "decided_at": decision_row.decided_at.isoformat(),
     }
+    optional_values = {
+        "subject": composed.get("subject"),
+        "location": composed.get("location"),
+        "rationale": composed.get("rationale"),
+        "recommendation": composed.get("recommendation"),
+        "material_conditions": composed.get("material_conditions") or [],
+        "headline_economics": composed.get("headline_economics") or {},
+    }
+    snapshot.update({
+        field: optional_values[field]
+        for field in include_fields
+    })
+    try:
+        publication = await create_firm_publication(
+            session,
+            tenant_id=auth.tenant_id,
+            publication_workspace_id=body.publication_workspace_id,
+            publisher_user_id=auth.user_id,
+            family="precedent",
+            title=body.title,
+            summary=body.summary,
+            snapshot=snapshot,
+            source_links={
+                "source_kind": "investment_decision",
+                "source_decision_id": decision_row.id,
+                "source_deal_id": deal.id,
+                "source_workspace_id": deal.workspace_id,
+                "source_decision_package_id": package.id,
+            },
+            source_key=f"investment_decision:{decision_row.id}",
+            deal_type=deal.deal_type,
+            asset_class=property_row.asset_class if property_row else None,
+            location=(
+                composed.get("location")
+                if "location" in include_fields else None
+            ),
+            effective_at=decision_row.decided_at,
+        )
+    except FirmIntelligencePublicationConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    await log_security_event(
+        "firm_intelligence_published",
+        auth.tenant_id,
+        auth.user_id,
+        resource_type="firm_intelligence_publication",
+        resource_id=publication.id,
+        details={
+            "family": "precedent",
+            "source_decision_id": decision_row.id,
+            "destination_workspace_id": body.publication_workspace_id,
+            "included_fields": sorted(include_fields),
+        },
+        db=session,
+    )
+    await session.commit()
+    await session.refresh(publication)
+    return _publication_envelope(publication)
 
 
-@router.get(
-    "/firm-intelligence/records/{record_id}",
-    response_model=FirmIntelligenceRecordEnvelope,
+@router.post(
+    "/firm-intelligence/performance/{performance_id}/publish",
+    status_code=201,
+    response_model=FirmIntelligencePublicationResponse,
 )
-async def get_firm_intelligence_record(
-    record_id: str,
+async def publish_performance_learning(
+    performance_id: str,
+    body: FirmIntelligencePublicationCreate = Body(...),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
-    row = await session.get(FirmIntelligenceRecordRow, record_id)
-    if row is None or row.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Firm Intelligence record not found")
-    context = await _load_intelligence_context(session, [row])
-    return {"record": _serialize_intelligence_record(row, context)}
+    """Publish reviewed Performance Learning; approval alone is insufficient."""
+
+    require_admin(auth)
+    await _require_publication_destination(
+        body.publication_workspace_id,
+        auth=auth,
+        session=session,
+    )
+    include_fields = _validated_publication_fields(
+        body.include_fields,
+        allowed=_PERFORMANCE_PUBLICATION_FIELDS,
+    )
+    period = await session.scalar(
+        select(PropertyPerformancePeriodRow)
+        .where(
+            PropertyPerformancePeriodRow.id == performance_id,
+            PropertyPerformancePeriodRow.tenant_id == auth.tenant_id,
+        )
+        .with_for_update(),
+    )
+    if period is None or period.status != "approved":
+        raise HTTPException(404, "Approved performance period not found")
+    await require_workspace_member(
+        period.workspace_id,
+        auth,
+        session,
+        min_role="admin",
+    )
+    work = await session.get(ProfessionalWorkRow, period.professional_work_id)
+    property_row = await session.get(PropertyRow, period.property_id)
+    if (
+        work is None
+        or property_row is None
+        or work.status != "accepted"
+    ):
+        raise HTTPException(
+            409,
+            "Performance Learning requires accepted professional work",
+        )
+    review = await session.scalar(
+        select(PropertySurveillanceReviewRow)
+        .where(
+            PropertySurveillanceReviewRow.performance_period_id == period.id,
+            PropertySurveillanceReviewRow.reviewed_at.is_not(None),
+            PropertySurveillanceReviewRow.reviewed_by_user_id.is_not(None),
+        )
+        .order_by(PropertySurveillanceReviewRow.reviewed_at.desc())
+        .limit(1),
+    )
+    if review is None:
+        raise HTTPException(
+            409,
+            "Performance Learning requires a completed professional review",
+        )
+    deal = (
+        await require_deal_access(
+            deal_id=work.deal_context_id,
+            auth=auth,
+            session=session,
+            min_role="admin",
+        )
+        if work.deal_context_id else None
+    )
+    composed = await _compose_performance_learning(
+        session,
+        period=period,
+        property_row=property_row,
+        work=work,
+        deal=deal,
+        review=review,
+        detail=True,
+    )
+    snapshot: dict[str, Any] = {
+        "deal_type": deal.deal_type if deal else None,
+        "asset_class": property_row.asset_class,
+        "measurement_period": composed.get("measurement_period") or {},
+        "performance_state": composed.get("performance_state"),
+    }
+    optional_values = {
+        "property_name": property_row.name,
+        "location": composed.get("location"),
+        "largest_material_variance": composed.get("largest_material_variance"),
+        "actual_metrics": composed.get("actual_metrics") or {},
+        "comparison": composed.get("comparison") or {},
+        "material_drivers": composed.get("material_drivers") or [],
+    }
+    snapshot.update({
+        field: optional_values[field]
+        for field in include_fields
+    })
+    try:
+        publication = await create_firm_publication(
+            session,
+            tenant_id=auth.tenant_id,
+            publication_workspace_id=body.publication_workspace_id,
+            publisher_user_id=auth.user_id,
+            family="performance",
+            title=body.title,
+            summary=body.summary,
+            snapshot=snapshot,
+            source_links={
+                "source_kind": "property_performance_period",
+                "source_performance_id": period.id,
+                "source_professional_work_id": work.id,
+                "source_workspace_id": period.workspace_id,
+                "source_property_id": property_row.id,
+                "source_deal_id": deal.id if deal else None,
+                "source_surveillance_review_id": review.id,
+            },
+            source_key=f"property_performance_period:{period.id}",
+            deal_type=deal.deal_type if deal else None,
+            asset_class=property_row.asset_class,
+            location=(
+                composed.get("location")
+                if "location" in include_fields else None
+            ),
+            effective_at=datetime.combine(
+                period.period_end,
+                datetime.min.time(),
+                tzinfo=UTC,
+            ),
+        )
+    except FirmIntelligencePublicationConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    await log_security_event(
+        "firm_intelligence_published",
+        auth.tenant_id,
+        auth.user_id,
+        resource_type="firm_intelligence_publication",
+        resource_id=publication.id,
+        details={
+            "family": "performance",
+            "source_performance_id": period.id,
+            "destination_workspace_id": body.publication_workspace_id,
+            "included_fields": sorted(include_fields),
+        },
+        db=session,
+    )
+    await session.commit()
+    await session.refresh(publication)
+    return _publication_envelope(publication)
 
 
 @router.get(
@@ -677,96 +729,88 @@ async def list_deal_precedent(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
-    """One composed governed precedent per final human Deal Decision."""
-    visible_ids = await list_firm_workspace_ids(
+    """List only snapshots that an authorized publisher shared deliberately."""
+
+    del property_id, decided_by_user_id, currency, outcome_state, outcome_recorded
+    rows = await list_firm_publications(
+        session,
         tenant_id=auth.tenant_id,
-        session=session,
+        family="precedent",
     )
     if workspace_id:
-        await require_workspace_member(workspace_id, auth, session, min_role="viewer")
-        visible_ids = [workspace_id]
-    stmt = select(
-        DealInvestmentDecisionRow, DealRow, PropertyRow, DealDecisionPackageRow,
-    ).join(
-        DealRow, DealRow.id == DealInvestmentDecisionRow.deal_id,
-    ).join(
-        DealDecisionPackageRow,
-        DealDecisionPackageRow.id == DealInvestmentDecisionRow.decision_package_id,
-    ).outerjoin(
-        PropertyRow, PropertyRow.id == DealRow.property_id,
-    ).where(
-        DealInvestmentDecisionRow.tenant_id == auth.tenant_id,
-        DealInvestmentDecisionRow.workspace_id.in_(visible_ids),
-    )
-    if q:
-        search = f"%{q}%"
-        stmt = stmt.where(or_(
-            DealRow.name.ilike(search),
-            DealRow.subject_label.ilike(search),
-            PropertyRow.name.ilike(search),
-        ))
-    filters = {
-        DealRow.deal_type: deal_type,
-        PropertyRow.asset_class: asset_class,
-        DealInvestmentDecisionRow.decision: decision,
-        PropertyRow.country_code: country_code.upper() if country_code else None,
-        PropertyRow.region: region,
-        PropertyRow.city: city,
-        DealRow.property_id: property_id,
-        DealInvestmentDecisionRow.decision_gate_type: decision_gate_type,
-        DealInvestmentDecisionRow.decided_by_user_id: decided_by_user_id,
-        DealRow.currency: currency.upper() if currency else None,
-    }
-    for column, value in filters.items():
-        if value is not None:
-            stmt = stmt.where(column == value)
-    if location:
-        location_search = f"%{location.strip()}%"
-        stmt = stmt.where(or_(
-            PropertyRow.name.ilike(location_search),
-            PropertyRow.address_line_1.ilike(location_search),
-            PropertyRow.city.ilike(location_search),
-            PropertyRow.region.ilike(location_search),
-            PropertyRow.country_code.ilike(location_search),
-        ))
-    if decision_from:
-        stmt = stmt.where(DealInvestmentDecisionRow.decided_at >= decision_from)
-    if decision_to:
-        stmt = stmt.where(DealInvestmentDecisionRow.decided_at <= decision_to)
-    rows = await fetch_deal_precedent_rows(
-        session, stmt.order_by(DealInvestmentDecisionRow.decided_at.desc()),
-    )
-    outcomes = await _outcomes_by_deal(
-        session, tenant_id=auth.tenant_id, deal_ids=[row[1].id for row in rows],
-    )
-    composed = [
-        await _compose_deal_precedent(
+        await require_workspace_member(
+            workspace_id,
+            auth,
             session,
-            decision_row=decision_row,
-            deal=deal,
-            property_row=property_row,
-            package=package,
-            outcome=outcomes.get(deal.id),
-            detail=False,
+            min_role="viewer",
         )
-        for decision_row, deal, property_row, package in rows
+        await _require_shared_publication_workspace(
+            workspace_id,
+            auth=auth,
+            session=session,
+            min_role="viewer",
+        )
+        rows = [row for row in rows if row.workspace_id == workspace_id]
+    composed = [_published_precedent_summary(row) for row in rows]
+    normalized_query = (q or "").casefold()
+    normalized_location = (location or "").casefold()
+    composed = [
+        item for item in composed
+        if (
+            not normalized_query
+            or normalized_query in item["title"].casefold()
+            or normalized_query in item["summary"].casefold()
+        )
+        and (not deal_type or item.get("deal_type") == deal_type)
+        and (not asset_class or item.get("asset_class") == asset_class)
+        and (not decision or item.get("decision") == decision)
+        and (
+            not country_code
+            or item["location"].get("country_code") == country_code.upper()
+        )
+        and (not region or item["location"].get("region") == region)
+        and (not city or item["location"].get("city") == city)
+        and (
+            not normalized_location
+            or normalized_location in " ".join(
+                str(value or "").casefold()
+                for value in item["location"].values()
+            )
+        )
+        and (
+            not decision_gate_type
+            or publication_snapshot(
+                next(row for row in rows if row.id == item["precedent_id"]),
+            ).get("decision_gate_type") == decision_gate_type
+        )
+        and (
+            not decision_from
+            or (
+                item.get("effective_at") is not None
+                and item["effective_at"] >= decision_from
+            )
+        )
+        and (
+            not decision_to
+            or (
+                item.get("effective_at") is not None
+                and item["effective_at"] <= decision_to
+            )
+        )
     ]
-    if outcome_state:
-        composed = [row for row in composed if row["outcome_state"] == outcome_state]
-    if outcome_recorded is not None:
-        composed = [
-            row for row in composed
-            if bool(row.get("outcome_state")) is outcome_recorded
-        ]
     total = len(composed)
     page = composed[offset:offset + limit]
     return {
         "count": len(page), "total": total, "offset": offset, "limit": limit,
         "has_more": offset + len(page) < total, "precedents": page,
-        "capabilities": {"can_view": True, "can_compare": True},
+        "capabilities": {
+            "can_view": True,
+            "can_compare": True,
+            "can_publish": auth.role in {"owner", "admin", "super_admin"},
+        },
         "provenance": {
-            "record_unit": "final_investment_decision",
-            "composition": "decision_work_outputs_analysis_evidence_outcome",
+            "record_unit": "firm_publication_snapshot",
+            "composition": "deliberate_redacted_precedent_publication",
         },
     }
 
@@ -780,26 +824,25 @@ async def get_deal_precedent(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
-    decision_row = await session.get(DealInvestmentDecisionRow, precedent_id)
-    if decision_row is None or decision_row.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Deal Precedent not found")
-    deal = await session.get(DealRow, decision_row.deal_id)
-    package = await session.get(DealDecisionPackageRow, decision_row.decision_package_id)
-    if deal is None or package is None:
-        raise HTTPException(409, "Deal Precedent source state is incomplete")
-    property_row = await session.get(PropertyRow, deal.property_id) if deal.property_id else None
-    outcome = (await _outcomes_by_deal(
-        session, tenant_id=auth.tenant_id, deal_ids=[deal.id],
-    )).get(deal.id)
-    return await _compose_deal_precedent(
+    publication = await get_firm_publication(
         session,
-        decision_row=decision_row,
-        deal=deal,
-        property_row=property_row,
-        package=package,
-        outcome=outcome,
-        detail=True,
+        tenant_id=auth.tenant_id,
+        publication_id=precedent_id,
+        family="precedent",
     )
+    if publication is None:
+        raise HTTPException(404, "Deal Precedent not found")
+    source = await _authorized_publication_source(
+        publication,
+        auth=auth,
+        session=session,
+    )
+    return {
+        **_published_precedent_summary(publication),
+        "snapshot": publication_snapshot(publication),
+        "source_access": "available" if source else "restricted",
+        "source": source,
+    }
 
 
 @router.get(
@@ -825,90 +868,92 @@ async def list_performance_learning(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
-    visible_ids = await list_firm_workspace_ids(
+    del property_id
+    rows = await list_firm_publications(
+        session,
         tenant_id=auth.tenant_id,
-        session=session,
+        family="performance",
     )
     if workspace_id:
-        await require_workspace_member(workspace_id, auth, session, min_role="viewer")
-        visible_ids = [workspace_id]
-    stmt = select(
-        PropertyPerformancePeriodRow, PropertyRow,
-        DealProfessionalWorkRow, DealRow,
-    ).join(
-        PropertyRow, PropertyRow.id == PropertyPerformancePeriodRow.property_id,
-    ).join(
-        DealProfessionalWorkRow,
-        DealProfessionalWorkRow.id == PropertyPerformancePeriodRow.professional_work_id,
-    ).join(
-        DealRow, DealRow.id == DealProfessionalWorkRow.deal_id,
-    ).where(
-        PropertyPerformancePeriodRow.tenant_id == auth.tenant_id,
-        PropertyPerformancePeriodRow.workspace_id.in_(visible_ids),
-        PropertyPerformancePeriodRow.status == "approved",
-    )
-    if q:
-        search = f"%{q}%"
-        stmt = stmt.where(or_(PropertyRow.name.ilike(search), DealRow.name.ilike(search)))
-    filters = {
-        DealRow.deal_type: deal_type,
-        PropertyRow.asset_class: asset_class,
-        PropertyRow.country_code: country_code.upper() if country_code else None,
-        PropertyRow.region: region,
-        PropertyRow.id: property_id,
-    }
-    for column, value in filters.items():
-        if value is not None:
-            stmt = stmt.where(column == value)
-    if location:
-        location_search = f"%{location.strip()}%"
-        stmt = stmt.where(or_(
-            PropertyRow.name.ilike(location_search),
-            PropertyRow.address_line_1.ilike(location_search),
-            PropertyRow.city.ilike(location_search),
-            PropertyRow.region.ilike(location_search),
-            PropertyRow.country_code.ilike(location_search),
-        ))
-    if period_start:
-        stmt = stmt.where(PropertyPerformancePeriodRow.period_start >= period_start)
-    if period_end:
-        stmt = stmt.where(PropertyPerformancePeriodRow.period_end <= period_end)
-    rows = await fetch_performance_learning_rows(
-        session, stmt.order_by(PropertyPerformancePeriodRow.period_end.desc()),
-    )
-    period_ids = [row[0].id for row in rows]
-    surveillance_rows = list((await session.scalars(select(
-        PropertySurveillanceReviewRow,
-    ).where(
-        PropertySurveillanceReviewRow.performance_period_id.in_(period_ids),
-    ).order_by(PropertySurveillanceReviewRow.created_at.desc()))).all()) if period_ids else []
-    surveillance_by_period: dict[str, PropertySurveillanceReviewRow] = {}
-    for review in surveillance_rows:
-        surveillance_by_period.setdefault(review.performance_period_id, review)
-    composed = []
-    for period, property_row, work, deal in rows:
-        review = surveillance_by_period.get(period.id)
-        item = await _compose_performance_learning(
-            session, period=period, property_row=property_row,
-            work=work, deal=deal, review=review, detail=False,
+        await require_workspace_member(
+            workspace_id,
+            auth,
+            session,
+            min_role="viewer",
         )
-        if performance_state and item["performance_state"] != performance_state:
-            continue
-        largest = item.get("largest_material_variance") or {}
-        if metric and largest.get("metric") != metric:
-            continue
-        if variance_direction and largest.get("direction") != variance_direction:
-            continue
-        composed.append(item)
+        await _require_shared_publication_workspace(
+            workspace_id,
+            auth=auth,
+            session=session,
+            min_role="viewer",
+        )
+        rows = [row for row in rows if row.workspace_id == workspace_id]
+    composed = [_published_performance_summary(row) for row in rows]
+    normalized_query = (q or "").casefold()
+    normalized_location = (location or "").casefold()
+    composed = [
+        item for item in composed
+        if (
+            not normalized_query
+            or normalized_query in item["title"].casefold()
+            or normalized_query in item["summary"].casefold()
+        )
+        and (
+            not performance_state
+            or item.get("performance_state") == performance_state
+        )
+        and (not deal_type or item.get("deal_type") == deal_type)
+        and (not asset_class or item.get("asset_class") == asset_class)
+        and (
+            not country_code
+            or item["location"].get("country_code") == country_code.upper()
+        )
+        and (not region or item["location"].get("region") == region)
+        and (
+            not normalized_location
+            or normalized_location in " ".join(
+                str(value or "").casefold()
+                for value in item["location"].values()
+            )
+        )
+        and (
+            not period_start
+            or (
+                (start_date := _publication_period_date(item, "start")) is not None
+                and start_date >= period_start
+            )
+        )
+        and (
+            not period_end
+            or (
+                (end_date := _publication_period_date(item, "end")) is not None
+                and end_date <= period_end
+            )
+        )
+        and (
+            not metric
+            or (item.get("largest_material_variance") or {}).get("metric")
+            == metric
+        )
+        and (
+            not variance_direction
+            or (item.get("largest_material_variance") or {}).get("direction")
+            == variance_direction
+        )
+    ]
     total = len(composed)
     page = composed[offset:offset + limit]
     return {
         "count": len(page), "total": total, "offset": offset, "limit": limit,
         "has_more": offset + len(page) < total, "performance": page,
-        "capabilities": {"can_view": True, "can_propose_standard": True},
+        "capabilities": {
+            "can_view": True,
+            "can_propose_standard": True,
+            "can_publish": auth.role in {"owner", "admin", "super_admin"},
+        },
         "provenance": {
-            "record_unit": "property_performance_period",
-            "composition": "actuals_baseline_decision_surveillance",
+            "record_unit": "firm_publication_snapshot",
+            "composition": "deliberate_redacted_performance_publication",
         },
     }
 
@@ -922,31 +967,32 @@ async def get_performance_learning(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
-    period = await session.get(PropertyPerformancePeriodRow, performance_id)
-    if (
-        period is None
-        or period.tenant_id != auth.tenant_id
-        or period.status != "approved"
-    ):
-        raise HTTPException(404, "Performance Learning record not found")
-    property_row = await session.get(PropertyRow, period.property_id)
-    work = await session.get(DealProfessionalWorkRow, period.professional_work_id)
-    deal = await session.get(DealRow, work.deal_id) if work else None
-    if property_row is None or work is None or deal is None:
-        raise HTTPException(409, "Performance Learning source state is incomplete")
-    review = await session.scalar(select(PropertySurveillanceReviewRow).where(
-        PropertySurveillanceReviewRow.performance_period_id == period.id,
-    ).order_by(PropertySurveillanceReviewRow.created_at.desc()).limit(1))
-    return await _compose_performance_learning(
-        session, period=period, property_row=property_row,
-        work=work, deal=deal, review=review, detail=True,
+    publication = await get_firm_publication(
+        session,
+        tenant_id=auth.tenant_id,
+        publication_id=performance_id,
+        family="performance",
     )
+    if publication is None:
+        raise HTTPException(404, "Performance Learning record not found")
+    source = await _authorized_publication_source(
+        publication,
+        auth=auth,
+        session=session,
+    )
+    return {
+        **_published_performance_summary(publication),
+        "snapshot": publication_snapshot(publication),
+        "source_access": "available" if source else "restricted",
+        "source": source,
+    }
 
 
 @router.post(
     "/deals/{deal_id}/outcomes",
     status_code=201,
     response_model=FirmIntelligenceRecordEnvelope,
+    include_in_schema=False,
 )
 async def record_deal_outcome(
     deal_id: str,
@@ -955,11 +1001,17 @@ async def record_deal_outcome(
     session=Depends(get_session),
 ) -> dict[str, Any]:
     """Record actual Deal performance against the approved underwriting."""
-    deal = await session.get(DealRow, deal_id)
-    if deal is None or deal.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Deal not found")
+    deal = await require_deal_access(
+        deal_id=deal_id,
+        auth=auth,
+        session=session,
+        min_role="editor",
+    )
     await require_workspace_member(
-        deal.workspace_id, auth, session, min_role="editor",
+        deal.workspace_id,
+        auth,
+        session,
+        min_role="editor",
     )
     decision = await session.scalar(
         select(DealInvestmentDecisionRow)
@@ -1033,17 +1085,23 @@ async def record_deal_outcome(
 @router.get(
     "/deals/{deal_id}/outcomes/input-schema",
     response_model=OutcomeInputSchemaResponse,
+    include_in_schema=False,
 )
 async def get_deal_outcome_input_schema(
     deal_id: str,
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
-    deal = await session.get(DealRow, deal_id)
-    if deal is None or deal.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Deal not found")
+    deal = await require_deal_access(
+        deal_id=deal_id,
+        auth=auth,
+        session=session,
+    )
     await require_workspace_member(
-        deal.workspace_id, auth, session, min_role="viewer",
+        deal.workspace_id,
+        auth,
+        session,
+        min_role="viewer",
     )
     return {"deal_id": deal.id, **outcome_schema(deal.deal_type)}
 
@@ -1051,6 +1109,7 @@ async def get_deal_outcome_input_schema(
 @router.get(
     "/firm-intelligence/outcome-comparisons",
     response_model=OutcomeComparisonListResponse,
+    include_in_schema=False,
 )
 async def list_outcome_comparisons(
     workspace_id: str | None = Query(None),
@@ -1142,6 +1201,7 @@ async def list_outcome_comparisons(
 @router.get(
     "/firm-intelligence/outcome-comparisons/{record_id}",
     response_model=OutcomeComparisonResponse,
+    include_in_schema=False,
 )
 async def get_outcome_comparison(
     record_id: str,
@@ -1166,6 +1226,7 @@ async def get_outcome_comparison(
 @router.get(
     "/firm-intelligence/underwriting-precedents",
     response_model=UnderwritingPrecedentListResponse,
+    include_in_schema=False,
 )
 async def list_underwriting_precedents(
     workspace_id: str | None = Query(None),
@@ -1301,6 +1362,7 @@ async def list_underwriting_precedents(
 @router.get(
     "/firm-intelligence/underwriting-precedents/{precedent_id}",
     response_model=UnderwritingPrecedentDetailResponse,
+    include_in_schema=False,
 )
 async def get_underwriting_precedent(
     precedent_id: str,
@@ -1318,6 +1380,7 @@ async def get_underwriting_precedent(
 @router.get(
     "/deals/{deal_id}/comparable-precedents",
     response_model=ComparablePrecedentListResponse,
+    include_in_schema=False,
 )
 async def list_comparable_precedents(
     deal_id: str,
@@ -1325,22 +1388,37 @@ async def list_comparable_precedents(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
-    deal = await session.get(DealRow, deal_id)
-    if deal is None or deal.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Deal not found")
-    await require_workspace_member(deal.workspace_id, auth, session, min_role="viewer")
+    deal = await require_deal_access(
+        deal_id=deal_id,
+        auth=auth,
+        session=session,
+    )
+    await require_workspace_member(
+        deal.workspace_id,
+        auth,
+        session,
+        min_role="viewer",
+    )
     property_row = (
         await session.get(PropertyRow, deal.property_id)
         if deal.property_id else None
     )
     visible_ids = await _visible_workspace_ids(auth, session)
-    candidates = list((await session.scalars(
-        select(DealUnderwritingPrecedentRow)
-        .where(
+    excluded_deal_ids = await excluded_deal_ids_for_user(
+        auth=auth,
+        session=session,
+    )
+    candidate_stmt = select(DealUnderwritingPrecedentRow).where(
             DealUnderwritingPrecedentRow.tenant_id == auth.tenant_id,
             DealUnderwritingPrecedentRow.workspace_id.in_(visible_ids),
             DealUnderwritingPrecedentRow.deal_id != deal.id,
         )
+    if excluded_deal_ids:
+        candidate_stmt = candidate_stmt.where(
+            DealUnderwritingPrecedentRow.deal_id.not_in(excluded_deal_ids),
+        )
+    candidates = list((await session.scalars(
+        candidate_stmt
         .order_by(DealUnderwritingPrecedentRow.decided_at.desc())
         .limit(500)
     )).all()) if visible_ids else []
@@ -1388,6 +1466,204 @@ async def _outcomes_by_deal(
         if row.deal_id:
             result.setdefault(row.deal_id, row)
     return result
+
+
+def _validated_publication_fields(
+    values: list[str],
+    *,
+    allowed: frozenset[str],
+) -> set[str]:
+    normalized = {str(value).strip() for value in values if str(value).strip()}
+    unsupported = sorted(normalized - allowed)
+    if unsupported:
+        raise HTTPException(
+            422,
+            {
+                "code": "unsupported_publication_field",
+                "unsupported": unsupported,
+                "allowed": sorted(allowed),
+            },
+        )
+    return normalized
+
+
+async def _require_shared_publication_workspace(
+    workspace_id: str,
+    *,
+    auth: AuthContext,
+    session,
+    min_role: str,
+) -> WorkspaceRow:
+    workspace = await session.get(WorkspaceRow, workspace_id)
+    if (
+        workspace is None
+        or workspace.tenant_id != auth.tenant_id
+        or not workspace.is_active
+    ):
+        raise HTTPException(404, "Publication workspace not found")
+    if workspace.is_personal:
+        raise HTTPException(
+            409,
+            "Firm Intelligence must be published into a shared workspace",
+        )
+    await require_workspace_member(
+        workspace.id,
+        auth,
+        session,
+        min_role=min_role,
+    )
+    return workspace
+
+
+async def _require_publication_destination(
+    workspace_id: str,
+    *,
+    auth: AuthContext,
+    session,
+) -> WorkspaceRow:
+    return await _require_shared_publication_workspace(
+        workspace_id,
+        auth=auth,
+        session=session,
+        min_role="admin",
+    )
+
+
+def _publication_envelope(row: FirmIntelligenceRecordRow) -> dict[str, Any]:
+    metadata = publication_metadata(row)
+    return {
+        "publication_id": row.id,
+        "family": metadata["family"],
+        "title": row.title,
+        "summary": row.summary,
+        "published_at": metadata["published_at"],
+        "published_by_user_id": metadata["published_by_user_id"],
+        "snapshot": publication_snapshot(row),
+    }
+
+
+def _published_precedent_summary(
+    row: FirmIntelligenceRecordRow,
+) -> dict[str, Any]:
+    metadata = publication_metadata(row)
+    snapshot = publication_snapshot(row)
+    return {
+        "precedent_id": row.id,
+        "title": row.title,
+        "summary": row.summary,
+        "deal_type": row.deal_type,
+        "asset_class": row.asset_class,
+        "location": metadata["location"],
+        "decision": snapshot.get("decision"),
+        "recommendation": snapshot.get("recommendation"),
+        "material_conditions": snapshot.get("material_conditions") or [],
+        "effective_at": row.effective_at,
+        "published_at": metadata["published_at"],
+        "published_by_user_id": metadata["published_by_user_id"],
+    }
+
+
+def _published_performance_summary(
+    row: FirmIntelligenceRecordRow,
+) -> dict[str, Any]:
+    metadata = publication_metadata(row)
+    snapshot = publication_snapshot(row)
+    return {
+        "performance_id": row.id,
+        "title": row.title,
+        "summary": row.summary,
+        "asset_class": row.asset_class,
+        "location": metadata["location"],
+        "deal_type": row.deal_type,
+        "measurement_period": snapshot.get("measurement_period") or {},
+        "performance_state": snapshot.get("performance_state"),
+        "largest_material_variance": snapshot.get("largest_material_variance"),
+        "effective_at": row.effective_at,
+        "published_at": metadata["published_at"],
+        "published_by_user_id": metadata["published_by_user_id"],
+    }
+
+
+def _publication_period_date(
+    item: dict[str, Any],
+    field: Literal["start", "end"],
+) -> date | None:
+    value = (item.get("measurement_period") or {}).get(field)
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            return None
+    return None
+
+
+async def _authorized_publication_source(
+    publication: FirmIntelligenceRecordRow,
+    *,
+    auth: AuthContext,
+    session,
+) -> dict[str, Any] | None:
+    """Return source identifiers only after rechecking current authority.
+
+    A published snapshot remains readable after a source wall or membership
+    change.  Its private source coordinates do not.  This is deliberate: the
+    publication is institutional knowledge; the underlying Deal/Work remains
+    governed by its own current access boundary.
+    """
+
+    links = dict(publication.source_links or {})
+    source_workspace_id = str(links.get("source_workspace_id") or "")
+    source_deal_id = str(links.get("source_deal_id") or "")
+    try:
+        if source_workspace_id:
+            await require_workspace_member(
+                source_workspace_id,
+                auth,
+                session,
+                min_role="viewer",
+            )
+        if source_deal_id:
+            await require_deal_access(
+                deal_id=source_deal_id,
+                auth=auth,
+                session=session,
+            )
+        source_work_id = str(links.get("source_professional_work_id") or "")
+        if source_work_id:
+            work = await session.get(ProfessionalWorkRow, source_work_id)
+            if (
+                work is None
+                or work.tenant_id != auth.tenant_id
+                or work.workspace_id != source_workspace_id
+            ):
+                return None
+            evidence_ids = list((await session.scalars(
+                select(ProfessionalWorkEvidenceRow.vault_file_id).where(
+                    ProfessionalWorkEvidenceRow.tenant_id == auth.tenant_id,
+                    ProfessionalWorkEvidenceRow.professional_work_id == work.id,
+                ),
+            )).all())
+            if evidence_ids:
+                authorized = await authorized_vault_files(
+                    tenant_id=auth.tenant_id,
+                    workspace_id=work.workspace_id,
+                    user_id=auth.user_id,
+                    db=session,
+                    requested_ids=evidence_ids,
+                    latest_only=False,
+                    tenant_role=auth.role,
+                )
+                if {row.id for row in authorized} != set(evidence_ids):
+                    return None
+    except HTTPException:
+        return None
+    return {
+        key: value
+        for key, value in links.items()
+        if key.startswith("source_") and value is not None
+    }
 
 
 async def _compose_deal_precedent(
@@ -1452,11 +1728,11 @@ async def _compose_deal_precedent(
     if not detail:
         return summary
 
-    work_rows = list((await session.scalars(select(DealProfessionalWorkRow).where(
-        DealProfessionalWorkRow.tenant_id == deal.tenant_id,
-        DealProfessionalWorkRow.deal_id == deal.id,
-        DealProfessionalWorkRow.created_at <= decision_row.decided_at,
-    ).order_by(DealProfessionalWorkRow.created_at))).all())
+    work_rows = list((await session.scalars(select(ProfessionalWorkRow).where(
+        ProfessionalWorkRow.tenant_id == deal.tenant_id,
+        ProfessionalWorkRow.deal_context_id == deal.id,
+        ProfessionalWorkRow.created_at <= decision_row.decided_at,
+    ).order_by(ProfessionalWorkRow.created_at))).all())
     output_rows = list((await session.scalars(select(DealProductionDeliverableRow).where(
         DealProductionDeliverableRow.tenant_id == deal.tenant_id,
         DealProductionDeliverableRow.deal_id == deal.id,
@@ -1489,8 +1765,8 @@ async def _compose_deal_precedent(
             "purpose": row.purpose,
             "status": row.status,
             "version": row.version,
-            "completed_at": row.completed_at,
-        } for row in work_rows if row.status == "completed"],
+            "accepted_at": row.accepted_at,
+        } for row in work_rows if row.status == "accepted"],
         "accepted_outputs": [{
             "deliverable_id": row.id,
             "deliverable_type": row.deliverable_type,
@@ -1555,16 +1831,16 @@ async def _compose_performance_learning(
     *,
     period: PropertyPerformancePeriodRow,
     property_row: PropertyRow,
-    work: DealProfessionalWorkRow,
-    deal: DealRow,
+    work: ProfessionalWorkRow,
+    deal: DealRow | None,
     review: PropertySurveillanceReviewRow | None,
     detail: bool,
 ) -> dict[str, Any]:
-    baseline_deal_id = review.baseline_deal_id if review else deal.id
+    baseline_deal_id = review.baseline_deal_id if review else (deal.id if deal else None)
     decision = await session.scalar(select(DealInvestmentDecisionRow).where(
         DealInvestmentDecisionRow.tenant_id == period.tenant_id,
         DealInvestmentDecisionRow.deal_id == baseline_deal_id,
-    ).order_by(DealInvestmentDecisionRow.decided_at.desc()).limit(1))
+    ).order_by(DealInvestmentDecisionRow.decided_at.desc()).limit(1)) if baseline_deal_id else None
     baseline_run_id = (
         review.baseline_underwriting_run_id if review
         else (decision.underwriting_run_id if decision else None)
@@ -1609,9 +1885,12 @@ async def _compose_performance_learning(
             "region": property_row.region,
             "country_code": property_row.country_code,
         },
-        "deal_id": deal.id,
-        "deal_name": deal.name,
-        "deal_type": deal.deal_type,
+        "professional_work_id": work.id,
+        "professional_work_title": work.title,
+        "deal_id": deal.id if deal else None,
+        "deal_name": deal.name if deal else None,
+        "deal_type": deal.deal_type if deal else None,
+        "currency": deal.currency if deal else None,
         "measurement_period": {
             "start": period.period_start,
             "end": period.period_end,
@@ -1632,16 +1911,20 @@ async def _compose_performance_learning(
     candidate_source_ids = [period.id]
     if review:
         candidate_source_ids.append(review.id)
-    candidates = list((await session.scalars(select(FirmStandardCandidateRow).where(
-        FirmStandardCandidateRow.tenant_id == period.tenant_id,
-        FirmStandardCandidateRow.source_object_id.in_(candidate_source_ids),
-    ).order_by(FirmStandardCandidateRow.created_at.desc()))).all())
+    candidates = list((await session.scalars(
+        select(FirmStandardCandidateRow).where(
+            FirmStandardCandidateRow.tenant_id == period.tenant_id,
+            FirmStandardCandidateRow.source_object_id.in_(
+                candidate_source_ids,
+            ),
+        ).order_by(FirmStandardCandidateRow.created_at.desc()),
+    )).all())
     return {
         **summary,
         "accepted_case": {
             "analysis_run_id": run.id if run else None,
             "decision_id": decision.id if decision else None,
-        "assumptions": (run.assumptions or {}) if run else {},
+            "assumptions": (run.assumptions or {}) if run else {},
         },
         "approved_metrics": run.metrics or {} if run else {},
         "actual_metrics": period.actual_metrics or {},

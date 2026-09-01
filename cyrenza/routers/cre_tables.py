@@ -55,6 +55,7 @@ from cyrenza.models import (
     RentRollEntryRow,
     VaultFileRow,
 )
+from cyrenza.security.deal_access import require_deal_access
 
 router = APIRouter(tags=["cre-tables"])
 
@@ -1322,11 +1323,12 @@ async def resolve_production_exception(
 async def _load_deal(
     deal_id: str, auth: AuthContext, session, *, min_role: str = "viewer",
 ) -> DealRow:
-    deal = await session.get(DealRow, deal_id)
-    if deal is None or deal.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Deal not found")
-    await require_workspace_member(deal.workspace_id, auth, session, min_role=min_role)
-    return deal
+    return await require_deal_access(
+        deal_id=deal_id,
+        auth=auth,
+        session=session,
+        min_role=min_role,
+    )
 
 
 async def _load_document(session, auth, deal_id, document_id, table_name):

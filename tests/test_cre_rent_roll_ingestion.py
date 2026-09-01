@@ -9,6 +9,30 @@ import pytest
 from sqlalchemy import select
 
 
+@pytest.mark.parametrize("rate_header", [
+    "Rent_R_per_sqm_month", "Annual rent / sqft", "Market rent per square foot",
+])
+def test_rent_per_area_never_becomes_total_rent(rate_header):
+    from cyrenza.cre.rent_roll_ingestion import _map_headers
+
+    for headers in (
+        ["Suite", "Tenant", "GLA_sqm", rate_header, "Monthly_Rent_R"],
+        ["Suite", "Tenant", "GLA_sqm", "Monthly_Rent_R", rate_header],
+    ):
+        mapping = _map_headers(headers)
+        assert mapping["base_rent_monthly"] == headers.index("Monthly_Rent_R")
+        assert mapping["rentable_area"] == 2
+        assert "base_rent_annual" not in mapping
+        assert "market_rent_monthly" not in mapping
+
+
+def test_rate_only_column_does_not_manufacture_total_rent():
+    from cyrenza.cre.rent_roll_ingestion import _map_headers
+
+    mapping = _map_headers(["Suite", "Tenant", "Rent per sqm per month"])
+    assert set(mapping) == {"suite", "tenant_name"}
+
+
 async def _seed_rent_roll_document(
     test_client,
     *,
@@ -109,6 +133,8 @@ async def test_rent_roll_ingestion_populates_rows_and_total_variance(
                 ["100", "MegaBank Corp", "4500", "R150000", "R1800000", "31/05/2031", "Gross", "Occupied"],
                 ["101", "Local Dentist", "2500", "R75000", "R900000", "30/06/2029", "Modified Gross", "Occupied"],
                 ["102", "VACANT", "1500", "R0", "R0", "", "", "Vacant"],
+                ["TOTALS", "", "8500", "R225000", "R2700000", "", "", ""],
+                ["Notes:", "Rents exclude separately billed recoveries.", "", "", "", "", "", ""],
             ],
             "totals_check": [
                 {

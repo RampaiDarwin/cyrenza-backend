@@ -127,6 +127,41 @@ class TestH3SynchronousCascade:
         ):
             assert await sweep_orphan_vectors(db_session, "t-empty") == 0
 
+    @pytest.mark.asyncio
+    async def test_sweep_orphan_vectors_never_deletes_firm_artifacts(self, db_session):
+        """The shared collection contains non-Vault institutional vectors."""
+        from cyrenza.models import VaultFileRow
+        from cyrenza.vault.reconciler import sweep_orphan_vectors
+
+        db_session.add(VaultFileRow(
+            id="live-vault-source", tenant_id="t1", workspace_id="ws1",
+            filename="live.pdf", document_type="pdf", size_bytes=1,
+            storage_path="x", owner_id="u1", status="ready",
+        ))
+        await db_session.commit()
+
+        fake_store = MagicMock()
+        fake_store.list_source_ids = AsyncMock(return_value={
+            "live-vault-source",
+            "orphan-vault-source",
+            "artifact:accepted-memo",
+        })
+        fake_store.delete_by_source = AsyncMock(return_value=1)
+
+        with patch(
+            "cyrenza.rag.vector_store.get_vector_store",
+            AsyncMock(return_value=fake_store),
+        ):
+            count = await sweep_orphan_vectors(db_session, "t1")
+
+        assert count == 1
+        fake_store.list_source_ids.assert_awaited_once_with(
+            "t1", source_type="",
+        )
+        fake_store.delete_by_source.assert_awaited_once_with(
+            "orphan-vault-source", "t1",
+        )
+
 
 # ---------------------------------------------------------------------------
 # H4 — ingestion idempotency (deterministic UUIDs)

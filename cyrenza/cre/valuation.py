@@ -13,12 +13,11 @@ from sqlalchemy import select
 
 from cyrenza.cre.professional_work import attach_component, transition_professional_work
 from cyrenza.models import (
-    DealProfessionalWorkComponentRow,
-    DealProfessionalWorkRow,
     DealRow,
     DealValuationRunRow,
     ExtractedFieldRow,
     ExtractedFieldSourceRow,
+    ProfessionalWorkRow,
 )
 
 MONEY_QUANTUM = Decimal("0.01")
@@ -66,25 +65,8 @@ async def review_governed_valuation(
     run.reviewed_by_user_id = user_id
     run.reviewed_at = datetime.now(UTC)
 
-    component = await session.scalar(select(
-        DealProfessionalWorkComponentRow,
-    ).where(
-        DealProfessionalWorkComponentRow.valuation_run_id == run.id,
-    ).limit(1))
-    if component is not None:
-        work = await session.get(
-            DealProfessionalWorkRow,
-            component.professional_work_id,
-        )
-        if work is not None and work.status not in {"completed", "cancelled"}:
-            await transition_professional_work(
-                session,
-                work=work,
-                deal=deal,
-                user_id=user_id,
-                status="completed" if review_status == "approved" else "in_progress",
-                change_summary=f"Valuation {review_status}",
-            )
+    # A reviewed valuation is one component of Work. It cannot complete or
+    # accept the assignment that contains it.
     await session.commit()
     await session.refresh(run)
     return run
@@ -94,14 +76,14 @@ async def execute_governed_valuation(
     session,
     *,
     deal: DealRow,
-    work: DealProfessionalWorkRow,
+    work: ProfessionalWorkRow,
     user_id: str,
     valuation_date: date,
     currency: str,
     requested: dict[str, Any],
     available_market_evidence: dict[str, dict[str, Any]],
 ) -> ValuationExecution:
-    if work.tenant_id != deal.tenant_id or work.deal_id != deal.id:
+    if work.tenant_id != deal.tenant_id or work.deal_context_id != deal.id:
         raise ValuationInputError("Professional work does not belong to the active Deal")
     if work.status in {"completed", "cancelled"}:
         raise ValuationInputError("Closed professional work cannot receive valuation analysis")
@@ -273,8 +255,13 @@ async def execute_governed_valuation(
     input_hash = hashlib.sha256(
         json.dumps(hash_payload, sort_keys=True, default=str).encode("utf-8")
     ).hexdigest()
+    authority_work_id = work.id
+    if not authority_work_id:
+        raise ValuationInputError(
+            "Professional Work authority is unavailable for this Deal assignment"
+        )
     existing = await session.scalar(select(DealValuationRunRow).where(
-        DealValuationRunRow.professional_work_id == work.id,
+        DealValuationRunRow.professional_work_id == authority_work_id,
         DealValuationRunRow.input_hash == input_hash,
     ))
     if existing is not None:
@@ -283,7 +270,7 @@ async def execute_governed_valuation(
         tenant_id=deal.tenant_id,
         workspace_id=deal.workspace_id,
         deal_id=deal.id,
-        professional_work_id=work.id,
+        professional_work_id=authority_work_id,
         status="completed",
         review_status="pending",
         valuation_date=valuation_date,

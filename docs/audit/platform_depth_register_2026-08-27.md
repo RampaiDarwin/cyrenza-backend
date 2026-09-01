@@ -9,6 +9,11 @@ environment gates, and empirical professional proof.
 This register is not a product roadmap, UI specification, compliance claim, or
 claim that every modeled CRE capability is production-ready.
 
+**28 August update:** Independent Work ownership, immutable production-basis
+acceptance and the corrected live acquisition journey are recorded in
+[`work_authority_verification_2026-08-28.md`](work_authority_verification_2026-08-28.md).
+Earlier full-suite totals below describe their dated run, not the current dirty tree.
+
 ## Evidence states
 
 - **Code-tested** means repeatable automated tests exercise the contract.
@@ -70,7 +75,7 @@ tranche.
 | Reconciliation and diligence | Live-local | Source variances became material diligence records and were resolved through attributable client actions. |
 | Deterministic Analysis | Live-local for acquisition | Reviewed inputs produced an acquisition underwriting run and XLSX work product; Analysis approval was a separate human action. Seven other Deal engines are code-tested, not live-professional proven. |
 | Professional Work | Code-tested foundation | Bounded assignment, scope, subject, evidence cutoff, components, evaluations, exceptions, revisions, outputs, responsibility manifest, and acceptance are durable. The live acquisition walk does not prove every assignment type. |
-| Tabular | Substantial code-tested kernel | Governed rows, typed columns, provenance, calculation, correction, review, locking, promotion, export, and streaming exist. Broad enrichment, automatic working-set construction, full CRE calculation breadth, and real-document evidence entailment remain incomplete or empirical. |
+| Tabular | Code-tested dynamic planning and contract-bound production; real-document readiness unproven | Home and Deal instructions use the same Work-owned Tabular services. Plans for all eight Deal types materialize into typed rows, columns, cells, dependency graphs and deterministic calculations; the Assistant can subsequently add, change or remove subjects, columns, sources and cells. A Home instruction may establish an internal no-Deal assignment from Vault evidence or a governed logical working set. Canonical extraction binds subject, field, units/currency, source nodes and dated amendment chains; unbound literal checks do not imply semantic entailment. Accepted schedules produce source-bearing XLSX and bounded DOCX/PDF work products. Arbitrary-package subject discovery, unrestricted legal meaning/native model assembly and real-corpus performance remain unproven. |
 | Decisions | Live-local | An active Decision Authority Standard required a separately authenticated professional to approve the Investment Committee checkpoint before the owner recorded the final Decision. |
 | Deal Precedent | Live-local | The final approved Decision composed one canonical firm-visible Deal Precedent. |
 
@@ -97,7 +102,7 @@ or a customer-accepted assignment.
 |---|---|---|
 | Firm Standards | Live-local | A versioned acquisition Decision Authority Standard was created, defined, activated, applied, and found through the canonical list. No default house policy was invented for the firm. |
 | Deal Precedent | Live-local | The approved Decision composed a canonical precedent from Deal, work, Analysis, evidence, authority, and outcome state. |
-| Performance Learning | Code-tested; not yet live in acceptance Deal | It begins only from an approved performance period connected to Professional Work and a Deal. Correctly absent immediately after the acquisition Decision. |
+| Performance Learning | Code-tested; not yet live in acceptance Deal | It begins only from an approved performance period connected to canonical Professional Work. Deal context is optional for Property-owned reporting. Correctly absent immediately after the acquisition Decision. |
 | Standard promotion | Code-tested | Deal observations become candidates; they do not silently become firm policy. Deliberate authorized versioning and activation are required. |
 | Firm-wide visibility | Code-tested | Governed records may be found across the firm's authorized workspaces while their underlying workspace sources retain their original access boundaries. |
 

@@ -20,7 +20,8 @@ class _Request:
 
 @pytest.mark.asyncio
 async def test_admin_suspends_and_reactivates_member(db_session):
-    from cyrenza.models import SecurityAuditEventRow, TenantRow, UserRow
+    from cyrenza.models import ApiKeyRow, SecurityAuditEventRow, TenantRow, UserRow
+    from cyrenza.security.api_key_crypto import hash_new_api_key
 
     tenant = TenantRow(name="Example Capital", slug="suspension-example")
     db_session.add(tenant)
@@ -40,6 +41,18 @@ async def test_admin_suspends_and_reactivates_member(db_session):
         external_id="google-oauth2|member",
     )
     db_session.add_all([admin, member])
+    await db_session.flush()
+    key_hash, algorithm = hash_new_api_key("cyrenza_sk_suspension-test-key")
+    service_key = ApiKeyRow(
+        tenant_id=tenant.id,
+        user_id=member.id,
+        key_prefix="cyrenza_sk_suspensi",
+        key_hash=key_hash,
+        key_hash_algo=algorithm,
+        name="Member automation",
+        scopes=["deals:read"],
+    )
+    db_session.add(service_key)
     await db_session.commit()
     auth = AuthContext(
         user_id=admin.id,
@@ -58,6 +71,8 @@ async def test_admin_suspends_and_reactivates_member(db_session):
     assert suspended["status"] == "suspended"
     assert member.status == "suspended"
     assert member.external_id == "google-oauth2|member"
+    await db_session.refresh(service_key)
+    assert service_key.revoked_at is not None
 
     reactivated = await org.change_user_status(
         member.id,
@@ -73,6 +88,8 @@ async def test_admin_suspends_and_reactivates_member(db_session):
     )).scalars().all()
     assert reactivated["status"] == "active"
     assert member.status == "active"
+    await db_session.refresh(service_key)
+    assert service_key.revoked_at is not None
     assert events == ["identity.suspended", "identity.reactivated"]
 
 

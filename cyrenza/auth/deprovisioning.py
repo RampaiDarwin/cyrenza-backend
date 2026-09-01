@@ -25,6 +25,7 @@ async def retry_pending_auth0_deprovisioning(
     from cyrenza.auth.auth0_management import remove_organization_member
     from cyrenza.config import get_settings
     from cyrenza.models import TenantRow, UserRow
+    from cyrenza.security.api_key_lifecycle import revoke_user_api_keys
     from cyrenza.security.audit import log_security_event
 
     if get_settings().auth_provider != "auth0":
@@ -50,6 +51,15 @@ async def retry_pending_auth0_deprovisioning(
         tenant = await session.get(TenantRow, user.tenant_id)
         if tenant is None or not tenant.auth0_org_id or not user.external_id:
             continue
+
+        # Repair legacy pending rows as well as new deprovisioning requests:
+        # provider retry must never leave the creator's service keys live.
+        await revoke_user_api_keys(
+            session,
+            tenant_id=user.tenant_id,
+            user_id=user.id,
+            revoked_by_user_id="system",
+        )
 
         attempted_at = datetime.now(UTC).isoformat()
         try:

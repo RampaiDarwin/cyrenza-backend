@@ -570,6 +570,52 @@ async def delete_blob(
         return await _delete_local(storage_path, settings)
 
 
+async def delete_vault_blob_if_unreferenced(
+    db: AsyncSession,
+    storage_path: str,
+    *,
+    backend: str | None = None,
+    excluding_file_ids: set[str] | None = None,
+) -> bool:
+    """Delete a Vault blob only when no surviving file row references it.
+
+    Vault content-hash deduplication deliberately lets several
+    :class:`VaultFileRow` records share one physical object.  A row purge must
+    therefore never delete the object merely because *that row* is being
+    removed.  ``excluding_file_ids`` identifies the rows being deleted by the
+    current transaction; any reference outside that exact set keeps the blob
+    alive.
+
+    ``True`` means the object was deleted. ``False`` means it was retained
+    because another durable row still owns it.  The database row is not
+    mutated here, so callers can fail closed when the object-store operation
+    raises.
+    """
+    from sqlalchemy import select
+
+    excluded = set(excluding_file_ids or ())
+    # The path is the physical identity. Older rows may not have a pinned
+    # backend even though they refer to the same object, so filtering by the
+    # nullable backend column could turn a shared object into a false orphan.
+    stmt = select(VaultFileRow.id).where(
+        VaultFileRow.storage_path == storage_path,
+    )
+    if excluded:
+        stmt = stmt.where(VaultFileRow.id.not_in(excluded))
+
+    surviving_reference = await db.scalar(stmt.limit(1))
+    if surviving_reference is not None:
+        logger.info(
+            "vault_shared_blob_retained",
+            storage_path=storage_path,
+            surviving_file_id=surviving_reference,
+        )
+        return False
+
+    await delete_blob(storage_path, backend=backend)
+    return True
+
+
 async def promote_quarantined_file(
     storage_path: str, *, backend: str | None = None,
 ) -> str:

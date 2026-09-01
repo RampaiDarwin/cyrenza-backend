@@ -80,9 +80,9 @@ class _ToolScenario:
 
 _KNOWN_TOOL_NAMES = (
     "deal_state", "request_user_action", "vault_evidence",
-    "document_intelligence", "evidence_review", "tabular_review",
+    "document_intelligence", "evidence_review", "tabular",
     "deal_analysis", "deal_valuation", "deal_decision",
-    "professional_work", "professional_production",
+    "professional_production",
     "property_surveillance", "firm_intelligence", "market_data",
 )
 

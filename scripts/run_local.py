@@ -32,7 +32,6 @@ def load_repository_environment(path: Path | None = None) -> Path:
 
 def main() -> None:
     load_repository_environment()
-    os.environ["PRECOMPUTE_AGENT_EMBEDDINGS"] = "false"
     os.chdir(_ROOT)
     os.execv(
         sys.executable,

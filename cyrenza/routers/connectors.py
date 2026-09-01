@@ -413,6 +413,34 @@ async def oauth_callback(
     connector_type = context["connector_type"]
     workspace_id = context["workspace_id"]
 
+    # The callback has no bearer token, so the request dependency could not
+    # establish PostgreSQL RLS context before opening the session. Bind the
+    # tenant recovered from the one-time state to the already-open transaction,
+    # then re-authorize the initiating principal. Ten minutes can elapse during
+    # provider consent; suspension, deprovisioning, workspace removal, or loss
+    # of admin authority during that interval must invalidate the callback.
+    from cyrenza.db import bind_tenant_to_session
+    from cyrenza.models import TenantRow, UserRow
+
+    await bind_tenant_to_session(session, tenant_id)
+    tenant = await session.get(TenantRow, tenant_id)
+    user = await session.get(UserRow, user_id)
+    if tenant is None or not tenant.is_active:
+        raise HTTPException(403, "Firm access is no longer active")
+    if user is None or user.tenant_id != tenant_id or user.status != "active":
+        raise HTTPException(403, "Connector authorization is no longer active")
+    await require_workspace_member(
+        workspace_id,
+        AuthContext(
+            user_id=user.id,
+            tenant_id=tenant_id,
+            email=user.email,
+            role=user.role,
+        ),
+        session,
+        min_role="admin",
+    )
+
     # Get connector OAuth config
     registry = get_connector_registry()
     connector = registry.instantiate(connector_type)

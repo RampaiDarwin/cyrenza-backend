@@ -32,7 +32,6 @@ from cyrenza.knowledge.policies import (
     get_tenant_settings,
 )
 from cyrenza.knowledge.retrieval import (
-    FIRM_GENERATED_BOOST,
     _discoverable_for,
     firm_knowledge_search,
 )
@@ -100,21 +99,22 @@ def test_quality_classification_branches():
 
 @pytest.mark.asyncio
 async def test_tenant_settings_fail_safe_to_defaults(db_session):
-    """No tenant_quotas row uses the CRE product default."""
+    """No tenant row can silently enable institutional publication."""
     settings = await get_tenant_settings(tenant_id="no-such-tenant", db=db_session)
-    assert settings.auto_index is True
+    assert settings.auto_index is False
     assert settings.retention_days == 365
-    assert settings.discoverable_by == "tenant_wide"
-    assert settings.enabled is True
+    assert settings.discoverable_by == "workspace_only"
+    assert settings.enabled is False
 
 
 @pytest.mark.asyncio
-async def test_tenant_settings_read_when_enabled(db_session):
+async def test_legacy_enabled_setting_cannot_enable_artifact_publication(db_session):
     await _seed_tenant(db_session)
     await _enable_firm_knowledge(db_session, auto_index=True)
     settings = await get_tenant_settings(tenant_id=TENANT, db=db_session)
-    assert settings.auto_index is True
-    assert settings.enabled is True
+    assert settings.auto_index is False
+    assert settings.enabled is False
+    assert settings.resolved_default_reason == "explicit_publication_required"
 
 
 # ---------------------------------------------------------------
@@ -155,15 +155,17 @@ async def test_ingest_empty_content_skipped(db_session):
         db=db_session,
     )
     assert result.indexed is False
-    assert result.reason == "empty_content"
+    assert result.reason == "firm_knowledge_auto_index_off"
 
 
 @pytest.mark.asyncio
-async def test_ingest_stores_with_firm_metadata(db_session, monkeypatch):
+async def test_legacy_enabled_setting_never_writes_artifact_to_firm_corpus(
+    db_session,
+    monkeypatch,
+):
     await _seed_tenant(db_session)
     await _enable_firm_knowledge(db_session, auto_index=True)
 
-    # Stub embeddings + vector store.
     captured_chunks: list[dict] = []
 
     class _FakeStore:
@@ -198,15 +200,9 @@ async def test_ingest_stores_with_firm_metadata(db_session, monkeypatch):
         ),
         db=db_session,
     )
-    assert result.indexed is True
-    assert result.chunks > 0
-    # Every captured chunk carries firm-knowledge tags.
-    assert captured_chunks, "no chunks were sent to the store"
-    for c in captured_chunks:
-        assert c["source_type"] == "firm_generated"
-        assert c["firm_knowledge_agent_id"] == "cy-legal-contract-review"
-        assert c["firm_knowledge_creator_id"] == USER
-        assert c["firm_knowledge_quality"] == "high"
+    assert result.indexed is False
+    assert result.reason == "firm_knowledge_auto_index_off"
+    assert captured_chunks == []
 
 
 # ---------------------------------------------------------------
@@ -271,7 +267,7 @@ def test_discoverability_creator_only():
 
 
 @pytest.mark.asyncio
-async def test_firm_knowledge_search_applies_boost(db_session, monkeypatch):
+async def test_legacy_firm_corpus_search_is_disabled(db_session, monkeypatch):
     await _seed_tenant(db_session)
     await _enable_firm_knowledge(db_session, auto_index=True)
 
@@ -307,11 +303,7 @@ async def test_firm_knowledge_search_applies_boost(db_session, monkeypatch):
         tenant_id=TENANT, user_id=USER, workspace_id=WORKSPACE,
         top_k=5, db=db_session,
     )
-    assert results, "no results returned"
-    # Firm hit should now rank first because 0.70 * 1.25 = 0.875 > 0.80.
-    assert results[0]["content"] == "firm hit"
-    assert results[0]["boost_applied"] is True
-    assert results[0]["score"] == pytest.approx(0.70 * FIRM_GENERATED_BOOST)
+    assert results == []
 
 
 # ---------------------------------------------------------------

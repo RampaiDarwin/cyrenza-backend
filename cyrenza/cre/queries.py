@@ -19,18 +19,56 @@ from cyrenza.models import (
     DealOriginRow,
     DealParticipantRow,
     DealProductionExceptionRow,
-    DealProfessionalWorkComponentRow,
-    DealProfessionalWorkRow,
     DealReviewTableRow,
     DealRow,
     DealUnderwritingRunRow,
     DealVarianceRow,
     LeaseRecordRow,
     OperatingStatementLineRow,
+    ProfessionalWorkComponentRow,
+    ProfessionalWorkRow,
+    ProfessionalWorkSubjectRow,
     PropertyRow,
     RentRollEntryRow,
     VaultFileRow,
 )
+
+
+async def fetch_deliverable_work_ids(session, deliverable_ids: list[str]) -> dict[str, str]:
+    """Resolve deliverables to their one internal authority identity."""
+    if not deliverable_ids:
+        return {}
+    rows = (await session.execute(
+        select(
+            ProfessionalWorkComponentRow.deliverable_id,
+            ProfessionalWorkComponentRow.professional_work_id,
+        )
+        .where(
+            ProfessionalWorkComponentRow.deliverable_id.in_(deliverable_ids),
+            ProfessionalWorkComponentRow.role == "output",
+        )
+    )).all()
+    return {
+        str(deliverable_id): str(work_id)
+        for deliverable_id, work_id in rows if deliverable_id and work_id
+    }
+
+
+async def fetch_analysis_work_ids(session, run_ids: list[str]) -> dict[str, str]:
+    """Resolve analysis runs to their one internal authority identity."""
+    if not run_ids:
+        return {}
+    rows = (await session.execute(
+        select(
+            ProfessionalWorkComponentRow.analysis_run_id,
+            ProfessionalWorkComponentRow.professional_work_id,
+        )
+        .where(ProfessionalWorkComponentRow.analysis_run_id.in_(run_ids))
+    )).all()
+    return {
+        str(run_id): str(work_id)
+        for run_id, work_id in rows if run_id and work_id
+    }
 
 
 async def fetch_properties(
@@ -88,6 +126,7 @@ async def fetch_deal_list(
     order: str,
     offset: int,
     limit: int,
+    excluded_deal_ids: frozenset[str] = frozenset(),
 ) -> tuple[int, list[tuple[DealRow, PropertyRow | None]]]:
     """Return a paginated, server-filtered Deal index foundation."""
     stmt = select(DealRow, PropertyRow).outerjoin(
@@ -97,6 +136,8 @@ async def fetch_deal_list(
         DealRow.tenant_id == tenant_id,
         DealRow.workspace_id == workspace_id,
     )
+    if excluded_deal_ids:
+        stmt = stmt.where(DealRow.id.not_in(excluded_deal_ids))
     if stage:
         stmt = stmt.where(DealRow.stage == stage)
     if status:
@@ -230,8 +271,49 @@ async def fetch_deal_list(
             .correlate(DealRow)
             .scalar_subquery()
         )
+        active_work_attention = (
+            select(func.count(ProfessionalWorkRow.id))
+            .where(
+                ProfessionalWorkRow.tenant_id == tenant_id,
+                ProfessionalWorkRow.deal_context_id == DealRow.id,
+                ProfessionalWorkRow.status.notin_({"accepted", "cancelled"}),
+                ProfessionalWorkRow.attention_reason.is_not(None),
+            )
+            .correlate(DealRow)
+            .scalar_subquery()
+        )
+        pending_authority = (
+            select(func.count(DealApprovalCheckpointRow.id))
+            .where(
+                DealApprovalCheckpointRow.tenant_id == tenant_id,
+                DealApprovalCheckpointRow.deal_id == DealRow.id,
+                DealApprovalCheckpointRow.status == "pending",
+            )
+            .correlate(DealRow)
+            .scalar_subquery()
+        )
+        material_production_exceptions = (
+            select(func.count(DealProductionExceptionRow.id))
+            .where(
+                DealProductionExceptionRow.tenant_id == tenant_id,
+                DealProductionExceptionRow.deal_id == DealRow.id,
+                DealProductionExceptionRow.status == "open",
+                or_(
+                    DealProductionExceptionRow.severity.in_({"critical", "high"}),
+                    DealProductionExceptionRow.route == "system_production",
+                ),
+            )
+            .correlate(DealRow)
+            .scalar_subquery()
+        )
         stmt = stmt.where(
-            material_variances + blocking_issues + pending_documents > 0,
+            material_variances
+            + blocking_issues
+            + pending_documents
+            + active_work_attention
+            + pending_authority
+            + material_production_exceptions
+            > 0,
         )
     if attention_user_id:
         my_issue = select(DealDiligenceIssueRow.id).where(
@@ -240,15 +322,15 @@ async def fetch_deal_list(
             DealDiligenceIssueRow.owner_user_id == attention_user_id,
             DealDiligenceIssueRow.status.in_({"open", "in_review"}),
         ).correlate(DealRow).exists()
-        my_work = select(DealProfessionalWorkRow.id).where(
-            DealProfessionalWorkRow.tenant_id == tenant_id,
-            DealProfessionalWorkRow.deal_id == DealRow.id,
-            DealProfessionalWorkRow.status.notin_({"completed", "accepted", "cancelled"}),
+        my_work = select(ProfessionalWorkRow.id).where(
+            ProfessionalWorkRow.tenant_id == tenant_id,
+            ProfessionalWorkRow.deal_context_id == DealRow.id,
+            ProfessionalWorkRow.status.notin_({"accepted", "cancelled"}),
             or_(
-                DealProfessionalWorkRow.owner_user_id == attention_user_id,
-                DealProfessionalWorkRow.reviewer_user_id == attention_user_id,
+                ProfessionalWorkRow.owner_user_id == attention_user_id,
+                ProfessionalWorkRow.reviewer_user_id == attention_user_id,
             ),
-            DealProfessionalWorkRow.attention_reason.is_not(None),
+            ProfessionalWorkRow.attention_reason.is_not(None),
         ).correlate(DealRow).exists()
         my_checkpoint = select(DealApprovalCheckpointRow.id).where(
             DealApprovalCheckpointRow.tenant_id == tenant_id,
@@ -947,27 +1029,44 @@ async def deal_professional_work_read_model(
 ) -> list[dict]:
     """Return first-class assignments; native components never impersonate work."""
     rows = list((await session.scalars(
-        select(DealProfessionalWorkRow).where(
-            DealProfessionalWorkRow.tenant_id == tenant_id,
-            DealProfessionalWorkRow.deal_id == deal.id,
-        ).order_by(DealProfessionalWorkRow.updated_at.desc())
+        select(ProfessionalWorkRow).where(
+            ProfessionalWorkRow.tenant_id == tenant_id,
+            ProfessionalWorkRow.workspace_id == deal.workspace_id,
+            ProfessionalWorkRow.deal_context_id == deal.id,
+        ).order_by(ProfessionalWorkRow.updated_at.desc())
     )).all())
     if not rows:
         return []
     components = list((await session.scalars(
-        select(DealProfessionalWorkComponentRow).where(
-            DealProfessionalWorkComponentRow.professional_work_id.in_(
+        select(ProfessionalWorkComponentRow).where(
+            ProfessionalWorkComponentRow.professional_work_id.in_(
                 [row.id for row in rows],
             )
         )
     )).all())
+    subjects = list((await session.scalars(
+        select(ProfessionalWorkSubjectRow).where(
+            ProfessionalWorkSubjectRow.professional_work_id.in_(
+                [row.id for row in rows],
+            )
+        )
+    )).all())
+    subjects_by_work: dict[str, list[ProfessionalWorkSubjectRow]] = {
+        row.id: [] for row in rows
+    }
+    for subject in subjects:
+        subjects_by_work[subject.professional_work_id].append(subject)
     links: dict[str, dict[str, list[str]]] = {row.id: {} for row in rows}
     for component in components:
         component_id = (
-            component.tabular_review_id
+            component.tabular_id
             or component.analysis_run_id
+            or component.valuation_run_id
             or component.diligence_issue_id
             or component.deliverable_id
+            or component.work_output_id
+            or component.document_interpretation_run_id
+            or component.work_document_interpretation_run_id
         )
         if not component_id:
             continue
@@ -978,7 +1077,7 @@ async def deal_professional_work_read_model(
         {
             "professional_work_id": row.id,
             "assignment_type": row.assignment_type,
-            "subject_type": row.subject_type,
+            "subject_type": _work_subject_type(subjects_by_work[row.id]),
             "title": row.title,
             "purpose": row.purpose,
             "natural_surface": natural_surface(row.assignment_type),
@@ -989,7 +1088,7 @@ async def deal_professional_work_read_model(
                 (row.reviewer_user_id or row.owner_user_id)
                 if row.status == "in_review"
                 else row.owner_user_id
-                if row.status in {"scoped", "in_progress"}
+                if row.status in {"scoped", "in_progress", "returned"}
                 else None
             ),
             "needs_attention": bool(row.attention_reason),
@@ -1002,6 +1101,17 @@ async def deal_professional_work_read_model(
         }
         for row in rows
     ]
+
+
+def _work_subject_type(subjects: list[ProfessionalWorkSubjectRow]) -> str:
+    kinds = {row.subject_type for row in subjects}
+    if kinds == {"property"}:
+        return "property" if len(subjects) == 1 else "property_group"
+    if kinds == {"document"}:
+        return "document_set"
+    if len(kinds) == 1:
+        return next(iter(kinds))
+    return "multi_subject"
 
 
 def _primary_document(documents, kind):

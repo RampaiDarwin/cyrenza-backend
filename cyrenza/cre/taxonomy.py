@@ -182,31 +182,32 @@ PROFESSIONAL_WORK_STATUSES = (
     "cancelled",
 )
 
-# These are bounded CRE instructions, not workflow templates. The returned
-# surface lets the frontend open the native work environment without deriving
-# product logic from names.
+# These are bounded CRE instructions, not workflow templates. Cyrenza has two
+# working surfaces: Assistant and Tabular. Analysis, diligence and document
+# production remain backend capabilities composed through the Assistant; they
+# are not separate applications.
 PROFESSIONAL_ASSIGNMENT_SURFACES = {
-    "deal_screening": "deliverable",
+    "deal_screening": "assistant",
     "rent_roll_review": "tabular",
     "lease_review": "tabular",
     "operating_statement_review": "tabular",
     "reconciliation": "tabular",
-    "diligence_review": "diligence",
-    "acquisition_analysis": "analysis",
-    "refinance_analysis": "analysis",
-    "credit_analysis": "analysis",
-    "development_analysis": "analysis",
-    "lease_economics": "analysis",
-    "disposition_analysis": "analysis",
-    "workout_analysis": "analysis",
-    "asset_strategy_review": "analysis",
-    "valuation_analysis": "analysis",
+    "diligence_review": "assistant",
+    "acquisition_analysis": "assistant",
+    "refinance_analysis": "assistant",
+    "credit_analysis": "assistant",
+    "development_analysis": "assistant",
+    "lease_economics": "assistant",
+    "disposition_analysis": "assistant",
+    "workout_analysis": "assistant",
+    "asset_strategy_review": "assistant",
+    "valuation_analysis": "assistant",
     "lender_comparison": "tabular",
     "bid_comparison": "tabular",
     "draw_review": "tabular",
     "structured_evidence_review": "tabular",
-    "decision_materials": "deliverable",
-    "other_cre_work": "deliverable",
+    "decision_materials": "assistant",
+    "other_cre_work": "assistant",
 }
 
 DEAL_ANALYSIS_ASSIGNMENT_TYPES = {
