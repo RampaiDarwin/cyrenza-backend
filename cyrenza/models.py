@@ -142,6 +142,7 @@ class UserRow(Base):
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     deletion_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deletion_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -358,6 +359,15 @@ class LeaseRow(Base):
     )
 
 
+def _next_deal_revision(current: datetime | None) -> datetime:
+    """The existing timestamp doubles as an optimistic write revision."""
+    now = datetime.now(UTC)
+    if current is None:
+        return now
+    previous = current.replace(tzinfo=UTC) if current.tzinfo is None else current.astimezone(UTC)
+    return max(now, previous + timedelta(microseconds=1))
+
+
 class DealRow(Base):
     """A CRE transaction or financing record anchored to a workspace."""
 
@@ -450,6 +460,10 @@ class DealRow(Base):
         Index("ix_deals_property_status", "property_id", "status"),
         Index("ix_deals_tenant_updated", "tenant_id", "updated_at"),
     )
+    __mapper_args__ = {
+        "version_id_col": updated_at,
+        "version_id_generator": _next_deal_revision,
+    }
 
 
 class DealOriginRow(Base):
@@ -501,6 +515,24 @@ class DealOriginRow(Base):
         UniqueConstraint("deal_id", name="uq_deal_origin_deal"),
         Index("ix_deal_origins_workspace_channel", "workspace_id", "channel"),
     )
+
+
+class DealShareRow(Base):
+    """Explicit read access to one matter and selected exact evidence versions."""
+
+    __tablename__ = "deal_shares"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False)
+    deal_id: Mapped[str] = mapped_column(String(36), ForeignKey("deals.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    granted_by_user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default="true")
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    evidence: Mapped[list[dict]] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (UniqueConstraint("tenant_id", "deal_id", "user_id", name="uq_deal_share_recipient"),)
 
 
 class DealParticipantRow(Base):
@@ -6647,6 +6679,30 @@ class PropertyLifecycleDealLinkRow(Base):
     )
 
 
+class CollectionRow(Base):
+    """Optional private continuity for Assistant conversations and material.
+
+    A Collection is not a Deal or a shared workspace. The optional Deal link
+    records a genuine commercial subject without requiring one for CRE work.
+    """
+
+    __tablename__ = "collections"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=False, index=True)
+    owner_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    deal_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("deals.id", ondelete="SET NULL"), nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ix_collections_owner_updated", "tenant_id", "owner_id", "updated_at"),
+    )
+
+
 class ConversationRow(Base):
     __tablename__ = "conversations"
 
@@ -6659,6 +6715,9 @@ class ConversationRow(Base):
         ForeignKey("deals.id", ondelete="SET NULL"),
         nullable=True,
         index=True,
+    )
+    collection_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("collections.id", ondelete="SET NULL"), nullable=True, index=True,
     )
     title: Mapped[str | None] = mapped_column(String(500), nullable=True)
     agent_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
@@ -6674,6 +6733,80 @@ class ConversationRow(Base):
     __table_args__ = (
         Index("ix_conv_tenant_workspace_user", "tenant_id", "workspace_id", "user_id"),
         Index("ix_conv_tenant_workspace_status", "tenant_id", "workspace_id", "status"),
+    )
+
+
+class NativeContextRow(Base):
+    """Authorized host-object association, not a second owner of work.
+
+    Captured content lives in screened, versioned Vault evidence. The host
+    object hash and target are lookup hints only; they grant no access.
+    """
+
+    __tablename__ = "assistant_native_contexts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False)
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False)
+    owner_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    conversation_id: Mapped[str] = mapped_column(String(36), ForeignKey("conversations.id", ondelete="RESTRICT"), nullable=False)
+    host: Mapped[str] = mapped_column(String(16), nullable=False)
+    object_key_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    target_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    result_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    result_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    current_capture_file_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("vault_files.id", ondelete="RESTRICT"), nullable=True,
+    )
+    content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    external_version: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    revision: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "owner_id", "host", "object_key_hash", "target_id", name="uq_native_context_target"),
+        UniqueConstraint("id", "tenant_id", "owner_id", name="uq_native_context_scope"),
+        Index("ix_native_context_conversation", "tenant_id", "conversation_id"),
+        Index("ix_native_context_capture", "current_capture_file_id"),
+    )
+
+
+class NativeEditRow(Base):
+    """Idempotent compare-before-write and read-back receipt for one target."""
+
+    __tablename__ = "assistant_native_edits"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False)
+    context_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    owner_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    base_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    base_capture_file_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("vault_files.id", ondelete="RESTRICT"), nullable=False,
+    )
+    result_basis: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
+    operation: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    after_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="planned", server_default="planned", nullable=False)
+    observed_file_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("vault_files.id", ondelete="RESTRICT"), nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["context_id", "tenant_id", "owner_id"],
+            ["assistant_native_contexts.id", "assistant_native_contexts.tenant_id", "assistant_native_contexts.owner_id"],
+            name="fk_native_edit_context_scope", ondelete="RESTRICT",
+        ),
+        UniqueConstraint("context_id", "idempotency_key", name="uq_native_edit_idempotency"),
+        Index("ix_native_edit_owner", "tenant_id", "owner_id"),
+        Index("ix_native_edit_base_capture", "base_capture_file_id"),
+        Index("ix_native_edit_observed", "observed_file_id"),
     )
 
 
@@ -6964,6 +7097,25 @@ class VaultFileRow(Base):
             "entity_id",
             postgresql_where=text("entity_type IS NOT NULL"),
         ),
+    )
+
+
+class CollectionFileRow(Base):
+    """One exact Vault version deliberately introduced into a Collection."""
+
+    __tablename__ = "collection_files"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    workspace_id: Mapped[str] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=False)
+    collection_id: Mapped[str] = mapped_column(String(36), ForeignKey("collections.id", ondelete="CASCADE"), nullable=False)
+    vault_file_id: Mapped[str] = mapped_column(String(36), ForeignKey("vault_files.id", ondelete="CASCADE"), nullable=False)
+    added_by_user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("collection_id", "vault_file_id", name="uq_collection_file_version"),
+        Index("ix_collection_files_scope", "tenant_id", "collection_id", "created_at"),
     )
 
 
@@ -7770,6 +7922,21 @@ class PendingIngestionRow(Base):
         default=0,
         server_default="0",
     )
+    lease_owner_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    lease_generation: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    heartbeat_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -7778,83 +7945,12 @@ class PendingIngestionRow(Base):
     __table_args__ = (
         # Worker's ready-to-run scan.
         Index("ix_pending_ingestion_retry", "status", "next_retry_at"),
-    )
-
-
-class FirmKnowledgeIngestRow(Base):
-    """Durable queue for Firm Intelligence ingestion.
-
-    Artifacts that complete synthesis are enqueued here instead of
-    dispatched via ``asyncio.create_task``. The scheduler drains due
-    rows on a 60s tick, calls ``cyrenza.knowledge.ingest.ingest_artifact``,
-    and advances the row through ``processing`` → ``completed`` /
-    ``retrying`` / ``failed``. Retries use bounded exponential
-    backoff up to ``max_attempts`` before the row
-    lands in the DLQ (status = ``failed``).
-
-    Payload carries everything ``ingest_artifact`` needs; no FK to
-    ``artifacts`` so an artifact delete doesn't orphan an in-flight
-    queue row (the ingest simply fails on the lookup and retries
-    drain into the DLQ).
-    """
-
-    __tablename__ = "firm_knowledge_ingest_queue"
-
-    id: Mapped[str] = mapped_column(
-        String(36),
-        primary_key=True,
-        default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    artifact_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    # One of: pending | processing | completed | retrying | failed
-    status: Mapped[str] = mapped_column(
-        String(20),
-        default="pending",
-        server_default="pending",
-    )
-    attempts: Mapped[int] = mapped_column(
-        Integer,
-        nullable=False,
-        default=0,
-        server_default="0",
-    )
-    max_attempts: Mapped[int] = mapped_column(
-        Integer,
-        nullable=False,
-        default=3,
-        server_default="3",
-    )
-    # Next scheduled attempt. Worker filters ``WHERE status IN
-    # ('pending','retrying') AND (next_retry_at IS NULL OR
-    # next_retry_at <= now())`` — same shape PendingIngestionRow
-    # uses so the ops mental model is uniform.
-    next_retry_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-    )
-    # Full payload hand-off to ``ingest_artifact``. Shape:
-    # ``{title, content, artifact_type, audience, format, ...}``.
-    # Stored as JSONB so new fields land without another migration.
-    payload: Mapped[dict] = mapped_column(JSONB, default=dict)
-    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        nullable=False,
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        onupdate=func.now(),
-        nullable=False,
-    )
-
-    __table_args__ = (
-        # Worker's ready-to-run scan — equivalent to PendingIngestionRow's
-        # index. Partial-index-on-active-statuses is a follow-up once
-        # the queue has enough historical rows to justify one.
-        Index("ix_firm_knowledge_ingest_retry", "status", "next_retry_at"),
+        Index(
+            "ix_pending_ingestion_recovery",
+            "status",
+            "lease_expires_at",
+            "created_at",
+        ),
     )
 
 
@@ -8208,12 +8304,6 @@ class InvitationRow(Base):
         String(100),
         nullable=True,
     )
-    workspace_assignments: Mapped[list[dict]] = mapped_column(
-        JSONB,
-        nullable=False,
-        default=list,
-        server_default="[]",
-    )
     status: Mapped[str] = mapped_column(String(20), default="pending")  # pending, accepted, expired, cancelled
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -8250,8 +8340,8 @@ class ActivityLogRow(Base):
 
     # PR5.F1 — set when the daily retention job archives a row. Live
     # rows have ``archived_at IS NULL``; rows older than the
-    # retention window are deleted (or moved to activity_log_archive
-    # when ``immutable=true``).
+    # retention window are deleted only when mutable. Immutable rows
+    # are marked archived here and retain their original content.
     archived_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
@@ -8342,87 +8432,6 @@ class ArtifactTemplateRow(Base):
     )
 
     __table_args__ = (Index("ix_templates_tenant_format", "tenant_id", "format"),)
-
-
-class RoutingDecisionRow(Base):
-    """
-    Audit trail for every agent routing decision.
-
-    Each row captures the inputs, the phase-by-phase reasoning, the chosen
-    agent, and the top-K alternatives. Used for:
-      - Post-hoc analysis of routing quality
-      - Ground-truth feedback when users override on the next turn
-      - Threshold calibration from production data
-
-    Retention: 90 days (configurable via settings.routing_audit_retention_days).
-    Purged by the daily scheduler.
-
-    Privacy: when `routing_audit_redact_messages=True`, `message_preview` is
-    NULL. `message_hash` (full SHA256) is ALWAYS stored so we can correlate
-    identical queries without exposing their content. Attachments are never
-    stored.
-    """
-
-    __tablename__ = "routing_decisions"
-
-    id: Mapped[str] = mapped_column(
-        String(36),
-        primary_key=True,
-        default=lambda: str(uuid.uuid4()),
-    )
-    tenant_id: Mapped[str] = mapped_column(
-        String(36),
-        ForeignKey("tenants.id"),
-        nullable=False,
-        index=True,
-    )
-    stream_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
-    # HTTP-level request ID from ``X-Request-ID`` (or generated in the
-    # ASGI middleware). Persisted alongside ``stream_id`` so the admin
-    # debug trace can be looked up either way. Nullable so pre-migration
-    # rows keep working; every row written after 031 has it populated.
-    request_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    workspace_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-    conversation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
-
-    # Input fingerprint
-    message_hash: Mapped[str] = mapped_column(String(64), nullable=False)
-    message_preview: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    message_length: Mapped[int] = mapped_column(Integer, default=0)
-
-    # Decision
-    selected_agent_id: Mapped[str] = mapped_column(String(100), nullable=False)
-    routing_source: Mapped[str] = mapped_column(String(30), nullable=False)
-    routing_confidence: Mapped[float] = mapped_column(Float, default=0.0)
-    routing_latency_ms: Mapped[float] = mapped_column(Float, default=0.0)
-    confidence_tier: Mapped[str] = mapped_column(String(10), default="")
-
-    # Context at decision time
-    routing_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
-
-    # Top-5 alternatives: [{"agent_id", "score", "industry"}, ...]
-    candidates: Mapped[list] = mapped_column(JSONB, default=list)
-    # Phase timings: {"sanitize_ms": 0.1, "embed_ms": 12.3, "llm_ms": 0, "total_ms": 15.2}
-    phase_latencies_ms: Mapped[dict] = mapped_column(JSONB, default=dict)
-    # Thresholds in effect at decision time (so post-hoc analysis can replay)
-    thresholds_snapshot: Mapped[dict] = mapped_column(JSONB, default=dict)
-
-    # Feedback loop — set later if the user overrode to a different agent
-    was_overridden: Mapped[bool] = mapped_column(Boolean, default=False)
-
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-    )
-
-    __table_args__ = (
-        Index("ix_routing_tenant_created", "tenant_id", "created_at"),
-        Index("ix_routing_agent_id", "selected_agent_id"),
-        Index("ix_routing_source", "routing_source"),
-        Index("ix_routing_stream", "stream_id"),
-        Index("ix_routing_request", "request_id"),
-    )
 
 
 # Streaming response persistence
@@ -8743,6 +8752,7 @@ class GdprPurgeLockRow(Base):
     __tablename__ = "gdpr_purge_locks"
 
     user_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    owner_token: Mapped[str] = mapped_column(String(36), nullable=False, default="", server_default="")
     tenant_id: Mapped[str] = mapped_column(
         String(36),
         ForeignKey("tenants.id"),
@@ -9010,12 +9020,24 @@ class AssistantTabularContext(BaseModel):
     selection: AssistantTabularSelection | None = None
 
 
+class NativeContextReference(BaseModel):
+    """A lookup and revision precondition, never host-supplied authority."""
+
+    model_config = ConfigDict(extra="forbid")
+    context_id: str = Field(min_length=1, max_length=36)
+    connector_id: str = Field(min_length=1, max_length=36)
+    object_id: str = Field(min_length=1, max_length=1500)
+    target_id: str = Field(min_length=1, max_length=255)
+    expected_revision: int = Field(ge=1)
+
+
 class ChatRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     message: str = Field("", max_length=100_000)
     conversation_id: str | None = None
     workspace_id: str = Field(..., min_length=1)
+    collection_id: str | None = Field(default=None, max_length=36)
     stream: bool = True
     vault_file_ids: list[str] = Field(default_factory=list)
     vault_folder_ids: list[str] = Field(default_factory=list)
@@ -9026,10 +9048,13 @@ class ChatRequest(BaseModel):
     # Optional focus in a Tabular result. The API resolves its internal
     # evidence/version/authority owner after authentication.
     tabular_context: AssistantTabularContext | None = None
+    native_contexts: list[NativeContextReference] = Field(default_factory=list, max_length=5)
 
     _execution_context: ProfessionalWorkContext | None = PrivateAttr(
         default=None,
     )
+    # Set only by authenticated channel admission; never accepted from API JSON.
+    _email_origin: dict[str, str] | None = PrivateAttr(default=None)
 
     # 2026-05-11 — structured-decision choice response. Carried when
     # the user clicked an option from a ChoicePicker rendered after
@@ -9193,7 +9218,11 @@ class AssistantMessageMetadataOut(BaseModel):
     partial: bool | None = None
     recoverable: bool | None = None
     error: str | None = None
+    stale: bool | None = None
+    stale_reason: str | None = None
     safety_warnings: list[AssistantWarningOut] = Field(default_factory=list)
+    duration_ms: int | None = Field(default=None, ge=0)
+    work_notes: list[str] | None = None
 
 
 class AssistantCitationOut(BaseModel):
@@ -9236,6 +9265,7 @@ class ChatResponse(BaseModel):
     user_actions: list[dict[str, Any]] = Field(default_factory=list)
     warnings: list[AssistantWarningOut] = Field(default_factory=list)
     stop_reason: str | None = None
+    metadata: AssistantMessageMetadataOut | None = None
     # Set when the non-streaming pipeline ended in a fatal error (e.g. all LLM
     # providers failed / quota exhausted) and produced no content. Mirrors the
     # streaming path's `error` SSE so the sync path never silently returns an
@@ -9255,6 +9285,7 @@ class AssistantStreamStateOut(BaseModel):
     started_at: datetime
     updated_at: datetime
     final_committed_at: datetime | None = None
+    metadata: AssistantMessageMetadataOut | None = None
 
 
 class UsageInfo(BaseModel):
@@ -9268,6 +9299,10 @@ class ConversationSummary(BaseModel):
     conversation_id: str
     title: str | None = None
     deal_id: str | None = None
+    collection_id: str | None = None
+    tabular_id: str | None = None
+    is_pinned: bool = False
+    is_archived: bool = False
     message_count: int = 0
     created_at: datetime
     updated_at: datetime
@@ -9301,6 +9336,10 @@ class ConversationDetail(BaseModel):
     conversation_id: str
     title: str | None = None
     deal_id: str | None = None
+    collection_id: str | None = None
+    tabular_id: str | None = None
+    is_pinned: bool = False
+    is_archived: bool = False
     messages: list[MessageOut]
     pending_user_action: PendingUserActionOut | None = None
     total_messages: int = 0
@@ -9342,6 +9381,14 @@ class VaultDealLinkInfo(BaseModel):
     review_status: str
 
 
+class VaultProcessingIssue(BaseModel):
+    """A professional-facing failure, never raw scanner/provider output."""
+
+    code: Literal["encrypted_document", "embedded_content", "unsafe_document", "processing_failed"]
+    message: str
+    recovery: Literal["replace", "retry", "contact_support"]
+
+
 class VaultFileInfo(BaseModel):
     file_id: str
     filename: str
@@ -9362,6 +9409,7 @@ class VaultFileInfo(BaseModel):
     security_scanned_at: datetime | None = None
     indexed_at: datetime | None = None
     error_message: str | None = None
+    processing_issue: VaultProcessingIssue | None = None
     # Access control — frontend renders icons based on these
     access_level: str = "workspace"  # workspace | restricted | confidential
     allowed_users: list[str] = Field(default_factory=list)
@@ -9428,6 +9476,8 @@ class VaultFileDetailResponse(BaseModel):
     indexing_status: str
     indexed_at: datetime | None = None
     error_message: str | None = None
+    security_status: str = "pending"
+    processing_issue: VaultProcessingIssue | None = None
     access_level: str
     allowed_users: list[str] = Field(default_factory=list)
     version: int

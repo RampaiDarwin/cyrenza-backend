@@ -30,7 +30,7 @@ def _capture_stream_kwargs() -> dict:
     """Async-generator factory that records the arguments it was called with.
 
     MOCK-ROT FIX (2026-07-02): the provider stream is invoked by
-    ``_validated_stream`` (llm/providers.py) with SIX POSITIONAL args —
+    ``stream_model`` (llm/providers.py) with keyword arguments —
     ``stream(model, system_prompt, messages, tools, temperature, max_tokens,
     **kwargs)`` — then its first event is consumed to validate connectivity.
     The old mock (``def stream(**kwargs)`` returning an empty async gen)

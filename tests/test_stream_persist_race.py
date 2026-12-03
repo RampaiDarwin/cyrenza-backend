@@ -32,6 +32,8 @@ from cyrenza.pipeline.stream import (
     run_pipeline,
 )
 
+pytestmark = pytest.mark.usefixtures("pipeline_identity")
+
 
 async def _provider_events(text: str):
     yield BlockStart(block_type="text", block_id="block_0")

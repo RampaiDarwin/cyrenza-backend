@@ -136,6 +136,18 @@ def test_valid_schema_accepted() -> None:
     _validate_anthropic_tool_schema(_OkTool())  # no raise
 
 
+@pytest.mark.parametrize("keyword", ["oneOf", "allOf", "anyOf"])
+def test_registry_rejects_provider_incompatible_top_level_alternatives(keyword) -> None:
+    class AlternativeTool(_OkTool):
+        def to_anthropic_tool(self):
+            schema = super().to_anthropic_tool()
+            schema["input_schema"][keyword] = [{"required": ["q"]}]
+            return schema
+
+    with pytest.raises(ToolSchemaError, match=f"top-level {keyword}"):
+        ToolRegistry().register(AlternativeTool())
+
+
 def test_none_return_rejected() -> None:
     with pytest.raises(ToolSchemaError, match="must return a dict"):
         _validate_anthropic_tool_schema(_BadReturnsNoneTool())
@@ -184,4 +196,4 @@ def test_init_tool_registry_boots_without_error() -> None:
     """Every real built-in tool's to_anthropic_tool() must validate;
     otherwise boot fails and the whole platform is down."""
     registry = init_tool_registry()
-    assert len(registry.list_all()) == 14
+    assert len(registry.list_all()) == 9

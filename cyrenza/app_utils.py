@@ -5,7 +5,9 @@ Extracted from app.py to avoid circular imports.
 
 from __future__ import annotations
 
+import asyncio
 import re
+from contextlib import aclosing
 from typing import Any
 
 import structlog
@@ -23,12 +25,12 @@ logger = structlog.get_logger(__name__)
 # ---------------------------------------------------------------------------
 
 class SSEResponse(Response):
-    """Streaming SSE response that flushes every event immediately via raw ASGI send().
+    """SSE delivery that sends each yielded frame through raw ASGI send().
 
     Unlike StreamingResponse which can coalesce small chunks, this sends each
     yielded bytes object as its own ``http.response.body`` frame with
-    ``more_body=True``, guaranteeing the client receives every SSE event the
-    instant it's produced — true token-by-token delivery.
+    ``more_body=True``. Transport loss closes this reader deterministically;
+    the Assistant producer has a separate supervised lifetime.
 
     ``extra_headers`` (Phase A1): optional list of ``(name, value)`` byte
     tuples appended to the response. Used to surface ``X-Stream-ID`` so
@@ -54,19 +56,39 @@ class SSEResponse(Response):
             (b"x-accel-buffering", b"no"),
         ]
         headers.extend(self._extra_headers)
-        await send({
-            "type": "http.response.start",
-            "status": self.status_code,
-            "headers": headers,
-        })
-        async for chunk in self.generator:
-            if chunk:
-                await send({
-                    "type": "http.response.body",
-                    "body": chunk if isinstance(chunk, bytes) else chunk.encode(),
-                    "more_body": True,
-                })
-        await send({"type": "http.response.body", "body": b"", "more_body": False})
+        async def deliver():
+            async with aclosing(self.generator):
+                await send({"type": "http.response.start", "status": self.status_code, "headers": headers})
+                async for chunk in self.generator:
+                    if chunk:
+                        await send({
+                            "type": "http.response.body",
+                            "body": chunk if isinstance(chunk, bytes) else chunk.encode(),
+                            "more_body": True,
+                        })
+                await send({"type": "http.response.body", "body": b"", "more_body": False})
+
+        async def disconnected():
+            while True:
+                if (await receive())["type"] == "http.disconnect":
+                    return
+
+        # supervised: request-owned tasks are cancelled and gathered below.
+        delivery = asyncio.create_task(deliver())
+        # supervised: request-owned tasks are cancelled and gathered below.
+        listener = asyncio.create_task(disconnected())
+        try:
+            done, _ = await asyncio.wait({delivery, listener}, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                await task
+        except OSError:
+            # ASGI servers may report a disconnected socket through send().
+            pass
+        finally:
+            for task in (delivery, listener):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(delivery, listener, return_exceptions=True)
 
 
 # ---------------------------------------------------------------------------
@@ -231,10 +253,20 @@ async def require_workspace_member(
         WorkspaceRow,
     )
 
-    ws = await session.get(WorkspaceRow, workspace_id)
-    if not ws or ws.tenant_id != auth.tenant_id:
+    ws = await session.scalar(select(WorkspaceRow).where(
+        WorkspaceRow.id == workspace_id, WorkspaceRow.tenant_id == auth.tenant_id,
+    ).execution_options(populate_existing=True))
+    if not ws:
         # 404 hides cross-tenant existence — same pattern as G6.
         raise HTTPException(404, "Workspace not found")
+
+    if min_role.lower() != "viewer":
+        from cyrenza.security.purge_lock import require_account_write_access
+
+        try:
+            await require_account_write_access(session, auth.user_id, tenant_id=auth.tenant_id)
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
 
     # Workspace principal owner outranks the member-row role check —
     # they always have OWNER-level authority by definition.
@@ -250,7 +282,7 @@ async def require_workspace_member(
 
     # Tenant-admin bypass applies to shared workspaces only.
     if bypass_tenant_admin and auth.role in (
-        UserRole.ADMIN.value, UserRole.SUPER_ADMIN.value,
+        UserRole.OWNER.value, UserRole.ADMIN.value, UserRole.SUPER_ADMIN.value,
     ):
         return None
 
@@ -263,6 +295,7 @@ async def require_workspace_member(
             WorkspaceMemberRow.user_id == auth.user_id,
         )
         .limit(1)
+        .execution_options(populate_existing=True)
     )
     member = (await session.execute(member_stmt)).scalar_one_or_none()
     if member is None:

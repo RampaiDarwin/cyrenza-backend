@@ -13,16 +13,16 @@ def _response_schema(spec: dict, path: str, method: str) -> dict:
 
 def test_primary_product_endpoints_publish_explicit_response_contracts() -> None:
     spec = create_app().openapi()
+    assert not any("/underwriting/" in getattr(route,"path","") for route in create_app().routes)
     expected_refs = {
-        ("/v1/deal-intakes", "post"): "DealIntakeDetailResponse",
+        ("/v1/deals/context", "post"): "DealContextEstablishResponse",
         ("/v1/deals", "get"): "DealListResponse",
         ("/v1/deals/{deal_id}", "get"): "DealDetailResponse",
         ("/v1/deals/{deal_id}/documents", "get"): "DealDocumentListResponse",
         ("/v1/tabular", "get"): "TabularListResponse",
         ("/v1/tabular/{tabular_id}", "get"): "TabularSummary",
         ("/v1/tabular/{tabular_id}/grid", "get"): "TabularGridResponse",
-        ("/v1/tabular/{tabular_id}/position", "get"): "TabularSchedulePosition",
-        ("/v1/tabular/{tabular_id}/acceptance", "post"): "TabularSchedulePosition",
+        ("/v1/tabular/{tabular_id}/grid/query", "post"): "TabularGridResponse",
         ("/v1/vault/files", "get"): "VaultFileListResponse",
         ("/v1/vault/files/{file_id}", "get"): "VaultFileDetailResponse",
         ("/v1/vault/search", "get"): "VaultSearchResponse",
@@ -96,8 +96,18 @@ def test_frontend_contract_excludes_internal_production_ownership() -> None:
 
 def test_tabular_has_one_global_frontend_identity() -> None:
     paths = create_app().openapi()["paths"]
-    assert "/v1/tabular" in paths
-    assert "/v1/tabular/{tabular_id}/changes" in paths
+    assert {
+        path: set(operations)
+        for path, operations in paths.items()
+        if path.startswith("/v1/tabular")
+    } == {
+        "/v1/tabular": {"get"},
+        "/v1/tabular/{tabular_id}": {"get"},
+        "/v1/tabular/{tabular_id}/grid": {"get"},
+        "/v1/tabular/{tabular_id}/grid/query": {"post"},
+        "/v1/tabular/{tabular_id}/updates": {"get"},
+        "/v1/tabular/{tabular_id}/export": {"get"},
+    }
     assert not any("/deals/" in path and "tabular" in path for path in paths)
     assert not any("review_id" in path for path in paths if "tabular" in path)
 

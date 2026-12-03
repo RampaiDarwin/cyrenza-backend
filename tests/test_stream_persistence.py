@@ -217,6 +217,13 @@ class TestStateEndpoint:
     ):
         from cyrenza import db as _db_module
         async for s in _db_module.get_session():
+            from cyrenza.models import ArtifactRow, ConversationRow
+            s.add(ConversationRow(id="conv-1", tenant_id="test-tenant-456", workspace_id="test-ws-001", user_id="test-user-123", title="Controlled stream"))
+            for call in tool_calls or []:
+                artifact = call.get("artifact")
+                if artifact:
+                    s.add(ArtifactRow(id=artifact["artifact_id"], tenant_id="test-tenant-456", workspace_id="test-ws-001", conversation_id="conv-1", title=artifact["title"], format=artifact["format"], storage_path="controlled.docx"))
+            await s.flush()
             await sp.start_snapshot(
                 session=s, stream_id=stream_id,
                 tenant_id="test-tenant-456",
@@ -235,6 +242,7 @@ class TestStateEndpoint:
                 await sp.finalize_snapshot(
                     session=s, stream_id=stream_id,
                     final_content=content,
+                    final_tool_calls=tool_calls,
                 )
             elif status == "interrupted":
                 await sp.mark_snapshot_interrupted(
@@ -331,8 +339,31 @@ class TestStateEndpoint:
         assert response.json()["results"] == [{
             "result_id": "artifact-1",
             "kind": "document",
-            "document": document,
+            "document": {**document, "actions": []},
         }]
+
+    async def test_recovery_and_conversation_serialize_the_same_result_and_metadata(self, test_client):
+        from cyrenza.models import MessageRow
+        from cyrenza.pipeline.presentation import project_assistant_results
+
+        calls = [{"id": "produced", "name": "professional_production", "result_is_error": False,
+            "artifact": {"artifact_id": "consistent-output", "title": "Comparison", "format": "docx",
+                "filename": "comparison.docx", "size_bytes": 1200,
+                "download_url": "/v1/artifacts/consistent-output/download",
+                "material_state": "conversation_working_material"}}]
+        await self._seed("ep-consistent-document", content="The file is saved.", status="completed", tool_calls=calls)
+        factory = test_client._transport.app.state.session_factory_test
+        async with factory() as db:
+            db.add(MessageRow(id="msg-ep-consistent-document", tenant_id="test-tenant-456",
+                conversation_id="conv-1", role="assistant", sequence=1, content="The file is saved.",
+                tool_calls=calls, metadata_={"duration_ms": 1234}))
+            await db.commit()
+        state = await test_client.get("/v1/chat/completions/ep-consistent-document/state", headers=auth_headers())
+        conversation = await test_client.get("/v1/conversations/conv-1", headers=auth_headers())
+        assert state.status_code == conversation.status_code == 200
+        message = conversation.json()["messages"][0]
+        assert state.json()["results"] == message["results"] == project_assistant_results(calls)
+        assert state.json()["metadata"] == message["metadata"] == {"duration_ms": 1234}
 
     async def test_state_endpoint_returns_completed(self, test_client):
         await self._seed("ep-stream-2", content="final form", status="completed")

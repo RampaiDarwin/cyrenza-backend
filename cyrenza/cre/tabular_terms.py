@@ -11,7 +11,9 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal, DecimalException
 from typing import Any
 
 from sqlalchemy import select
@@ -28,6 +30,87 @@ from cyrenza.models import (
 
 _ADMITTED = {"approved", "system_validated"}
 _REPLACES = {"amends", "supersedes", "restates"}
+
+
+def requests_option_ranking(instruction: str) -> bool:
+    """A comparison alone does not entrust a preference or winning option."""
+    for clause in re.split(r'[;\n]|[.!?](?:\s+|$)', instruction):
+        for match in re.finditer(r'\b(?:recommend(?:ation)?s?|rank(?:ing)?|prefer(?:red|ence)?|cheapest|'
+                                 r'lowest|highest|minimi[sz]e|maximi[sz]e)\b', clause, re.I):
+            if not re.search(r"\b(?:no|not|never|without|don't)\b(?:\s+[\w'-]+){0,5}\s*$", clause[:match.start()], re.I):
+                return True
+    return False
+
+
+def question_value_types(label: str) -> frozenset[str]:
+    """Evidence-contract aliases constrain scalar type, never fact identity.
+
+    Display period/unit qualifiers do not change a scalar's type. They remain
+    intact in the actual question and cannot authorize a different period,
+    currency, source, entity or value. Ambiguous/free-form labels stay unbound.
+    """
+    def normalized(value):
+        return ' '.join(re.sub(r'[^\w\s]', ' ', value.casefold().replace('_', ' ')).split())
+
+    base = re.split(r'\s+[—–]\s+', label, maxsplit=1)[0]
+    base = re.sub(r'\s*\((?:[A-Z]{3}|R?SF|SQ\s*FT|SQFT|SQM|M2|as of [^)]*)\)\s*$', '', base, flags=re.I)
+    name = re.sub(r'^(?:stated\s+)?(?:(?:monthly|annual)\s+)?', '', normalized(base))
+    matches = [field for contract in SYSTEM_EVIDENCE_CONTRACTS.values() for field in contract.fields
+               if name in {normalized(alias) for alias in field.aliases}]
+    types = {field.data_type for field in matches}
+    if len(types) != 1:
+        return frozenset()
+    kind = next(iter(types))
+    return frozenset({'decimal': {'number', 'integer', 'area', 'rent_per_area', 'dscr', 'duration'},
+        'percentage': {'percent', 'cap_rate', 'ltv', 'debt_yield'},
+        'text': {'text', 'long_text', 'enum', 'currency'}, 'list': {'json'}}.get(kind, {kind}))
+
+
+def format_tabular_value(value: Any, data_type: str, config: dict[str, Any] | None = None) -> str:
+    """Presentation only: preserve the stored value and explicit units/currency.
+
+    Percent cells use their canonical fractional value. A ratio is not a
+    percentage, and neither currency nor a reporting period is inferred.
+    """
+    if value is None:
+        return "Not established"
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    config = config or {}
+    kind = str(data_type or "text").lower()
+    if kind == "date":
+        try:
+            return date.fromisoformat(str(value)).strftime("%d %b %Y")
+        except ValueError:
+            return str(value)
+    if kind not in {"number", "integer", "decimal", "money", "currency", "percent", "percentage", "ratio", "dscr", "area", "rent_per_area", "duration", "cap_rate", "ltv", "debt_yield"}:
+        return str(value)
+    try:
+        numeric = Decimal(str(value))
+        if not numeric.is_finite():
+            return "Not established"
+        precision = config.get("decimal_places", config.get("maximum_fraction_digits", 2))
+        precision = min(8, max(0, precision)) if isinstance(precision, int) and not isinstance(precision, bool) else 2
+        if kind == "integer":
+            precision = 0
+        percent = kind in {"percent", "percentage", "cap_rate", "ltv", "debt_yield"} or config.get("unit") == "%"
+        if percent:
+            numeric *= 100
+        currency = str(config.get("currency") or "").upper()
+        currency = currency if len(currency) == 3 and currency.isalpha() else ""
+        formatted = f"{numeric.quantize(Decimal(1).scaleb(-precision), rounding=ROUND_HALF_UP):,.{precision}f}"
+        if not currency and not percent and kind not in {"ratio", "dscr"} and precision:
+            formatted = formatted.rstrip("0").rstrip(".")
+        if currency:
+            return f"{currency} {formatted}"
+        if percent:
+            return f"{formatted}%"
+        if kind in {"ratio", "dscr"}:
+            return f"{formatted}x"
+        unit = str(config.get("unit") or "").strip()
+        return f"{formatted} {unit}" if unit else formatted
+    except (DecimalException, ValueError, TypeError):
+        return str(value)
 
 
 def evidence_binding(column: TabularColumnRow) -> dict[str, Any] | None:

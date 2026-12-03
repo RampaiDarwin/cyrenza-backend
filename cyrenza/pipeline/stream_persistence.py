@@ -9,13 +9,15 @@ an independently committed worker transaction so a long-running chat
 request cannot hide its own recovery state. Turn finalisation calls
 :func:`finalize_snapshot` to flip the row to ``completed``;
 mid-turn cancellation calls :func:`mark_snapshot_interrupted` for
-audit + observability. A durable recovery sweep converts abandoned
-``streaming`` rows to ``interrupted`` after a process exit.
+audit + observability. A durable recovery sweep reconciles proved capability
+checkpoints after process exit. It preserves an authorized pending table for
+its existing worker, resumes a verified completed checkpoint, or explicitly
+interrupts work whose safe continuation cannot be established.
 
-All writes are best-effort. A snapshot-write failure must NEVER break
-the streaming response or the canonical end-of-turn ``MessageRow``
-persistence — those are the source of truth. The snapshot is a
-secondary checkpoint; degraded persistence here is acceptable.
+Ordinary progress snapshots are best-effort and remain secondary to canonical
+end-of-turn ``MessageRow`` persistence. Required execution receipts are not:
+the caller must stop before relying on an uncommitted restart boundary. Missing
+receipts cannot authorize automatic repetition of an uncertain action.
 
 Implementation notes
 --------------------
@@ -47,6 +49,10 @@ from cyrenza.db_typing import affected_rows
 from cyrenza.models import StreamingMessageSnapshotRow
 
 logger = structlog.get_logger(__name__)
+
+
+class StreamCheckpointError(RuntimeError):
+    """Required execution state could not be committed before progress."""
 
 
 def _encode_json(val: Any) -> str | None:
@@ -93,6 +99,12 @@ async def _checkpoint_session(
     if request_session.get_bind().dialect.name != "postgresql":
         yield request_session, False
         return
+
+    verify_owner = request_session.info.get("verify_stream_owner")
+    if verify_owner is not None:
+        # A detached old worker must not use an independent checkpoint writer
+        # after its own connection lost execution ownership.
+        await verify_owner()
 
     try:
         from cyrenza.db import get_worker_session_factory
@@ -254,6 +266,31 @@ async def update_snapshot(
         return False
 
 
+async def disable_initial_restart(*, session: AsyncSession, stream_id: str, tenant_id: str, terminal: bool = False) -> None:
+    """Before public output, durably leave the safe initial-restart boundary."""
+    from sqlalchemy import select
+
+    from cyrenza.models import MessageRow
+
+    async with _checkpoint_session(session) as (writer, independent):
+        instruction = await writer.scalar(select(MessageRow).where(
+            MessageRow.tenant_id == tenant_id, MessageRow.role == "user",
+            MessageRow.metadata_["stream_id"].as_string() == stream_id,
+        ).with_for_update().execution_options(populate_existing=True))
+        # Legacy/test streams without an accepted instruction cannot be
+        # restarted by the recovery path either.
+        if instruction is not None:
+            metadata = dict(instruction.metadata_ or {})
+            metadata["restart_has_public_output"] = True
+            if terminal:
+                metadata["restart_blocked"] = True
+                metadata.pop("restart_checkpoint", None)
+            instruction.metadata_ = metadata
+            await writer.flush()
+        if not independent:
+            await writer.commit()
+
+
 async def finalize_snapshot(
     *,
     session: AsyncSession,
@@ -261,6 +298,7 @@ async def finalize_snapshot(
     final_content: str,
     final_tool_calls: list[dict] | None = None,
     final_thinking: str | None = None,
+    completed: bool = True,
 ) -> None:
     """Flip the snapshot to ``completed`` at end of turn.
 
@@ -275,8 +313,8 @@ async def finalize_snapshot(
                 "UPDATE streaming_message_snapshots SET "
                 "  content = :content, tool_calls = :tc, "
                 "  thinking_content = :think, "
-                "  status = 'completed', "
-                "  final_committed_at = CURRENT_TIMESTAMP, "
+                "  status = :status, "
+                "  final_committed_at = CASE WHEN :completed THEN CURRENT_TIMESTAMP ELSE NULL END, "
                 "  updated_at = CURRENT_TIMESTAMP "
                 "WHERE stream_id = :sid"
             ),
@@ -285,8 +323,23 @@ async def finalize_snapshot(
                 "tc": _encode_json(final_tool_calls),
                 "think": final_thinking,
                 "sid": stream_id,
+                "status": "completed" if completed else "interrupted",
+                "completed": completed,
             },
         )
+        from sqlalchemy import select
+
+        from cyrenza.models import MessageRow
+
+        instruction = await session.scalar(select(MessageRow).where(
+            MessageRow.role == "user", MessageRow.metadata_["stream_id"].as_string() == stream_id,
+        ))
+        if instruction is not None and "restart_checkpoint" in (instruction.metadata_ or {}):
+            # Final messages/evidence remain authoritative. Do not retain a
+            # second full model transcript once this turn is closed.
+            metadata = dict(instruction.metadata_ or {})
+            metadata.pop("restart_checkpoint", None)
+            instruction.metadata_ = metadata
     # rationale: snapshot persistence is best-effort; never break finalisation
     except Exception as e:
         logger.warning(
@@ -354,12 +407,13 @@ async def recover_stale_stream_snapshots(
     session: AsyncSession | None = None,
     stale_after_seconds: int = STREAM_SNAPSHOT_STALE_AFTER_SECONDS,
 ) -> int:
-    """Mark snapshots abandoned by process death as interrupted.
+    """Reconcile snapshots abandoned by process death or stop them explicitly.
 
-    A live stream refreshes ``updated_at`` at least every five seconds while
-    text or structured results arrive. Five minutes is deliberately generous
-    enough to avoid reclaiming slow provider/tool intervals while ensuring a
-    crashed process never leaves the product claiming work is still running.
+    Inactivity alone is not evidence of process death: a provider or tool can
+    be silent longer than the cutoff. Skip supervised live turns, and acquire
+    their PostgreSQL execution lock before declaring an older owner gone.
+    Proven pending Tabular receipts remain streaming for the existing worker;
+    a later sweep resumes the same instruction after its completion.
     """
 
     owns_session = session is None
@@ -370,15 +424,63 @@ async def recover_stale_stream_snapshots(
     assert session is not None
     cutoff = datetime.now(UTC) - timedelta(seconds=max(30, stale_after_seconds))
     try:
-        result = await session.execute(
-            update(StreamingMessageSnapshotRow)
-            .where(
+        from sqlalchemy import select
+        from sqlalchemy.ext.asyncio import async_sessionmaker
+
+        from cyrenza.db import TenantWorkerSession
+        from cyrenza.pipeline.stream_execution import (
+            StreamOwnershipLostError,
+            execution_is_active,
+            owned_stream_session,
+            restart_saved_turn,
+        )
+
+        recovered = 0
+        cursor = ""
+        while True:
+            candidates = (await session.execute(select(
+                StreamingMessageSnapshotRow.stream_id,
+                StreamingMessageSnapshotRow.tenant_id,
+            ).where(
                 StreamingMessageSnapshotRow.status == "streaming",
                 StreamingMessageSnapshotRow.updated_at < cutoff,
-            )
-            .values(status="interrupted", updated_at=func.now()),
-        )
-        recovered = affected_rows(result)
+                StreamingMessageSnapshotRow.stream_id > cursor,
+            ).order_by(StreamingMessageSnapshotRow.stream_id).limit(100))).all()
+            if not candidates:
+                break
+            for stream_id, tenant_id in candidates:
+                if execution_is_active(stream_id):
+                    continue
+                statement = update(StreamingMessageSnapshotRow).where(
+                    StreamingMessageSnapshotRow.stream_id == stream_id,
+                    StreamingMessageSnapshotRow.tenant_id == tenant_id,
+                    StreamingMessageSnapshotRow.status == "streaming",
+                    StreamingMessageSnapshotRow.updated_at < cutoff,
+                ).values(status="interrupted", updated_at=func.now())
+                if session.get_bind().dialect.name == "postgresql":
+                    factory = async_sessionmaker(session.bind, class_=TenantWorkerSession, expire_on_commit=False)
+                    try:
+                        restart_handled = False
+                        dispatch = None
+                        async with owned_stream_session(factory=factory, tenant_id=tenant_id, stream_id=stream_id) as writer:
+                            restart_handled = await restart_saved_turn(
+                                session=writer, factory=factory, stream_id=stream_id,
+                            )
+                            dispatch = writer.info.pop("restart_dispatch", None)
+                            if not restart_handled:
+                                result = await writer.execute(statement)
+                                await writer.commit()
+                        if dispatch is not None:
+                            dispatch()
+                        if restart_handled:
+                            recovered += 1
+                            continue
+                    except StreamOwnershipLostError:
+                        continue
+                else:
+                    result = await session.execute(statement)
+                recovered += affected_rows(result)
+            cursor = candidates[-1].stream_id
         if owns_session:
             await session.commit()
         if recovered:

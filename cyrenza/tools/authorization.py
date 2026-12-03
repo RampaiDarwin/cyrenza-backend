@@ -1,6 +1,6 @@
 """Authoritative workspace authorization for Assistant tool execution.
 
-The HTTP routers and Home must enforce the same ownership model.  Tools do not
+The HTTP routers and Assistant must enforce the same ownership model. Tools do not
 receive permission merely because a model selected their name: every production
 invocation resolves the human actor's tenant/workspace authority before the
 tool runs.  Deal-specific assignment checks (for example an approval checkpoint
@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from cyrenza.models import DealRow, UserRole, WorkspaceMemberRow, WorkspaceRow
+from cyrenza.models import DealRow, UserRole, UserRow
 
 if TYPE_CHECKING:
     from cyrenza.tools.base import ToolContext
@@ -80,6 +80,7 @@ class ToolAuthorizationRequirement:
 
     minimum_workspace_role: str = "viewer"
     capability: str = "read"
+    allow_shared_read: bool = False
 
 
 @dataclass(frozen=True)
@@ -93,17 +94,13 @@ async def resolve_tool_authority(ctx: ToolContext) -> ToolAuthority:
     """Resolve and cache the actor's effective authority for this invocation."""
 
     tenant_role = str(ctx.tenant_role or "user").lower()
-    cached_role = str(ctx.workspace_role or "").lower()
-    if cached_role in ROLE_RANK:
-        role = cached_role
-    else:
-        role = await resolve_actor_workspace_role(
-            ctx.db,
-            tenant_id=ctx.tenant_id,
-            workspace_id=ctx.workspace_id,
-            user_id=ctx.user_id,
-            tenant_role=tenant_role,
-        )
+    role = await resolve_actor_workspace_role(
+        ctx.db,
+        tenant_id=ctx.tenant_id,
+        workspace_id=ctx.workspace_id,
+        user_id=ctx.user_id,
+        tenant_role=tenant_role,
+    )
 
     capabilities = ROLE_CAPABILITIES[role]
     ctx.workspace_role = role
@@ -125,27 +122,27 @@ async def resolve_actor_workspace_role(
 ) -> str:
     """Resolve one human's effective role without an HTTP dependency."""
 
-    if str(tenant_role or "user").lower() in {
-        UserRole.ADMIN.value,
-        UserRole.SUPER_ADMIN.value,
-    }:
-        return "owner"
-    workspace = await session.get(WorkspaceRow, workspace_id)
-    if workspace is None or workspace.tenant_id != tenant_id:
-        raise PermissionError("Workspace not found or access denied.")
-    if workspace.owner_id == user_id:
-        return "owner"
-    member = await session.scalar(
-        select(WorkspaceMemberRow).where(
-            WorkspaceMemberRow.tenant_id == tenant_id,
-            WorkspaceMemberRow.workspace_id == workspace_id,
-            WorkspaceMemberRow.user_id == user_id,
-        )
-    )
-    if member is None:
-        raise PermissionError("Not a member of this workspace.")
-    role = str(member.role or "viewer").lower()
-    return role if role in ROLE_RANK else "viewer"
+    from fastapi import HTTPException
+
+    from cyrenza.app_utils import require_workspace_member
+    from cyrenza.auth.middleware import AuthContext
+
+    actor = await session.scalar(select(UserRow).where(
+        UserRow.id == user_id, UserRow.tenant_id == tenant_id,
+    ).execution_options(populate_existing=True))
+    if actor is None or actor.status != "active" or actor.deletion_started_at is not None:
+        raise PermissionError("Account is not available for Assistant work.")
+    elevated = {UserRole.OWNER.value, UserRole.ADMIN.value, UserRole.SUPER_ADMIN.value}
+    effective_role = actor.role if actor.role in elevated and tenant_role in elevated else "user"
+    try:
+        member = await require_workspace_member(workspace_id,
+            AuthContext(tenant_id=tenant_id, user_id=user_id, role=effective_role), session,
+            min_role="viewer")
+    except HTTPException as exc:
+        if exc.status_code not in {403, 404, 409}:
+            raise
+        raise PermissionError("Workspace not found or access denied.") from exc
+    return str(member.role) if member is not None else "owner"
 
 
 async def require_tool_authority(
@@ -157,15 +154,30 @@ async def require_tool_authority(
     minimum_role = str(requirement.minimum_workspace_role or "viewer").lower()
     if minimum_role not in ROLE_RANK:
         raise PermissionError(f"Unknown workspace-role requirement: {minimum_role}")
+    if minimum_role != "viewer" or requirement.capability != "read":
+        from cyrenza.security.purge_lock import require_account_write_access
+
+        await require_account_write_access(ctx.db, ctx.user_id, tenant_id=ctx.tenant_id)
     authority = await resolve_tool_authority(ctx)
     if ctx.deal_id:
         deal = await ctx.db.get(DealRow, ctx.deal_id)
         if (
             deal is None
             or deal.tenant_id != ctx.tenant_id
-            or deal.workspace_id != ctx.workspace_id
         ):
             raise PermissionError("Active Deal not found or access denied.")
+        from fastapi import HTTPException
+
+        from cyrenza.auth.middleware import AuthContext
+        from cyrenza.security.deal_access import require_deal_access
+
+        try:
+            await require_deal_access(deal_id=deal.id, auth=AuthContext(tenant_id=ctx.tenant_id, user_id=ctx.user_id,
+                                                                       role=authority.tenant_role), session=ctx.db,
+                                      min_role=minimum_role if requirement.capability == "read" else "editor",
+                                      allow_shared_read=requirement.allow_shared_read)
+        except HTTPException as exc:
+            raise PermissionError("This Deal does not permit the requested action.") from exc
         from cyrenza.security.walls import excluded_entity_ids_for_user
 
         excluded = await excluded_entity_ids_for_user(

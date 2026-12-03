@@ -1,20 +1,4 @@
-"""Firm Intelligence corpus and memory tests.
-
-Covers the retained product behavior:
-
-Artifact → Knowledge
-  * tenant settings read + default safe
-  * quality classification
-  * ingest (stub vector store) stores firm-generated chunks
-  * retrieval applies the boost and respects discoverability
-
-Correction → Memory
-  * correction detector short-circuits without markers
-  * correction detector parses a fenced JSON LLM reply
-  * store_correction persists a user_correction memory
-  * memory scope filtering in recall_for_system_prompt
-  * user corrections are retained as internal context
-"""
+"""Explicit correction detection, memory scope and persistence tests."""
 
 from __future__ import annotations
 
@@ -22,19 +6,6 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from cyrenza.knowledge.ingest import (
-    ArtifactIngestInput,
-    ingest_artifact,
-)
-from cyrenza.knowledge.policies import (
-    FirmKnowledgeQuality,
-    classify_quality,
-    get_tenant_settings,
-)
-from cyrenza.knowledge.retrieval import (
-    _discoverable_for,
-    firm_knowledge_search,
-)
 from cyrenza.memory.correction_detector import (
     CorrectionDetection,
     _has_correction_markers,
@@ -45,7 +16,6 @@ from cyrenza.memory.recall import recall_for_system_prompt
 from cyrenza.memory.store import MEMORY_SCOPES, MEMORY_TRIGGERS, store_correction
 from cyrenza.models import (
     MemoryRow,
-    TenantQuotaRow,
     TenantRow,
     UserRow,
 )
@@ -72,243 +42,6 @@ async def _seed_tenant(db_session):
     return t, u
 
 
-async def _enable_firm_knowledge(db_session, *, auto_index: bool = True):
-    q = TenantQuotaRow(
-        tenant_id=TENANT,
-        firm_knowledge_auto_index=auto_index,
-        firm_knowledge_retention_days=365,
-        firm_knowledge_discoverable_by="tenant_wide",
-    )
-    db_session.add(q)
-    await db_session.flush()
-    return q
-
-
-# ---------------------------------------------------------------
-# Loop A — policies
-# ---------------------------------------------------------------
-
-
-def test_quality_classification_branches():
-    assert classify_quality(had_user_edits=False, was_rejected=False) == FirmKnowledgeQuality.HIGH
-    assert classify_quality(had_user_edits=True, was_rejected=False) == FirmKnowledgeQuality.MEDIUM
-    assert classify_quality(had_user_edits=False, was_rejected=True) == FirmKnowledgeQuality.LOW
-    # Rejection trumps edits.
-    assert classify_quality(had_user_edits=True, was_rejected=True) == FirmKnowledgeQuality.LOW
-
-
-@pytest.mark.asyncio
-async def test_tenant_settings_fail_safe_to_defaults(db_session):
-    """No tenant row can silently enable institutional publication."""
-    settings = await get_tenant_settings(tenant_id="no-such-tenant", db=db_session)
-    assert settings.auto_index is False
-    assert settings.retention_days == 365
-    assert settings.discoverable_by == "workspace_only"
-    assert settings.enabled is False
-
-
-@pytest.mark.asyncio
-async def test_legacy_enabled_setting_cannot_enable_artifact_publication(db_session):
-    await _seed_tenant(db_session)
-    await _enable_firm_knowledge(db_session, auto_index=True)
-    settings = await get_tenant_settings(tenant_id=TENANT, db=db_session)
-    assert settings.auto_index is False
-    assert settings.enabled is False
-    assert settings.resolved_default_reason == "explicit_publication_required"
-
-
-# ---------------------------------------------------------------
-# Loop A — ingest
-# ---------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_ingest_no_op_when_feature_off(db_session):
-    await _seed_tenant(db_session)
-    await _enable_firm_knowledge(db_session, auto_index=False)
-    result = await ingest_artifact(
-        ArtifactIngestInput(
-            artifact_id="a1", tenant_id=TENANT, user_id=USER,
-            workspace_id=WORKSPACE, agent_id="cy-legal",
-            title="Contract Review", content="Body body body.",
-            artifact_type="contract_review", audience="client",
-            format="docx",
-        ),
-        db=db_session,
-    )
-    assert result.indexed is False
-    assert result.reason == "firm_knowledge_auto_index_off"
-
-
-@pytest.mark.asyncio
-async def test_ingest_empty_content_skipped(db_session):
-    await _seed_tenant(db_session)
-    await _enable_firm_knowledge(db_session, auto_index=True)
-    result = await ingest_artifact(
-        ArtifactIngestInput(
-            artifact_id="a1", tenant_id=TENANT, user_id=USER,
-            workspace_id=WORKSPACE, agent_id="cy-legal",
-            title="Empty", content="   ",
-            artifact_type="report", audience="client",
-            format="docx",
-        ),
-        db=db_session,
-    )
-    assert result.indexed is False
-    assert result.reason == "firm_knowledge_auto_index_off"
-
-
-@pytest.mark.asyncio
-async def test_legacy_enabled_setting_never_writes_artifact_to_firm_corpus(
-    db_session,
-    monkeypatch,
-):
-    await _seed_tenant(db_session)
-    await _enable_firm_knowledge(db_session, auto_index=True)
-
-    captured_chunks: list[dict] = []
-
-    class _FakeStore:
-        async def delete_by_source(self, *a, **kw):
-            return None
-
-        async def store(self, chunks, vectors, tenant_id):
-            captured_chunks.extend(chunks)
-            return len(chunks)
-
-    async def _fake_embed_batch(texts):
-        return [[0.0] * 4 for _ in texts]
-
-    # Both helpers are imported inside the function body in ingest.py,
-    # so we patch at the real source modules.
-    monkeypatch.setattr(
-        "cyrenza.rag.embeddings.async_embed_batch",
-        AsyncMock(side_effect=_fake_embed_batch),
-    )
-    monkeypatch.setattr(
-        "cyrenza.rag.vector_store.get_vector_store",
-        AsyncMock(return_value=_FakeStore()),
-    )
-
-    result = await ingest_artifact(
-        ArtifactIngestInput(
-            artifact_id="a1", tenant_id=TENANT, user_id=USER,
-            workspace_id=WORKSPACE, agent_id="cy-legal-contract-review",
-            title="Contract Review v1", content="Term one. Term two. Term three.",
-            artifact_type="contract_review", audience="client",
-            format="docx",
-        ),
-        db=db_session,
-    )
-    assert result.indexed is False
-    assert result.reason == "firm_knowledge_auto_index_off"
-    assert captured_chunks == []
-
-
-# ---------------------------------------------------------------
-# Loop A — retrieval
-# ---------------------------------------------------------------
-
-
-def test_discoverability_tenant_wide_allows_everyone():
-    from cyrenza.knowledge.policies import FirmKnowledgeSettings
-    s = FirmKnowledgeSettings(
-        tenant_id=TENANT, auto_index=True, retention_days=365,
-        discoverable_by="tenant_wide",
-    )
-    assert _discoverable_for(
-        {"firm_knowledge_discoverable_by": "tenant_wide"},
-        settings=s, caller_user_id="u-other", caller_workspace_id="ws-other",
-    )
-
-
-def test_discoverability_workspace_only_blocks_cross_workspace():
-    from cyrenza.knowledge.policies import FirmKnowledgeSettings
-    s = FirmKnowledgeSettings(
-        tenant_id=TENANT, auto_index=True, retention_days=365,
-        discoverable_by="workspace_only",
-    )
-    assert not _discoverable_for(
-        {
-            "firm_knowledge_discoverable_by": "workspace_only",
-            "firm_knowledge_workspace_id": "ws-A",
-        },
-        settings=s, caller_user_id=USER, caller_workspace_id="ws-B",
-    )
-    assert _discoverable_for(
-        {
-            "firm_knowledge_discoverable_by": "workspace_only",
-            "firm_knowledge_workspace_id": "ws-A",
-        },
-        settings=s, caller_user_id=USER, caller_workspace_id="ws-A",
-    )
-
-
-def test_discoverability_creator_only():
-    from cyrenza.knowledge.policies import FirmKnowledgeSettings
-    s = FirmKnowledgeSettings(
-        tenant_id=TENANT, auto_index=True, retention_days=365,
-        discoverable_by="creator_only",
-    )
-    assert _discoverable_for(
-        {
-            "firm_knowledge_discoverable_by": "creator_only",
-            "firm_knowledge_creator_id": USER,
-        },
-        settings=s, caller_user_id=USER, caller_workspace_id="irrelevant",
-    )
-    assert not _discoverable_for(
-        {
-            "firm_knowledge_discoverable_by": "creator_only",
-            "firm_knowledge_creator_id": USER,
-        },
-        settings=s, caller_user_id="u-other", caller_workspace_id="irrelevant",
-    )
-
-
-@pytest.mark.asyncio
-async def test_legacy_firm_corpus_search_is_disabled(db_session, monkeypatch):
-    await _seed_tenant(db_session)
-    await _enable_firm_knowledge(db_session, auto_index=True)
-
-    # Two hits: one firm, one vault. Firm hit starts lower; boost should rank it up.
-    raw_hits = [
-        {
-            "content": "vault hit", "score": 0.80, "source_id": "f-1",
-            "source_type": "",
-            "firm_knowledge_discoverable_by": "",
-            "firm_knowledge_workspace_id": "",
-            "firm_knowledge_creator_id": "",
-        },
-        {
-            "content": "firm hit", "score": 0.70, "source_id": "artifact:a1",
-            "source_type": "firm_generated",
-            "firm_knowledge_discoverable_by": "tenant_wide",
-            "firm_knowledge_workspace_id": WORKSPACE,
-            "firm_knowledge_creator_id": USER,
-        },
-    ]
-
-    class _FakeStore:
-        async def search(self, **kwargs):
-            return list(raw_hits)
-
-    monkeypatch.setattr(
-        "cyrenza.rag.vector_store.get_vector_store",
-        AsyncMock(return_value=_FakeStore()),
-    )
-
-    results = await firm_knowledge_search(
-        query_vector=[0.0] * 4, query_text="clause",
-        tenant_id=TENANT, user_id=USER, workspace_id=WORKSPACE,
-        top_k=5, db=db_session,
-    )
-    assert results == []
-
-
-# ---------------------------------------------------------------
-# Correction detector
-# ---------------------------------------------------------------
 
 
 def test_correction_markers_detected():
@@ -454,6 +187,11 @@ async def test_store_correction_skipped_on_low_confidence(db_session, monkeypatc
 @pytest.mark.asyncio
 async def test_store_correction_happy_path(db_session, monkeypatch):
     await _seed_tenant(db_session)
+    from cyrenza.models import ConversationRow, WorkspaceRow
+    db_session.add(WorkspaceRow(id=WORKSPACE,tenant_id=TENANT,owner_id=USER,name="Controlled",slug="controlled-memory"))
+    await db_session.flush()
+    db_session.add(ConversationRow(id="conv-store",tenant_id=TENANT,workspace_id=WORKSPACE,user_id=USER,title="Controlled"))
+    await db_session.flush()
 
     detection = CorrectionDetection(
         is_correction=True, correct_fact="Fiscal year ends March 31.",

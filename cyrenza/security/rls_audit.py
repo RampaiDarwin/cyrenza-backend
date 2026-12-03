@@ -49,6 +49,10 @@ async def verify_rls_policies(engine: AsyncEngine) -> None:
         if row.policyname is not None
     }
     missing = sorted(expected - present)
+    unexpected = sorted(present - expected)
+    if unexpected:
+        sample = ", ".join(f"{table}.{policy}" for table, policy in unexpected[:5])
+        raise RLSConfigError(f"RLS audit failed: unexpected policies (possible bypass): {sample}")
     if missing:
         sample = ", ".join(f"{table}.{policy}" for table, policy in missing[:5])
         raise RLSConfigError(
@@ -85,12 +89,6 @@ async def verify_rls_policies(engine: AsyncEngine) -> None:
                 or "app.current_tenant_id" not in qual
                 or tenant_column not in check
                 or "app.current_tenant_id" not in check
-            ):
-                malformed.append(f"{row.tablename}.{row.policyname}:predicate")
-        elif row.policyname.endswith("_worker_access"):
-            if str(row.cmd).upper() != "ALL" or (
-                _SYSTEM_DATABASE_ROLES["worker"] not in qual
-                or _SYSTEM_DATABASE_ROLES["worker"] not in check
             ):
                 malformed.append(f"{row.tablename}.{row.policyname}:predicate")
         elif row.policyname.endswith("_identity_lookup"):

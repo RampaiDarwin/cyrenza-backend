@@ -20,6 +20,10 @@ from cyrenza import models as _models  # noqa: F401 — ensure mapper config
 
 
 class TestB2Atomicity:
+    @pytest.fixture(autouse=True)
+    async def active_storage_actor(self, db_session, seed_storage_identity):
+        await seed_storage_identity(db_session, tenant_id="t1", user_id="u1", workspace_id="ws1")
+
     @pytest.mark.asyncio
     async def test_happy_path_ends_in_quarantine(self, db_session, tmp_path):
         """Durable storage is not equivalent to a clean security decision."""
@@ -142,7 +146,7 @@ class TestB2Atomicity:
 
     @pytest.mark.asyncio
     async def test_reconciler_sweeps_old_pending(self, db_session):
-        """Orphan PENDING rows older than the cutoff get hard-deleted;
+        """Orphan PENDING rows older than the cutoff remain retryable;
         recent PENDING rows (still possibly in-flight) are left alone."""
         from cyrenza.models import VaultFileRow
         from cyrenza.vault.reconciler import sweep_orphan_pending_rows
@@ -172,7 +176,8 @@ class TestB2Atomicity:
             r.id for r in
             (await db_session.execute(__import__("sqlalchemy").select(VaultFileRow))).scalars().all()
         }
-        assert "vf-old" not in remaining_ids
+        assert "vf-old" in remaining_ids
+        assert old_row.status=="failed" and old_row.storage_path=="x"
         assert "vf-new" in remaining_ids
 
 
@@ -182,6 +187,10 @@ class TestB2Atomicity:
 
 
 class TestH5ContentValidation:
+    @pytest.fixture(autouse=True)
+    async def active_storage_actor(self, db_session, seed_storage_identity):
+        await seed_storage_identity(db_session, tenant_id="t1", user_id="u1", workspace_id="ws1")
+
     @pytest.mark.asyncio
     async def test_fake_pdf_rejected(self, db_session, tmp_path):
         """A file claimed as .pdf but without the %PDF magic-byte
@@ -362,18 +371,18 @@ class TestB3VaultSearchACL:
 
 class TestB4PurgeLock:
     @pytest.mark.asyncio
-    async def test_acquire_returns_true_first_time(self, db_session):
+    async def test_acquire_returns_owner_token_first_time(self, db_session):
         from cyrenza.security.purge_lock import acquire_purge_lock
         ok = await acquire_purge_lock(db_session, "user-1", tenant_id="t1")
-        assert ok is True
+        assert isinstance(ok, str) and len(ok) == 36
 
     @pytest.mark.asyncio
     async def test_concurrent_acquire_second_returns_false(self, db_session):
         from cyrenza.security.purge_lock import acquire_purge_lock
         first = await acquire_purge_lock(db_session, "user-2", tenant_id="t1")
         second = await acquire_purge_lock(db_session, "user-2", tenant_id="t1")
-        assert first is True
-        assert second is False
+        assert isinstance(first, str)
+        assert second is None
 
     @pytest.mark.asyncio
     async def test_release_unblocks_next_acquire(self, db_session):
@@ -381,13 +390,16 @@ class TestB4PurgeLock:
             acquire_purge_lock,
             release_purge_lock,
         )
-        assert await acquire_purge_lock(
+        token = await acquire_purge_lock(
             db_session, "user-3", tenant_id="t1",
-        ) is True
-        await release_purge_lock(db_session, "user-3", tenant_id="t1")
-        assert await acquire_purge_lock(
+        )
+        assert token
+        await release_purge_lock(db_session, "user-3", tenant_id="t1", owner_token=token)
+        await db_session.commit()
+        next_token = await acquire_purge_lock(
             db_session, "user-3", tenant_id="t1",
-        ) is True
+        )
+        assert next_token and next_token != token
 
     @pytest.mark.asyncio
     async def test_expired_lease_reclaimed(self, db_session):
@@ -407,7 +419,7 @@ class TestB4PurgeLock:
         ok = await acquire_purge_lock(
             db_session, "user-stale", tenant_id="t1",
         )
-        assert ok is True
+        assert isinstance(ok, str) and len(ok) == 36
 
     @pytest.mark.asyncio
     async def test_is_purge_in_progress_reflects_lock(self, db_session):
@@ -419,11 +431,12 @@ class TestB4PurgeLock:
         assert await is_purge_in_progress(
             db_session, "user-4", tenant_id="t1",
         ) is False
-        await acquire_purge_lock(db_session, "user-4", tenant_id="t1")
+        token = await acquire_purge_lock(db_session, "user-4", tenant_id="t1")
         assert await is_purge_in_progress(
             db_session, "user-4", tenant_id="t1",
         ) is True
-        await release_purge_lock(db_session, "user-4", tenant_id="t1")
+        await release_purge_lock(db_session, "user-4", tenant_id="t1", owner_token=token)
+        await db_session.commit()
         assert await is_purge_in_progress(
             db_session, "user-4", tenant_id="t1",
         ) is False

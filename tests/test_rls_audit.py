@@ -88,9 +88,9 @@ async def test_raises_when_one_isolation_policy_missing():
 
 
 @pytest.mark.asyncio
-async def test_raises_when_worker_policy_missing():
+async def test_raises_when_legacy_worker_bypass_remains():
     rows = _full_policy_set()
-    rows = [r for r in rows if r.policyname != "memories_worker_access"]
+    rows.append(_row("memories", "memories_worker_access"))
     engine = _build_engine_mock(rows)
     with pytest.raises(RLSConfigError) as exc:
         await verify_rls_policies(engine)

@@ -30,6 +30,7 @@ from cyrenza.llm.providers import (
     BlockDelta,
     MessageEnd,
     get_provider,
+    stream_model,
 )
 from cyrenza.llm.registry import (
     get_fallback_models,
@@ -227,13 +228,15 @@ async def _complete_once(
         cacheable_system = build_cacheable_system_prompt(
             cached_prefix=system_prompt,
         )
-    event_iter = provider.stream(
+    event_iter = await stream_model(
+        provider=provider,
         model=model,
         system_prompt=cacheable_system,
         messages=messages,
         tools=None,
         temperature=0.4,
         max_tokens=max_tokens,
+        egress_purpose="document_synthesis",
     )
 
     async for event in event_iter:

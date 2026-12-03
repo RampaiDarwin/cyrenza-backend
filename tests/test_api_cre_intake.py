@@ -22,7 +22,7 @@ async def _add_assistant_conversation(factory, conversation_id: str) -> None:
             tenant_id="test-tenant-456",
             workspace_id="test-ws-001",
             user_id="test-user-123",
-            title="Create Deal",
+            title="Bring a Deal",
         ))
         await session.commit()
 
@@ -45,15 +45,15 @@ async def _confirmation_body(
             conversation_id=conversation_id,
             action_kind="confirmation",
             reason="reserved_authority",
-            prompt_text="Create this Deal?",
+            prompt_text="Bring this Deal to Cyrenza?",
             options=[
-                {"id": "confirm", "label": "Create Deal"},
+                {"id": "confirm", "label": "Bring Deal to Cyrenza"},
                 {"id": "cancel", "label": "Cancel"},
             ],
             target={
                 "object_type": "deal_intake",
                 "object_id": intake_id,
-                "capability": "confirm_deal_creation",
+                "capability": "confirm_deal_context",
                 "proposal_version": intake.proposal_version,
             },
             status="pending",
@@ -429,11 +429,11 @@ async def test_assistant_confirmation_requires_current_authenticated_action(test
             action_kind="confirmation",
             reason="reserved_authority",
             prompt_text="Create Northbank Acquisition?",
-            options=[{"id": "confirm", "label": "Create Deal"}, {"id": "cancel", "label": "Cancel"}],
+            options=[{"id": "confirm", "label": "Bring Deal to Cyrenza"}, {"id": "cancel", "label": "Cancel"}],
             target={
                 "object_type": "deal_intake",
                 "object_id": intake_id,
-                "capability": "confirm_deal_creation",
+                "capability": "confirm_deal_context",
                 "proposal_version": proposal_version - 1,
             },
             status="pending",
@@ -519,11 +519,11 @@ async def test_assistant_cancellation_resolves_action_without_creating_deal(test
             action_kind="confirmation",
             reason="reserved_authority",
             prompt_text="Create Northbank Acquisition?",
-            options=[{"id": "confirm", "label": "Create Deal"}, {"id": "cancel", "label": "Cancel"}],
+            options=[{"id": "confirm", "label": "Bring Deal to Cyrenza"}, {"id": "cancel", "label": "Cancel"}],
             target={
                 "object_type": "deal_intake",
                 "object_id": intake.id,
-                "capability": "confirm_deal_creation",
+                "capability": "confirm_deal_context",
                 "proposal_version": 2,
             },
             status="pending",

@@ -378,6 +378,8 @@ class TestConversationDetailDealField:
         }
         factory = test_client._transport.app.state.session_factory_test
         async with factory() as session:
+            from cyrenza.models import ArtifactRow
+            session.add(ArtifactRow(id=document["artifact_id"], tenant_id="test-tenant-456", workspace_id="test-ws-001", title=document["title"], format="docx", storage_path="controlled.docx"))
             session.add(
                 ConversationRow(
                     id="conv-document-result",

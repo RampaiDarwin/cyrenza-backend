@@ -15,8 +15,6 @@ import tempfile
 
 import structlog
 
-from cyrenza.config import get_settings
-
 logger = structlog.get_logger(__name__)
 
 
@@ -26,6 +24,60 @@ async def generate_preview(
     storage_path: str,
     tenant_id: str,
 ) -> str | None:
+    """Only a live, locked document may acquire new preview bytes.
+
+    The lock spans external storage and persistence, so cleanup cannot remove
+    a document and then have this background writer recreate its contents.
+    """
+    from cyrenza.db import _worker_session_factory, clear_current_tenant, get_current_tenant, set_current_tenant
+    from cyrenza.models import ArtifactRow, ConversationRow
+    from cyrenza.security.artifact_retention import artifact_storage_backend
+    from cyrenza.security.purge_lock import require_account_write_access
+
+    if _worker_session_factory is None:
+        return None
+    previous_tenant = get_current_tenant()
+    set_current_tenant(tenant_id)
+    try:
+        async with _worker_session_factory() as session:
+            artifact = await session.get(ArtifactRow, artifact_id)
+            if artifact is None or artifact.tenant_id != tenant_id or artifact.deleted_at:
+                return None
+            if artifact.conversation_id:
+                conversation = await session.get(ConversationRow, artifact.conversation_id)
+                if conversation is None or conversation.tenant_id != tenant_id:
+                    return None
+                await require_account_write_access(session, conversation.user_id, tenant_id=tenant_id)
+            await session.refresh(artifact, with_for_update=True)
+            if artifact.deleted_at or artifact.storage_path != storage_path or artifact.format != format:
+                return None
+            preview_url = await _render_and_store_preview(
+                artifact_id, format, storage_path, tenant_id,
+                backend=artifact_storage_backend(artifact),
+            )
+            if preview_url:
+                artifact.preview_url = preview_url
+                await session.commit()
+            return preview_url
+    # rationale: a preview is optional; unavailable authority/storage prevents
+    # this derivative without changing or retrying the professional output.
+    except Exception as exc:
+        logger.warning("artifact_preview_deferred", artifact_id=artifact_id, error_type=type(exc).__name__)
+        return None
+    finally:
+        if previous_tenant is None:
+            clear_current_tenant()
+        else:
+            set_current_tenant(previous_tenant)
+
+
+async def _render_and_store_preview(
+    artifact_id: str,
+    format: str,
+    storage_path: str,
+    tenant_id: str,
+    *, backend: str,
+) -> str | None:
     """
     Generate a preview image for an artifact. Returns preview_url or None.
     Called as an async background task after artifact creation.
@@ -33,7 +85,7 @@ async def generate_preview(
     try:
         from cyrenza.vault.storage import read_file_bytes
 
-        content = await read_file_bytes(storage_path)
+        content = await read_file_bytes(storage_path, backend=backend)
         if not content:
             return None
 
@@ -69,46 +121,13 @@ async def generate_preview(
         ext = "png" if is_image else "txt"
         preview_path = f"artifacts/{tenant_id}/{artifact_id}/preview.{ext}"
 
-        settings = get_settings()
-        if settings.storage_backend == "gcs":
-            from cyrenza.vault.storage import _store_gcs
-            await _store_gcs(preview_path, preview_bytes, settings)
-        elif settings.storage_backend == "s3":
-            from cyrenza.vault.storage import _store_s3
-            await _store_s3(preview_path, preview_bytes, settings)
-        else:
-            from cyrenza.vault.storage import _store_local
-            await _store_local(preview_path, preview_bytes, settings)
+        from cyrenza.vault.storage import upload_bytes
+
+        await upload_bytes(preview_bytes, preview_path, backend=backend)
 
         # Generate URL
         from cyrenza.vault.storage import get_download_url
-        preview_url = await get_download_url(preview_path)
-
-        # Update artifact row.
-        # RLS (2026-06-07 fix): this runs as a background task with NO request
-        # tenant context, so the per-transaction hook bound app.current_tenant_id
-        # to NULL and the UPDATE matched ZERO rows — preview_url silently never
-        # persisted, breaking thumbnails for EVERY format. Bind the tenant before
-        # the transaction begins so the write lands.
-        from cyrenza.db import _session_factory, set_current_tenant
-        from cyrenza.models import ArtifactRow
-        if _session_factory:
-            set_current_tenant(tenant_id)
-            async with _session_factory() as session:
-                artifact = await session.get(ArtifactRow, artifact_id)
-                # Defense-in-depth (restored 2026-07-02): RLS already scopes the
-                # get to the bound tenant, but a misrouted background task must
-                # never mutate another tenant's row. Only write when the row's
-                # tenant matches; warn loudly if it ever doesn't.
-                if artifact and artifact.tenant_id == tenant_id:
-                    artifact.preview_url = preview_url
-                    await session.commit()
-                elif artifact:
-                    logger.warning(
-                        "artifact_preview_tenant_mismatch",
-                        artifact_id=artifact_id, expected_tenant=tenant_id,
-                        actual_tenant=artifact.tenant_id,
-                    )
+        preview_url = await get_download_url(preview_path, backend=backend)
 
         logger.info("artifact_preview_generated", artifact_id=artifact_id,
                      format=format, preview_size=len(preview_bytes))

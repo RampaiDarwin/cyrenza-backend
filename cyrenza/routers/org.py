@@ -4,38 +4,172 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
-from cyrenza.app_utils import log_activity, require_org_role, require_workspace_member
+from cyrenza.app_utils import log_activity, require_org_role
 from cyrenza.config import get_settings
 
 router = APIRouter(tags=["org"])
 
 
-class InvitationWorkspaceAssignment(BaseModel):
-    workspace_id: str = Field(min_length=1, max_length=36)
-    role: Literal["admin", "editor", "viewer"] = "editor"
+async def _require_org_write(session, auth, roles):
+    from cyrenza.models import UserRow
+    from cyrenza.security.purge_lock import require_account_write_access
+
+    require_org_role(auth, roles)
+    try:
+        await require_account_write_access(session, auth.user_id, tenant_id=auth.tenant_id)
+    except PermissionError as exc:
+        raise HTTPException(403, "This account cannot administer the firm") from exc
+    user = await session.get(UserRow, auth.user_id)
+    if user is None or user.role not in roles:
+        raise HTTPException(403, "Current firm authority is required")
+
+
+async def _require_org_member_write(session, auth, roles, user_id):
+    """Serialize actor authority and target lifecycle with account cleanup."""
+    from cyrenza.models import UserRow
+
+    require_org_role(auth, roles)
+    # Lock both identities in a stable order before the actor's shared deletion
+    # fence. Two administrators changing each other must not upgrade crossed
+    # locks, and a stale target read cannot reactivate an account during cleanup.
+    rows = list((await session.scalars(select(UserRow).where(
+        UserRow.tenant_id == auth.tenant_id, UserRow.id.in_([auth.user_id, user_id]),
+    ).order_by(UserRow.id).with_for_update().execution_options(populate_existing=True))).all())
+    await _require_org_write(session, auth, roles)
+    target = next((row for row in rows if row.id == user_id), None)
+    if target is None:
+        raise HTTPException(404, "User not found")
+    if target.status == "deletion_pending" or target.deletion_started_at is not None:
+        raise HTTPException(409, "This member's account deletion must be resolved through the account-deletion process")
+    return target
+
+
+class FirmBranding(BaseModel):
+    company_name: str | None = None
+    primary_color: str | None = None
+    secondary_color: str | None = None
+    header_text: str | None = None
+    footer_text: str | None = None
+    logo_file_id: str | None = None
+    logo_url: str | None = None
+
+
+class FirmBrandingUpdate(FirmBranding):
+    model_config = ConfigDict(extra="forbid")
+
+
+ModelTier = Literal["basic", "standard", "advanced", "expert", "frontier"]
+
+
+class FirmEmailPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool = Field(default=False, strict=True)
+    allow_requester_delivery: bool = Field(default=False, strict=True)
+
+
+class FirmSettingsValues(BaseModel):
+    default_model_tier: ModelTier = "advanced"
+    branding: FirmBranding = Field(default_factory=FirmBranding)
+    assistant_email: FirmEmailPolicy = Field(default_factory=FirmEmailPolicy)
+
+
+class FirmSettingsResponse(BaseModel):
+    name: str
+    slug: str
+    plan: str
+    settings: FirmSettingsValues
+
+
+class FirmSettingsUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    default_model_tier: ModelTier | None = None
+    branding: FirmBrandingUpdate | None = None
+    assistant_email: FirmEmailPolicy | None = None
+
+
+class FirmSettingsUpdatedResponse(BaseModel):
+    status: Literal["updated"]
+
+
+class FirmProfileResponse(BaseModel):
+    name: str
+    slug: str
+    logo_url: str | None = None
+    logo_file_id: str | None = None
+
+
+class FirmOnboardingState(BaseModel):
+    dismissed: bool
+
+
+class FirmOnboardingUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dismissed: bool = Field(strict=True)
+
+
+class FirmBillingPeriod(BaseModel):
+    start: datetime
+    end: datetime
+
+
+class FirmBillingTokens(BaseModel):
+    used: int
+    limit: int
+    remaining: int
+    percent_used: float
+
+
+class FirmAgentUsage(BaseModel):
+    agent_id: str
+    tokens: int
+    runs: int
+
+
+class FirmUserUsage(BaseModel):
+    user_id: str
+    tokens: int
+    runs: int
+
+
+class FirmBillingResponse(BaseModel):
+    plan: str
+    billing_period: FirmBillingPeriod
+    tokens: FirmBillingTokens
+    cost_usd: float
+    by_agent: list[FirmAgentUsage]
+    by_user: list[FirmUserUsage]
+    warning: str | None = None
+
+
+class FirmActivityResponse(BaseModel):
+    id: str
+    actor_id: str | None = None
+    actor_email: str
+    action: str
+    resource_type: str
+    resource_id: str | None = None
+    details: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+    immutable: bool = False
 
 
 class FirmInvitationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=3, max_length=255)
     role: Literal["admin", "member"] = "member"
-    workspace_assignments: list[InvitationWorkspaceAssignment] = Field(
-        default_factory=list,
-        max_length=50,
-    )
 
 
 class FirmBulkInvitationCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     emails: list[str] = Field(min_length=1, max_length=500)
     role: Literal["admin", "member"] = "member"
-    workspace_assignments: list[InvitationWorkspaceAssignment] = Field(
-        default_factory=list,
-        max_length=50,
-    )
 
 
 class FirmInvitationCreateResponse(BaseModel):
@@ -44,7 +178,6 @@ class FirmInvitationCreateResponse(BaseModel):
     role: Literal["admin", "member"]
     status: Literal["pending"]
     expires_at: datetime
-    workspace_assignments: list[InvitationWorkspaceAssignment]
 
 
 class FirmBulkInvitationResult(BaseModel):
@@ -67,7 +200,6 @@ class FirmInvitationResponse(BaseModel):
     ]
     expires_at: datetime
     created_at: datetime
-    workspace_assignments: list[InvitationWorkspaceAssignment]
 
 
 class FirmOwnershipTransferRequest(BaseModel):
@@ -85,7 +217,7 @@ class FirmUserResponse(BaseModel):
     email: str
     username: str | None = None
     role: Literal["owner", "admin", "member"]
-    status: Literal["pending", "active", "suspended", "deactivated"]
+    status: Literal["pending", "active", "suspended", "deactivated", "deletion_pending"]
     profile: dict[str, Any]
     created_at: datetime
     last_login_at: datetime | None = None
@@ -117,11 +249,13 @@ async def _create_firm_invitation(
     auth: AuthContext,
     email: str,
     role: str,
-    workspace_assignments: list[InvitationWorkspaceAssignment],
     session,
 ):
     from cyrenza.models import InvitationRow, TenantRow, UserRow
 
+    # Bulk invitation commits each item. Re-establish authority for each
+    # external invitation instead of retaining the first item's grant.
+    await _require_org_write(session, auth, ["admin", "owner"])
     now = datetime.now(UTC)
     from cyrenza.auth.organization_queries import firm_identity_exists
 
@@ -183,7 +317,6 @@ async def _create_firm_invitation(
         invited_by=auth.user_id,
         token=token,
         provider_invitation_id=provider_invitation_id,
-        workspace_assignments=[item.model_dump() for item in workspace_assignments],
         expires_at=now + timedelta(days=7),
     )
     session.add(invitation)
@@ -208,38 +341,6 @@ async def _create_firm_invitation(
     return invitation
 
 
-async def _validate_workspace_assignments(
-    *,
-    auth: AuthContext,
-    assignments: list[InvitationWorkspaceAssignment],
-    session,
-) -> list[InvitationWorkspaceAssignment]:
-    """Validate explicit shared-workspace access before sending an invite."""
-    from cyrenza.models import WorkspaceRow
-
-    validated: list[InvitationWorkspaceAssignment] = []
-    seen: set[str] = set()
-    for assignment in assignments:
-        if assignment.workspace_id in seen:
-            raise HTTPException(422, "A workspace may be assigned only once")
-        seen.add(assignment.workspace_id)
-        workspace = await session.get(WorkspaceRow, assignment.workspace_id)
-        if workspace is None or workspace.tenant_id != auth.tenant_id:
-            raise HTTPException(404, "Workspace not found")
-        if workspace.is_personal:
-            raise HTTPException(409, "A personal workspace cannot be shared")
-        if not workspace.is_active:
-            raise HTTPException(409, "Archived workspace cannot receive invited members")
-        await require_workspace_member(
-            workspace.id,
-            auth,
-            session,
-            min_role="admin",
-        )
-        validated.append(assignment)
-    return validated
-
-
 @router.post(
     "/org/invitations",
     status_code=201,
@@ -250,22 +351,16 @@ async def invite_user(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    require_org_role(auth, ["admin", "owner"])
+    await _require_org_write(session, auth, ["admin", "owner"])
     email = body.email.strip().lower()
     role = body.role
     if not email:
         raise HTTPException(400, "Email is required")
 
-    workspace_assignments = await _validate_workspace_assignments(
-        auth=auth,
-        assignments=body.workspace_assignments,
-        session=session,
-    )
     invitation = await _create_firm_invitation(
         auth=auth,
         email=email,
         role=role,
-        workspace_assignments=workspace_assignments,
         session=session,
     )
 
@@ -278,7 +373,6 @@ async def invite_user(
         "role": role,
         "status": "pending",
         "expires_at": invitation.expires_at,
-        "workspace_assignments": invitation.workspace_assignments,
     }
 
 
@@ -292,14 +386,9 @@ async def bulk_invite(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    require_org_role(auth, ["admin", "owner"])
+    await _require_org_write(session, auth, ["admin", "owner"])
     emails = body.emails
     role = body.role
-    workspace_assignments = await _validate_workspace_assignments(
-        auth=auth,
-        assignments=body.workspace_assignments,
-        session=session,
-    )
 
     results = []
     seen = set()
@@ -315,7 +404,6 @@ async def bulk_invite(
                 auth=auth,
                 email=email,
                 role=role,
-                workspace_assignments=workspace_assignments,
                 session=session,
             )
             results.append({"email": email, "status": "invited"})
@@ -348,8 +436,7 @@ async def list_invitations(
     return [
         {"invitation_id": i.id, "email": i.email, "role": i.role,
          "status": i.status, "expires_at": i.expires_at,
-         "created_at": i.created_at,
-         "workspace_assignments": i.workspace_assignments or []}
+         "created_at": i.created_at}
         for i in result.scalars().all()
     ]
 
@@ -360,7 +447,7 @@ async def cancel_invitation(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    require_org_role(auth, ["admin", "owner"])
+    await _require_org_write(session, auth, ["admin", "owner"])
     from cyrenza.models import InvitationRow, TenantRow
     inv = await session.get(InvitationRow, invitation_id)
     if not inv or inv.tenant_id != auth.tenant_id:
@@ -400,7 +487,7 @@ async def transfer_ownership(
     session=Depends(get_session),
 ):
     """Transfer the single authoritative firm-owner role."""
-    require_org_role(auth, ["owner"])
+    target = await _require_org_member_write(session, auth, ["owner"], body.target_user_id.strip())
     from cyrenza.auth.organization_queries import (
         transfer_firm_workspace_ownership,
     )
@@ -412,7 +499,6 @@ async def transfer_ownership(
         raise HTTPException(400, "A different active firm member is required")
 
     current_owner = await session.get(UserRow, auth.user_id)
-    target = await session.get(UserRow, target_user_id)
     if (
         current_owner is None
         or current_owner.tenant_id != auth.tenant_id
@@ -497,12 +583,8 @@ async def change_user_role(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    require_org_role(auth, ["owner"])
-    from cyrenza.models import UserRow
+    user = await _require_org_member_write(session, auth, ["owner"], user_id)
     new_role = body.role
-    user = await session.get(UserRow, user_id)
-    if not user or user.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "User not found")
     if user.role == "owner":
         raise HTTPException(
             409,
@@ -535,16 +617,12 @@ async def change_user_status(
     session=Depends(get_session),
 ):
     """Suspend or reactivate one firm member without changing identity membership."""
-    require_org_role(auth, ["admin", "owner"])
-    from cyrenza.models import UserRow
+    user = await _require_org_member_write(session, auth, ["admin", "owner"], user_id)
     from cyrenza.security.audit import log_security_event
     from cyrenza.workspaces.lifecycle import ensure_personal_workspace
 
     new_status = body.status
 
-    user = await session.get(UserRow, user_id)
-    if not user or user.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "User not found")
     if user.id == auth.user_id:
         raise HTTPException(400, "You cannot change your own access status")
     if user.role == "owner":
@@ -620,7 +698,7 @@ async def remove_user(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    require_org_role(auth, ["admin", "owner"])
+    user = await _require_org_member_write(session, auth, ["admin", "owner"], user_id)
     from cyrenza.auth.organization_queries import (
         remove_firm_workspace_memberships,
     )
@@ -631,9 +709,6 @@ async def remove_user(
         reassign_owned_shared_workspaces,
     )
 
-    user = await session.get(UserRow, user_id)
-    if not user or user.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "User not found")
     if user.role == "owner":
         raise HTTPException(400, "Cannot remove the organization owner")
 
@@ -793,7 +868,7 @@ async def remove_user(
 
 # --- Org Billing Dashboard ---
 
-@router.get("/org/billing")
+@router.get("/org/billing", response_model=FirmBillingResponse)
 async def org_billing_dashboard(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
@@ -806,14 +881,19 @@ async def org_billing_dashboard(
         raise HTTPException(404, "Tenant not found")
 
     month_start = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    billed = (
+        UsageEventRow.tenant_id == auth.tenant_id,
+        UsageEventRow.created_at >= month_start,
+        UsageEventRow.event_type != "provider_attempt",
+    )
 
     token_sum = (await session.execute(
         select(func.coalesce(func.sum(UsageEventRow.total_tokens), 0))
-        .where(UsageEventRow.tenant_id == auth.tenant_id, UsageEventRow.created_at >= month_start)
+        .where(*billed)
     )).scalar() or 0
     cost_sum = (await session.execute(
         select(func.coalesce(func.sum(UsageEventRow.cost_usd), 0.0))
-        .where(UsageEventRow.tenant_id == auth.tenant_id, UsageEventRow.created_at >= month_start)
+        .where(*billed)
     )).scalar() or 0.0
 
     quota = (await session.execute(
@@ -824,13 +904,13 @@ async def org_billing_dashboard(
 
     by_agent = (await session.execute(
         select(UsageEventRow.agent_id, func.sum(UsageEventRow.total_tokens), func.count(UsageEventRow.id))
-        .where(UsageEventRow.tenant_id == auth.tenant_id, UsageEventRow.created_at >= month_start)
+        .where(*billed)
         .group_by(UsageEventRow.agent_id)
     )).all()
 
     by_user = (await session.execute(
         select(UsageEventRow.user_id, func.sum(UsageEventRow.total_tokens), func.count(UsageEventRow.id))
-        .where(UsageEventRow.tenant_id == auth.tenant_id, UsageEventRow.created_at >= month_start)
+        .where(*billed)
         .group_by(UsageEventRow.user_id)
     )).all()
 
@@ -849,7 +929,7 @@ async def org_billing_dashboard(
 
 # --- Org Settings ---
 
-@router.get("/org/profile")
+@router.get("/org/profile", response_model=FirmProfileResponse)
 async def get_org_profile(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
@@ -869,7 +949,7 @@ async def get_org_profile(
     }
 
 
-@router.get("/org/settings")
+@router.get("/org/settings", response_model=FirmSettingsResponse)
 async def get_org_settings(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
@@ -885,32 +965,36 @@ async def get_org_settings(
     }
 
 
-@router.patch("/org/settings")
+@router.patch("/org/settings", response_model=FirmSettingsUpdatedResponse)
 async def update_org_settings(
-    request: Request,
+    body: FirmSettingsUpdate,
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    require_org_role(auth, ["admin", "owner"])
+    await _require_org_write(session, auth, ["admin", "owner"])
     from cyrenza.models import TenantRow
-    body = await request.json()
-    tenant = await session.get(TenantRow, auth.tenant_id)
+    tenant = await session.scalar(select(TenantRow).where(TenantRow.id == auth.tenant_id).with_for_update().execution_options(populate_existing=True))
     if not tenant:
         raise HTTPException(404)
-    current = tenant.settings or {}
-    for key in ("disabled_agents", "default_model_tier", "branding"):
-        if key in body:
-            current[key] = body[key]
+    updates = body.model_dump(exclude_unset=True)
+    if any(value is None for value in updates.values()):
+        raise HTTPException(422, "Omit settings that should remain unchanged; top-level null values are not supported")
+    current = dict(tenant.settings or {})
+    if "default_model_tier" in updates:
+        current["default_model_tier"] = updates["default_model_tier"]
+    if "branding" in updates:
+        current["branding"] = {**(current.get("branding") or {}), **updates["branding"]}
+    if "assistant_email" in updates:
+        current["assistant_email"] = {**(current.get("assistant_email") or {}), **updates["assistant_email"]}
     tenant.settings = current
-    if "name" in body:
-        tenant.name = body["name"]
-    await session.commit()
-    await log_activity(auth, "settings.updated", "settings", details={"keys": list(body.keys())}, db=session)
+    if "name" in updates:
+        tenant.name = updates["name"]
+    await log_activity(auth, "settings.updated", "settings", details={"keys": list(updates)}, db=session)
     await session.commit()
     return {"status": "updated"}
 
 
-@router.get("/org/onboarding")
+@router.get("/org/onboarding", response_model=FirmOnboardingState)
 async def get_org_onboarding(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
@@ -930,25 +1014,23 @@ async def get_org_onboarding(
     }
 
 
-@router.patch("/org/onboarding")
+@router.patch("/org/onboarding", response_model=FirmOnboardingState)
 async def update_org_onboarding(
-    request: Request,
+    body: FirmOnboardingUpdate,
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
     """Persist the cold-start checklist state (currently just ``dismissed``)
     into ``TenantRow.settings.onboarding`` — no migration needed."""
-    require_org_role(auth, ["admin", "owner"])
+    await _require_org_write(session, auth, ["admin", "owner"])
     from cyrenza.models import TenantRow
-    body = await request.json()
-    tenant = await session.get(TenantRow, auth.tenant_id)
+    tenant = await session.scalar(select(TenantRow).where(TenantRow.id == auth.tenant_id).with_for_update().execution_options(populate_existing=True))
     if not tenant:
         raise HTTPException(404)
     # New top-level dict so SQLAlchemy reliably flags the JSONB column dirty.
     current = dict(tenant.settings or {})
     onb = dict(current.get("onboarding", {}))
-    if "dismissed" in body:
-        onb["dismissed"] = bool(body["dismissed"])
+    onb["dismissed"] = body.dismissed
     current["onboarding"] = onb
     tenant.settings = current
     await session.commit()
@@ -957,7 +1039,7 @@ async def update_org_onboarding(
 
 # --- Activity Log ---
 
-@router.get("/org/activity")
+@router.get("/org/activity", response_model=list[FirmActivityResponse])
 async def get_activity_log(
     auth: AuthContext = Depends(get_current_user),
     action: str | None = Query(None),
@@ -980,6 +1062,6 @@ async def get_activity_log(
     return [
         {"id": e.id, "actor_id": e.actor_id, "actor_email": e.actor_email, "action": e.action,
          "resource_type": e.resource_type, "resource_id": e.resource_id,
-         "details": e.details, "created_at": e.created_at}
+         "details": e.details or {}, "created_at": e.created_at, "immutable": e.immutable}
         for e in result.scalars().all()
     ]

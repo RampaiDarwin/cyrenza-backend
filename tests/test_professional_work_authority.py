@@ -1111,10 +1111,11 @@ async def test_deal_archival_does_not_destroy_independent_work(test_client):
         },
     )
     work_id = created.json()["professional_work"]["professional_work_id"]
+    current = await test_client.get(f"/v1/deals/{seeded['deal_id']}", headers=headers)
     archived = await test_client.patch(
         f"/v1/deals/{seeded['deal_id']}",
         headers=headers,
-        json={"status": "archived"},
+        json={"status": "archived", "expected_updated_at": current.json()["deal"]["updated_at"]},
     )
     assert archived.status_code == 200, archived.text
     retained = await test_client.get(f"/v1/professional-work/{work_id}", headers=headers)

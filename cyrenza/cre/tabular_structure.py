@@ -323,6 +323,14 @@ async def create_work_schedule(
         )
     evidence_by_id = {item.id: item for item in evidence}
     explicit_rows = list(rows or [])
+    evidence_by_file = {item.vault_file_id: item.id for item in evidence}
+    for definition in explicit_rows:
+        source_ids = set(definition.get("source_file_ids") or [])
+        if not source_ids.issubset(evidence_by_file):
+            raise TabularDomainError("Every subject source file must be admitted to this work")
+        definition["work_evidence_ids"] = list(dict.fromkeys([
+            *definition.get("work_evidence_ids", []), *(evidence_by_file[file] for file in sorted(source_ids)),
+        ]))
     if explicit_rows and any(
         str(row_definition.get("subject_type") or "") != row_subject_type for row_definition in explicit_rows
     ):
@@ -791,6 +799,16 @@ async def add_work_schedule_row(
         raise TabularDomainError("subject_type must match the Tabular row_subject_type")
     evidence_ids = list(dict.fromkeys(definition.get("work_evidence_ids") or []))
     evidence = {item.id: item for item in await list_evidence(session, work=work)}
+    by_file = {item.vault_file_id: item.id for item in evidence.values()}
+    files = set(definition.get("source_file_ids") or [])
+    if not files.issubset(by_file):
+        raise TabularDomainError("Every subject source file must be admitted to this work")
+    evidence_ids = list(dict.fromkeys([*evidence_ids, *(by_file[file] for file in sorted(files))]))
+    if len(evidence_ids) == 1:
+        replaced = await _advance_source_version(session, work=work, review=review,
+            evidence=evidence.get(evidence_ids[0]), user_id=user_id)
+        if len(replaced) == 1:
+            return replaced[0]
     if not set(evidence_ids).issubset(evidence):
         raise TabularDomainError("Every row source must be admitted to this Work")
     position = definition.get("position")
@@ -978,6 +996,60 @@ async def unbind_work_evidence(
     await session.flush()
 
 
+async def _advance_source_version(session, *, work, review, evidence, user_id):
+    """A new Vault version replaces its existing bindings in the SAME table.
+
+    Only exact persisted file ancestry qualifies, never filename/label similarity
+    or model assertions. Old evidence and output bytes remain retained.
+    """
+    if evidence is None or review.row_subject_type in {"tenant", "lease"}:
+        return []
+    file = await session.get(VaultFileRow, evidence.vault_file_id)
+    _validate_source(work, evidence, file)
+    if not file.parent_file_id or not file.is_latest:
+        return []
+    from cyrenza.cre.tabular import TabularDomainError
+
+    # Professionals may provide version three after version one. Traverse the
+    # exact persisted chain so an unadmitted intermediate version cannot create
+    # a duplicate subject or bypass the original row's correction boundary.
+    ancestor_ids: set[str] = set()
+    current = file
+    while current.parent_file_id:
+        if current.parent_file_id in ancestor_ids or current.parent_file_id == file.id or len(ancestor_ids) >= 1000:
+            raise TabularDomainError("The revised source lineage is cyclic or exceeds its safety bound")
+        previous = await session.get(VaultFileRow, current.parent_file_id)
+        if (previous is None or previous.tenant_id != file.tenant_id or previous.workspace_id != file.workspace_id
+                or previous.owner_id != file.owner_id or previous.is_latest or current.version <= previous.version):
+            raise TabularDomainError("The revised source lineage is incomplete or inconsistent")
+        ancestor_ids.add(previous.id)
+        current = previous
+    prior = {item.id for item in await list_evidence(session, work=work) if item.vault_file_id in ancestor_ids}
+    rows = list((await session.scalars(select(TabularSubjectRow).where(TabularSubjectRow.tabular_id == review.id))).all())
+    affected = [row for row in rows if prior & set(bound_work_evidence_ids(row=row, review=review))]
+    # A workbook can support many established expense subjects. Exact clean
+    # file ancestry replaces only those existing bindings in this selected
+    # mutable table, not a guessed subject or every table using the source.
+    if affected and (review.status == 'accepted' or review.accepted_at is not None or any(row.is_locked for row in affected)
+                     or await session.scalar(select(TabularCellRow.id).where(
+                         TabularCellRow.row_id.in_([row.id for row in affected]), TabularCellRow.is_locked.is_(True),
+                     ).limit(1))):
+        raise TabularDomainError('Open an authorized correction before replacing the source of accepted or locked work')
+    for row in affected:
+        old_ids = prior & set(bound_work_evidence_ids(row=row, review=review))
+        # A file-backed row's identity must stop implicitly binding the old
+        # version through its record key after the explicit source changes.
+        if row.record_key.startswith('work_evidence:'):
+            row.record_key = f'source_subject:{row.id}'
+        for old_id in old_ids:
+            await unbind_work_evidence(session, work=work, review=review, row=row, evidence_id=old_id, user_id=user_id)
+        await bind_work_evidence(session, work=work, review=review, row=row, evidence_ids=[evidence.id], user_id=user_id)
+        if row.subject_id in ancestor_ids:
+            row.subject_id = file.id
+    await session.flush()
+    return affected
+
+
 async def sync_work_evidence_rows(
     session,
     *,
@@ -1043,9 +1115,23 @@ async def sync_work_evidence_rows(
             ]
         if not rows:
             return created
+        for evidence in all_evidence:
+            if await _advance_source_version(
+                session, work=work, review=review, evidence=evidence, user_id=user_id,
+            ):
+                already_bound.add(evidence.id)
         target = rows[0]
-        new_ids = [item.id for item in all_evidence if item.id not in already_bound]
+        # Retained ancestor evidence must not become "new unrelated evidence"
+        # on the next sync after its row bindings advanced to the current file.
+        current_files = set((await session.scalars(select(VaultFileRow.id).where(
+            VaultFileRow.id.in_([item.vault_file_id for item in all_evidence]),
+            VaultFileRow.is_latest.is_(True),
+        ))).all())
+        new_ids = [item.id for item in all_evidence if item.id not in already_bound
+                   and item.vault_file_id in current_files]
         if new_ids:
+            if len(rows) > 1:
+                raise TabularDomainError("New unrelated evidence supports several subjects; establish its subject-specific bindings rather than attaching it to the first row")
             await bind_work_evidence(
                 session,
                 work=work,
@@ -1056,10 +1142,15 @@ async def sync_work_evidence_rows(
             )
         return created
     for evidence in await list_evidence(session, work=work):
+        if await _advance_source_version(session, work=work, review=review, evidence=evidence, user_id=user_id):
+            already_bound.add(evidence.id)
+            continue
         if evidence.id in already_bound:
             continue
         file = await session.get(VaultFileRow, evidence.vault_file_id)
         _validate_source(work, evidence, file)
+        if not file.is_latest:
+            continue
         created.append(
             await add_work_schedule_row(
                 session,
@@ -1462,6 +1553,22 @@ async def update_work_schedule_column(
         ).all()
     )
     existing_ids = {item.id for item in existing}
+    if "dependency_column_keys" in changes:
+        by_key = {item.key: item for item in existing}
+        dependency_keys = list(changes["dependency_column_keys"] or [])
+        if not set(dependency_keys).issubset(by_key):
+            raise TabularDomainError("Every updated dependency must belong to this table")
+        key_references = referenced_columns(calculation, conditions, key_name="column_key")
+        if not key_references.issubset(set(dependency_keys)):
+            raise TabularDomainError("Every updated calculation reference must be declared")
+        dependencies = [by_key[key].id for key in dependency_keys]
+        if calculation:
+            calculation["operands"] = [
+                {"column_id":by_key[operand["column_key"]].id} if "column_key" in operand else dict(operand)
+                for operand in calculation.get("operands") or []
+            ]
+        conditions = [{**condition, "column_id":by_key[condition["column_key"]].id}
+                      if "column_key" in condition else dict(condition) for condition in conditions]
     if column.id in dependencies or not set(dependencies).issubset(existing_ids):
         raise TabularDomainError("Column dependencies must be other columns in this Tabular work")
     references = referenced_columns(calculation, conditions, key_name="column_id")
@@ -1476,6 +1583,30 @@ async def update_work_schedule_column(
         calculation=calculation,
         conditions=conditions,
     )
+    # Repeating an identical, valid question is a read, not a new revision.
+    # Resolve keys and enforce authority/version first; never use this shortcut
+    # to accept a stale write or conceal an actual change in method or inputs.
+    unchanged = all(
+        changes.get(field) is None or changes[field] == getattr(column, field)
+        for field in ("label", "instruction", "data_type", "mode", "is_required", "format_config", "position")
+    ) and (
+        dependencies == list(column.dependency_column_ids or [])
+        and calculation == dict(column.calculation or {})
+        and conditions == list(column.conditions or [])
+    )
+    if unchanged:
+        return column
+    # Coverage changes whether evidence is sufficient for the assignment,
+    # not what the source says. Do not re-extract verified facts solely to
+    # change required/at-least-one metadata. Units and methods still invalidate.
+    proposed_format = changes.get('format_config')
+    proposed_format = dict(column.format_config or {}) if proposed_format is None else dict(proposed_format)
+    coverage_only = all(changes.get(field) is None or changes[field] == getattr(column, field)
+        for field in ('label', 'instruction', 'data_type', 'mode', 'position')) and (
+            dependencies == list(column.dependency_column_ids or [])
+            and calculation == dict(column.calculation or {}) and conditions == list(column.conditions or [])
+            and {key: value for key, value in proposed_format.items() if key != 'required_scope'}
+            == {key: value for key, value in (column.format_config or {}).items() if key != 'required_scope'})
     position = changes.get("position")
     if position is not None and position != column.position:
         ordered = sorted(existing, key=lambda item: item.position)
@@ -1493,7 +1624,7 @@ async def update_work_schedule_column(
     column.calculation = calculation
     column.conditions = conditions
     review.version += 1
-    for cell in list(
+    for cell in [] if coverage_only else list(
         (
             await session.scalars(
                 select(TabularCellRow).where(
@@ -1836,7 +1967,17 @@ async def work_schedule_source_exceptions(session, *, review, rows):
     from cyrenza.cre.tabular import TabularDomainError
 
     exceptions = []
+    bound = {row.id: bound_work_evidence_ids(row=row, review=review) for row in rows}
+    identifiers = {identifier for values in bound.values() for identifier in values}
+    superseded = set((await session.scalars(select(ProfessionalWorkEvidenceRow.id)
+        .join(VaultFileRow, VaultFileRow.id == ProfessionalWorkEvidenceRow.vault_file_id)
+        .where(ProfessionalWorkEvidenceRow.id.in_(identifiers),
+               ProfessionalWorkEvidenceRow.tenant_id == review.tenant_id,
+               VaultFileRow.is_latest.is_(False)))).all()) if identifiers else set()
     for row in rows:
+        if superseded.intersection(bound[row.id]):
+            exceptions.append({"type": "source_unavailable_or_changed", "row_id": row.id,
+                "message": "Linked evidence was superseded; update the table from the current source before producing new work"})
         if review.deal_id is not None and not bound_work_evidence_ids(row=row, review=review):
             # Deal compatibility rows retain their governed Deal-document
             # source graph until they are explicitly migrated to Work evidence.

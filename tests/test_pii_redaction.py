@@ -26,6 +26,17 @@ import pytest
 from cyrenza.pipeline.context import PIIType, RedactionPolicy, redact_pii
 
 
+def test_phone_redaction_does_not_destroy_alphanumeric_source_identifiers():
+    from cyrenza.pipeline.context import redact_pii
+
+    identifier = 'alpha-b735b9095978472b'
+    text, count, _ = redact_pii(f'file_id: {identifier}; call +1 (212) 555-1234.')
+    assert identifier in text
+    assert '+1 (212) 555-1234' not in text
+    assert count == 1
+
+
+
 def _full_policy() -> RedactionPolicy:
     """Opt in to every PII type — the fixtures are categorised, so we
     should redact all categories across the fleet."""

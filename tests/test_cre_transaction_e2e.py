@@ -300,7 +300,7 @@ async def test_acquisition_from_documents_to_firm_intelligence(
     from cyrenza.tools.base import ToolContext
     from cyrenza.tools.deal_analysis import DealAnalysisTool
     from cyrenza.tools.deal_decision import DealDecisionTool
-    from cyrenza.tools.firm_intelligence import FirmIntelligenceTool
+    from cyrenza.tools.firm_intelligence import FirmIntelligenceOperations
     from cyrenza.tools.tabular import TabularTool
 
     async with factory() as assistant_session:
@@ -543,7 +543,7 @@ async def test_acquisition_from_documents_to_firm_intelligence(
             "accepted"
         )
 
-        intelligence = await FirmIntelligenceTool().safe_execute({
+        intelligence = await FirmIntelligenceOperations().safe_execute({
             "action": "search",
             "record_types": [
                 "decision", "assumption", "benchmark", "risk", "criteria",

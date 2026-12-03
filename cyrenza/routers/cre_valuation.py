@@ -14,6 +14,7 @@ from cyrenza.app_utils import require_workspace_member
 from cyrenza.cre.valuation import ValuationInputError, review_governed_valuation
 from cyrenza.models import DealValuationRunRow
 from cyrenza.security.deal_access import require_deal_access
+from cyrenza.security.derived_access import require_analysis_evidence_access
 
 router = APIRouter(tags=["cre-valuation"])
 
@@ -70,7 +71,16 @@ async def list_valuation_runs(
             DealValuationRunRow.deal_id == deal.id,
         ).order_by(DealValuationRunRow.created_at.desc()).limit(limit)
     )).all())
-    return [_serialize(row) for row in rows]
+    visible = []
+    for row in rows:
+        try:
+            await require_analysis_evidence_access(run=row, auth=auth, session=session)
+        except HTTPException as exc:
+            if exc.status_code not in {403, 404}:
+                raise
+        else:
+            visible.append(_serialize(row))
+    return visible
 
 
 @router.get(
@@ -133,6 +143,7 @@ async def _load_run(run_id, deal, auth, session):
     run = await session.get(DealValuationRunRow, run_id)
     if run is None or run.tenant_id != auth.tenant_id or run.deal_id != deal.id:
         raise HTTPException(404, "Valuation run not found")
+    await require_analysis_evidence_access(run=run, auth=auth, session=session)
     return run
 
 

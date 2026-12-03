@@ -6,14 +6,13 @@ from pathlib import Path
 import pytest
 
 OPERATIONAL_MODULES = (
-    "scripts.audit_agent_differentiation",
     "scripts.auth0.bootstrap_workforce",
     "scripts.auth0.verify_environment",
     "scripts.backfill_document_entities",
     "scripts.check_no_dormant_flags",
-    "scripts.cre_acquisition_walk",
     "scripts.development_doctor",
     "scripts.export_openapi",
+    "scripts.evaluate_lender_assignment",
     "scripts.migrate",
     "scripts.migrate_weaviate_native_tenants",
     "scripts.onboard_design_partner",
@@ -22,6 +21,7 @@ OPERATIONAL_MODULES = (
     "scripts.postgres.seed_development_identity",
     "scripts.postgres.verify_backup_restore",
     "scripts.preflight_providers",
+    "scripts.reconcile_provider_usage",
     "scripts.run_ci",
     "scripts.run_cre_document_quality",
     "scripts.run_local",
@@ -33,6 +33,7 @@ OPERATIONAL_MODULES = (
     "scripts.verify_customer_data_release",
     "scripts.verify_firm_compounding",
     "scripts.verify_local_assistant_stream",
+    "scripts.verify_model_release",
     "scripts.verify_memory_live",
     "scripts.verify_tooluse_stream",
 )
@@ -41,6 +42,12 @@ OPERATIONAL_MODULES = (
 @pytest.mark.parametrize("module_name", OPERATIONAL_MODULES)
 def test_operational_script_imports_current_runtime(module_name: str) -> None:
     assert importlib.import_module(module_name) is not None
+
+
+def test_retired_shared_space_walkthroughs_cannot_recreate_the_removed_product() -> None:
+    root = Path(__file__).resolve().parents[1]
+    for path in ("scripts/cre_acquisition_walk.py", "scripts/seed_product_workspace.py", "scripts/seed_workspace_ui_acceptance.py"):
+        assert not (root / path).exists()
 
 
 def test_operational_scripts_never_force_internal_cre_capability_ids() -> None:

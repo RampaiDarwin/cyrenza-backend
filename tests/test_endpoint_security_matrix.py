@@ -27,7 +27,7 @@ import pytest
 
 from tests.conftest import TEST_JWT_SECRET
 from tests.conftest import auth_headers as _auth_headers
-from tests.test_protected_routers_have_auth import PUBLIC_ROUTES
+from tests.test_protected_routers_have_auth import PROVIDER_AUTH_ROUTES, PUBLIC_ROUTES
 
 _PATH_PARAM_RE = re.compile(r"\{[^}]+\}")
 
@@ -49,6 +49,8 @@ def _collect_protected_routes() -> list[tuple[str, str]]:
         for method in methods:
             if method == "HEAD":
                 continue  # FastAPI auto-adds HEAD for every GET
+            if (method, path) in PROVIDER_AUTH_ROUTES:
+                continue  # Separate live provider-auth matrix; a Cyrenza JWT is not the provider credential.
             routes.append((method, path))
     return sorted(routes)
 

@@ -21,6 +21,16 @@ from tests.conftest import auth_headers
 
 
 async def _seed_valuation(db_session, *, review_status: str = "approved"):
+    from cyrenza.models import TenantRow, UserRow, WorkspaceRow
+
+    db_session.add(TenantRow(id=f"valuation-tenant-{review_status}", name="Valuation firm", slug=f"valuation-{review_status}"))
+    await db_session.flush()
+    db_session.add(UserRow(id=f"valuation-user-{review_status}", tenant_id=f"valuation-tenant-{review_status}",
+        email=f"{review_status}@example.test", status="active", role="user"))
+    await db_session.flush()
+    db_session.add(WorkspaceRow(id=f"valuation-workspace-{review_status}", tenant_id=f"valuation-tenant-{review_status}",
+        name="Valuation", slug=f"valuation-{review_status}", owner_id=f"valuation-user-{review_status}"))
+    await db_session.flush()
     deal = DealRow(
         id=f"valuation-deal-{review_status}",
         tenant_id=f"valuation-tenant-{review_status}",
@@ -102,6 +112,53 @@ async def _seed_valuation(db_session, *, review_status: str = "approved"):
     db_session.add_all([deal, authority_work, file_row, document, field, source])
     await db_session.commit()
     return deal, authority_work, field
+
+
+@pytest.mark.asyncio
+async def test_valuation_preserves_exact_source_revocation_even_with_a_cached_work_record(db_session, mock_redis):
+    from fastapi import HTTPException
+
+    from cyrenza.auth.middleware import AuthContext
+    from cyrenza.models import WallRow
+    from cyrenza.security.derived_access import (
+        evidence_references,
+        require_analysis_evidence_access,
+        require_material_access,
+    )
+
+    deal, work, field = await _seed_valuation(db_session)
+    ctx = ToolContext(tenant_id=deal.tenant_id, workspace_id=deal.workspace_id, user_id=deal.created_by_user_id,
+        db=db_session, redis=mock_redis, deal_id=deal.id, professional_work_id=work.id)
+    arguments = {"action": "run", "valuation_date": "2026-09-08", "currency": "USD",
+        "methods": ["direct_capitalization"], "direct_capitalization": {
+            "noi_field_id": field.id, "cap_rate": "0.075", "cap_rate_basis": "Explicit controlled assumption",
+        }}
+    result = await DealValuationTool().safe_execute(arguments, ctx)
+    assert not result.is_error, result.error_message
+    identifier = result.data["run"]["valuation_run_id"]
+    run = await db_session.get(DealValuationRunRow, identifier)
+    auth = AuthContext(tenant_id=deal.tenant_id, user_id=ctx.user_id, role="user")
+    await require_analysis_evidence_access(run=run, auth=auth, session=db_session)
+    db_session.add(DealRow(id="valuation-hidden", tenant_id=deal.tenant_id, workspace_id=deal.workspace_id,
+        name="Restricted matter", deal_type="acquisition", created_by_user_id=ctx.user_id))
+    await db_session.flush()
+    db_session.add(DealDocumentRow(tenant_id=deal.tenant_id, workspace_id=deal.workspace_id,
+        deal_id="valuation-hidden", vault_file_id="valuation-file-approved", document_kind="other",
+        linked_by_user_id=ctx.user_id))
+    db_session.add(WallRow(tenant_id=deal.tenant_id, name="Restrict source document", entity_type="deal",
+        side_a_user_ids=[ctx.user_id], side_a_entity_ids=[], side_b_user_ids=[],
+        side_b_entity_ids=["valuation-hidden"], active=True))
+    await db_session.commit()
+    checked = set()
+    refs = list(evidence_references(run.source_snapshot))
+    for _ in range(2):
+        with pytest.raises(HTTPException):
+            await require_material_access(references=refs, auth=auth, session=db_session, checked=checked)
+        assert ("deal_document", "valuation-document-approved") not in checked
+    with pytest.raises(HTTPException):
+        await require_analysis_evidence_access(run=run, auth=auth, session=db_session)
+    blocked = await DealValuationTool().safe_execute(arguments, ctx)
+    assert blocked.is_error
 
 
 @pytest.mark.asyncio

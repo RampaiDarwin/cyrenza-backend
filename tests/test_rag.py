@@ -101,10 +101,11 @@ class TestChunkHierarchical:
 class TestEmbedText:
     """Tests for embedding functions with mocked OpenAI."""
 
-    @patch("openai.OpenAI")
-    def test_embed_batch_calls_openai(self, mock_openai_cls, monkeypatch):
+    @pytest.mark.asyncio
+    @patch("openai.AsyncOpenAI")
+    async def test_embed_batch_calls_openai(self, mock_openai_cls, monkeypatch):
         from cyrenza.config import get_settings
-        from cyrenza.rag.embeddings import embed_batch
+        from cyrenza.rag.embeddings import async_embed_batch
 
         monkeypatch.setattr(get_settings(), "openai_api_key", "test-key")
 
@@ -113,29 +114,32 @@ class TestEmbedText:
             MagicMock(embedding=[0.1, 0.2, 0.3]),
             MagicMock(embedding=[0.4, 0.5, 0.6]),
         ]
-        mock_openai_cls.return_value.embeddings.create.return_value = mock_response
+        mock_openai_cls.return_value.embeddings.create = AsyncMock(return_value=mock_response)
+        mock_openai_cls.return_value.close = AsyncMock()
 
-        result = embed_batch(["hello", "world"])
+        result = await async_embed_batch(["hello", "world"])
         assert len(result) == 2
         assert result[0] == [0.1, 0.2, 0.3]
         assert result[1] == [0.4, 0.5, 0.6]
         mock_openai_cls.return_value.close.assert_called_once_with()
 
-    @patch("openai.OpenAI")
-    def test_embed_text_uses_cache(self, mock_openai_cls, monkeypatch):
+    @pytest.mark.asyncio
+    @patch("openai.AsyncOpenAI")
+    async def test_embed_text_uses_cache(self, mock_openai_cls, monkeypatch):
         from cyrenza.config import get_settings
-        from cyrenza.rag.embeddings import embed_text
+        from cyrenza.rag.embeddings import async_embed_text
 
         monkeypatch.setattr(get_settings(), "openai_api_key", "test-key")
 
         mock_response = MagicMock()
         mock_response.data = [MagicMock(embedding=[0.1, 0.2, 0.3])]
-        mock_openai_cls.return_value.embeddings.create.return_value = mock_response
+        mock_openai_cls.return_value.embeddings.create = AsyncMock(return_value=mock_response)
+        mock_openai_cls.return_value.close = AsyncMock()
 
         # First call — hits OpenAI
-        result1 = embed_text("cached text for test")
+        result1 = await async_embed_text("cached text for test")
         # Second call — should use cache
-        result2 = embed_text("cached text for test")
+        result2 = await async_embed_text("cached text for test")
         assert result1 == result2
 
 

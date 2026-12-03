@@ -169,14 +169,14 @@ async def test_locked_values_and_dependents_become_stale_when_the_question_chang
 
     from cyrenza.models import TabularCellRow, TabularColumnRow
     from cyrenza.tools.base import ToolContext
-    from cyrenza.tools.review_tools import TabularAssistantTool
+    from cyrenza.tools.review_tools import TabularOperationsTool
     from tests.conftest import auth_headers
     from tests.test_api_cre_tabular import _deal_with_documents
 
     deal_id, _ = await _deal_with_documents(test_client)
     factory = test_client._transport.app.state.session_factory_test
     async with factory() as session:
-        created = await TabularAssistantTool().safe_execute(
+        created = await TabularOperationsTool().safe_execute(
             {
                 "action": "create",
                 "title": "Sources",

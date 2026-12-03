@@ -409,6 +409,26 @@ class StreamCitationBuffer:
     def citations_as_dicts(self) -> list[dict[str, Any]]:
         return [c.as_dict() for c in self.citations]
 
+    def checkpoint(self) -> dict[str, Any]:
+        """Private, JSON-safe citation state at a completed tool boundary."""
+        from dataclasses import asdict
+
+        return {"pending": self._pending, "citations": [asdict(citation) for citation in self.citations]}
+
+    @classmethod
+    def from_checkpoint(cls, checkpoint: dict[str, Any]) -> StreamCitationBuffer:
+        buffer = cls()
+        buffer._pending = str(checkpoint.get("pending") or "")
+        for values in checkpoint.get("citations", []):
+            citation = InlineCitation(**values)
+            state = buffer._state.get(citation.kind)
+            if state is None or citation.ordinal != state.next_ordinal or citation.marker_id in state.citations:
+                raise ValueError("Invalid saved citation sequence")
+            state.citations[citation.marker_id] = citation
+            state.next_ordinal += 1
+            buffer._first_appearance.append((citation.kind, citation.marker_id))
+        return buffer
+
     # ------------------------------------------------------------------
     # Orphan detection helpers (Phase 1 step 10 of the remediation plan).
     # ------------------------------------------------------------------

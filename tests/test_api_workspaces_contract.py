@@ -1,341 +1,130 @@
-"""Workspace read-model and membership contract tests."""
-
+"""Shared Spaces are retired; private account context remains isolated."""
 from __future__ import annotations
 
 import pytest
+from sqlalchemy import select
 
+from cyrenza.models import UserRow, WorkspaceMemberRow, WorkspaceRow
 from tests.conftest import auth_headers
-
-
-async def _session_factory(test_client):
-    return test_client._transport.app.state.session_factory_test
+from tests.test_rls_production import real_db  # noqa: F401
 
 
 @pytest.mark.asyncio
-async def test_workspace_contract_is_complete_and_owner_is_listed(test_client):
-    response = await test_client.get("/v1/workspaces", headers=auth_headers())
-    assert response.status_code == 200, response.text
-    assert len(response.json()) == 1
-
-    workspace = response.json()[0]
-    assert workspace == {
-        "workspace_id": "test-ws-001",
-        "name": "Test Workspace",
-        "slug": "test-workspace",
-        "description": None,
-        "shared": False,
-        "is_personal": True,
-        "owner_id": "test-user-123",
-        "owner_email": "test@cyrenza.com",
-        "member_count": 1,
-        "document_count": 0,
-        "artifact_count": 0,
-        "is_archived": False,
-        "user_role": "owner",
-        "settings": {},
-        "created_at": workspace["created_at"],
-        "updated_at": workspace["updated_at"],
-    }
-
-    members = await test_client.get(
-        "/v1/workspaces/test-ws-001/members",
-        headers=auth_headers(),
-    )
-    assert members.status_code == 200, members.text
-    assert members.json()[0] == {
-        "user_id": "test-user-123",
-        "email": "test@cyrenza.com",
-        "name": "testuser",
-        "role": "owner",
-        "status": "active",
-        "is_active": True,
-        "joined_at": members.json()[0]["joined_at"],
-    }
-
-
-@pytest.mark.asyncio
-async def test_non_admin_lists_only_permitted_workspaces(test_client):
-    from cyrenza.models import UserRow, WorkspaceMemberRow, WorkspaceRow
-
-    factory = await _session_factory(test_client)
-    async with factory() as session:
-        session.add_all(
-            [
-                UserRow(
-                    id="workspace-user",
-                    tenant_id="test-tenant-456",
-                    email="workspace-user@cyrenza.com",
-                    username="workspace-user",
-                    role="user",
-                    status="active",
-                ),
-                WorkspaceRow(
-                    id="permitted-ws",
-                    tenant_id="test-tenant-456",
-                    name="Permitted",
-                    slug="permitted",
-                    owner_id="test-user-123",
-                ),
-                WorkspaceRow(
-                    id="hidden-ws",
-                    tenant_id="test-tenant-456",
-                    name="Hidden",
-                    slug="hidden",
-                    owner_id="test-user-123",
-                ),
-            ]
-        )
-        await session.flush()
-        session.add(
-            WorkspaceMemberRow(
-                tenant_id="test-tenant-456",
-                workspace_id="permitted-ws",
-                user_id="workspace-user",
-                role="viewer",
-            )
-        )
-        await session.commit()
-
-    response = await test_client.get(
-        "/v1/workspaces",
-        headers=auth_headers(user_id="workspace-user", role="user"),
-    )
-    assert response.status_code == 200, response.text
-    assert [workspace["workspace_id"] for workspace in response.json()] == [
-        "permitted-ws",
-    ]
-    assert response.json()[0]["user_role"] == "viewer"
-
-
-@pytest.mark.asyncio
-async def test_member_creation_returns_the_real_member_contract(test_client):
-    from cyrenza.models import UserRow
-
-    factory = await _session_factory(test_client)
-    async with factory() as session:
-        session.add(
-            UserRow(
-                id="approver-user",
-                tenant_id="test-tenant-456",
-                email="Approver@Cyrenza.com",
-                username="Approver",
-                role="user",
-                status="active",
-            )
-        )
-        await session.commit()
-
-    shared = await test_client.post(
-        "/v1/workspaces",
-        headers=auth_headers(),
-        json={"name": "Acquisitions"},
-    )
-    assert shared.status_code == 201, shared.text
-    workspace_id = shared.json()["workspace_id"]
-
-    response = await test_client.post(
-        f"/v1/workspaces/{workspace_id}/members",
-        headers=auth_headers(),
-        json={"email": "approver@cyrenza.com", "role": "editor"},
-    )
-    assert response.status_code == 201, response.text
-    member = response.json()
-    assert member == {
-        "user_id": "approver-user",
-        "email": "Approver@Cyrenza.com",
-        "name": "Approver",
-        "role": "editor",
-        "status": "active",
-        "is_active": True,
-        "joined_at": member["joined_at"],
-    }
-
-
-@pytest.mark.asyncio
-async def test_personal_workspace_is_single_user_even_for_firm_admin(test_client):
-    from cyrenza.models import UserRow, WorkspaceRow
-
-    factory = await _session_factory(test_client)
-    async with factory() as session:
-        session.add_all([
-            UserRow(
-                id="other-person",
-                tenant_id="test-tenant-456",
-                email="other@cyrenza.com",
-                username="Other",
-                role="user",
-                status="active",
-            ),
-            WorkspaceRow(
-                id="other-personal",
-                tenant_id="test-tenant-456",
-                name="Other's Workspace",
-                slug="other-personal",
-                owner_id="other-person",
-                is_personal=True,
-            ),
+@pytest.mark.parametrize("role", ["user", "admin", "owner"])
+async def test_private_context_never_lists_or_opens_shared_or_other_private_storage(test_client, role):
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as db:
+        db.add(UserRow(id="private-owner", tenant_id="test-tenant-456", email="private@example.test", status="active"))
+        await db.flush()
+        db.add_all([
+            WorkspaceRow(id="other-private", tenant_id="test-tenant-456", name="Private", slug="other-private", owner_id="private-owner", is_personal=True),
+            WorkspaceRow(id="old-shared", tenant_id="test-tenant-456", name="Historical", slug="old-shared", owner_id="test-user-123", is_personal=False),
         ])
-        await session.commit()
-
-    add = await test_client.post(
-        "/v1/workspaces/test-ws-001/members",
-        headers=auth_headers(),
-        json={"email": "other@cyrenza.com", "role": "editor"},
-    )
-    assert add.status_code == 409
-    assert add.json()["detail"] == "A personal workspace cannot have members"
-
-    other_personal = await test_client.get(
-        "/v1/workspaces/other-personal",
-        headers=auth_headers(),
-    )
-    assert other_personal.status_code == 403
-
-    visible = await test_client.get("/v1/workspaces", headers=auth_headers())
-    assert visible.status_code == 200
-    assert "other-personal" not in {
-        row["workspace_id"] for row in visible.json()
-    }
-
+        await db.flush()
+        db.add(WorkspaceMemberRow(tenant_id="test-tenant-456", workspace_id="other-private", user_id="test-user-123", role="editor"))
+        await db.commit()
+    response = await test_client.get("/v1/workspaces", headers=auth_headers(role=role))
+    assert response.status_code == 200, response.text
+    assert [row["workspace_id"] for row in response.json()] == ["test-ws-001"]
+    assert response.json()[0]["is_personal"]
+    assert not {"shared", "member_count", "owner_email"} & response.json()[0].keys()
+    for identifier in ("other-private", "old-shared"):
+        denied = await test_client.get(f"/v1/workspaces/{identifier}", headers=auth_headers(role=role))
+        assert denied.status_code == 404
+    own = await test_client.get("/v1/workspaces/test-ws-001", headers=auth_headers(role=role))
+    assert own.status_code == 200
+    async with factory() as db:
+        assert await db.get(WorkspaceRow, "old-shared") is not None  # no silent data deletion
+        assert len((await db.scalars(select(WorkspaceMemberRow).where(WorkspaceMemberRow.workspace_id == "other-private"))).all()) == 1
 
 @pytest.mark.asyncio
-async def test_shared_workspace_membership_does_not_move_personal_work(test_client):
-    from cyrenza.models import UserRow, WorkspaceRow
+@pytest.mark.parametrize("method,path", [
+    ("POST","/v1/workspaces"), ("PATCH","/v1/workspaces/test-ws-001"),
+    ("POST","/v1/workspaces/test-ws-001/archive"), ("POST","/v1/workspaces/test-ws-001/restore"),
+    ("GET","/v1/workspaces/test-ws-001/settings"), ("PUT","/v1/workspaces/test-ws-001/settings"),
+    ("GET","/v1/workspaces/test-ws-001/members"), ("POST","/v1/workspaces/test-ws-001/members"),
+    ("PATCH","/v1/workspaces/test-ws-001/members/other"), ("DELETE","/v1/workspaces/test-ws-001/members/other"),
+    ("POST","/v1/workspaces/test-ws-001/transfer-ownership"),
+])
+async def test_shared_space_management_is_physically_unmounted(test_client, method, path):
+    response = await test_client.request(method, path, headers=auth_headers(), json={})
+    assert response.status_code in {404, 405}, response.text
 
-    factory = await _session_factory(test_client)
-    async with factory() as session:
-        session.add_all([
-            UserRow(
-                id="collaborator",
-                tenant_id="test-tenant-456",
-                email="collaborator@cyrenza.com",
-                username="Collaborator",
-                role="user",
-                status="active",
-            ),
-            WorkspaceRow(
-                id="collaborator-personal",
-                tenant_id="test-tenant-456",
-                name="Collaborator's Workspace",
-                slug="collaborator-personal",
-                owner_id="collaborator",
-                is_personal=True,
-            ),
-        ])
-        await session.commit()
-
-    shared = await test_client.post(
-        "/v1/workspaces",
-        headers=auth_headers(),
-        json={"name": "Capital Markets"},
-    )
-    workspace_id = shared.json()["workspace_id"]
-    added = await test_client.post(
-        f"/v1/workspaces/{workspace_id}/members",
-        headers=auth_headers(),
-        json={"email": "collaborator@cyrenza.com", "role": "viewer"},
-    )
-    assert added.status_code == 201, added.text
-
-    visible = await test_client.get(
-        "/v1/workspaces",
-        headers=auth_headers(user_id="collaborator", role="user"),
-    )
-    assert visible.status_code == 200
-    assert {row["workspace_id"] for row in visible.json()} == {
-        "collaborator-personal",
-        workspace_id,
-    }
-
-    changed = await test_client.patch(
-        f"/v1/workspaces/{workspace_id}/members/collaborator",
-        headers=auth_headers(),
-        json={"role": "editor"},
-    )
-    assert changed.status_code == 200, changed.text
-    assert changed.json()["role"] == "editor"
-
-    removed = await test_client.delete(
-        f"/v1/workspaces/{workspace_id}/members/collaborator",
-        headers=auth_headers(),
-    )
-    assert removed.status_code == 204, removed.text
-    visible_after = await test_client.get(
-        "/v1/workspaces",
-        headers=auth_headers(user_id="collaborator", role="user"),
-    )
-    assert [row["workspace_id"] for row in visible_after.json()] == [
-        "collaborator-personal",
-    ]
+def test_private_context_contract_has_no_shared_space_mutations(test_client):
+    app = test_client._transport.app
+    paths = app.openapi()["paths"]
+    assert set(paths["/v1/workspaces"]) == {"get"}
+    assert set(paths["/v1/workspaces/{workspace_id}"]) == {"get"}
+    assert paths["/v1/workspaces"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]["items"]["$ref"].endswith("/WorkspaceResponse")
+    schemas = app.openapi()["components"]["schemas"]
+    assert not {"WorkspaceCreate","WorkspaceMemberCreate","WorkspaceOwnershipTransfer","WorkspaceLifecycleResponse"} & schemas.keys()
+    assert not any(getattr(route, "endpoint", None).__name__ == "create_workspace" for route in app.routes if getattr(route, "endpoint", None))
 
 
+@pytest.mark.real_db
 @pytest.mark.asyncio
-async def test_shared_workspace_ownership_archive_and_restore(test_client):
-    from cyrenza.models import UserRow
+async def test_postgres_private_context_remains_owner_only_after_shared_space_retirement(real_db):  # noqa: F811
+    import os
+    import uuid
 
-    factory = await _session_factory(test_client)
-    async with factory() as session:
-        session.add(UserRow(
-            id="workspace-successor",
-            tenant_id="test-tenant-456",
-            email="successor@cyrenza.com",
-            username="Successor",
-            role="user",
-            status="active",
-        ))
-        await session.commit()
+    from fastapi import HTTPException
+    from sqlalchemy import delete
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-    shared = await test_client.post(
-        "/v1/workspaces",
-        headers=auth_headers(),
-        json={"name": "Asset Management"},
-    )
-    workspace_id = shared.json()["workspace_id"]
-    transfer = await test_client.post(
-        f"/v1/workspaces/{workspace_id}/transfer-ownership",
-        headers=auth_headers(),
-        json={"user_id": "workspace-successor"},
-    )
-    assert transfer.status_code == 200, transfer.text
-    assert transfer.json()["owner_id"] == "workspace-successor"
+    from cyrenza.auth.middleware import AuthContext
+    from cyrenza.db import TenantWorkerSession, clear_current_tenant, set_current_tenant
+    from cyrenza.models import InvitationRow, TenantRow
+    from cyrenza.routers.workspaces import get_workspace, list_workspaces
 
-    archived = await test_client.post(
-        f"/v1/workspaces/{workspace_id}/archive",
-        headers=auth_headers(),
-    )
-    assert archived.status_code == 200, archived.text
-    assert workspace_id not in {
-        row["workspace_id"]
-        for row in (await test_client.get(
-            "/v1/workspaces", headers=auth_headers(),
-        )).json()
-    }
-    archived_list = await test_client.get(
-        "/v1/workspaces?include_archived=true",
-        headers=auth_headers(),
-    )
-    archived_workspace = next(
-        row for row in archived_list.json()
-        if row["workspace_id"] == workspace_id
-    )
-    assert archived_workspace["is_archived"] is True
-
-    restored = await test_client.post(
-        f"/v1/workspaces/{workspace_id}/restore",
-        headers=auth_headers(),
-    )
-    assert restored.status_code == 200, restored.text
-    assert restored.json()["status"] == "restored"
-
-
-def test_workspace_openapi_responses_are_typed(test_client):
-    schema = test_client._transport.app.openapi()
-    paths = schema["paths"]
-    assert paths["/v1/workspaces"]["get"]["responses"]["200"]["content"][
-        "application/json"
-    ]["schema"]["items"]["$ref"].endswith("/WorkspaceResponse")
-    assert paths["/v1/workspaces/{workspace_id}/members"]["get"]["responses"][
-        "200"
-    ]["content"]["application/json"]["schema"]["items"]["$ref"].endswith(
-        "/WorkspaceMemberResponse"
-    )
+    # Explicitly provision the migrated schema and restricted test roles. Do
+    # not depend on a previous test's grants, which a schema reset removes.
+    admin_url = os.environ.get("CYRENZA_TEST_DB_URL", "")
+    worker_url = os.environ.get("CYRENZA_WORKER_TEST_DB_URL", "")
+    if not admin_url or not worker_url:
+        pytest.skip("Explicit isolated administrator and worker URLs are required")
+    if "test" not in (make_url(admin_url).database or "") or make_url(worker_url).database != make_url(admin_url).database:
+        pytest.fail("Only the same explicitly isolated test database is permitted")
+    admin = create_async_engine(admin_url)
+    worker = create_async_engine(worker_url)
+    admin_factory = async_sessionmaker(admin, expire_on_commit=False)
+    factory = async_sessionmaker(worker, class_=TenantWorkerSession, expire_on_commit=False)
+    tenant = f"space-removal-{uuid.uuid4().hex[:10]}"
+    owner, colleague = f"owner-{tenant}", f"other-{tenant}"
+    try:
+        async with admin_factory() as db:
+            # The frozen baseline's column may retain historical data. No
+            # runtime invitation model or access decision may use it.
+            assert "workspace_assignments" not in InvitationRow.__table__.columns
+            db.add(TenantRow(id=tenant, name="Controlled firm", slug=tenant))
+            await db.flush()
+            db.add_all([UserRow(id=uid, tenant_id=tenant, email=f"{uid}@example.test", role="user", status="active") for uid in (owner, colleague)])
+            await db.flush()
+            db.add_all([
+                WorkspaceRow(id=f"p-{owner}", tenant_id=tenant, owner_id=owner, name="Private", slug="private", is_personal=True),
+                WorkspaceRow(id=f"p-{colleague}", tenant_id=tenant, owner_id=colleague, name="Colleague", slug="colleague", is_personal=True),
+                WorkspaceRow(id=f"s-{tenant}", tenant_id=tenant, owner_id=owner, name="Historical", slug="historical", is_personal=False),
+            ])
+            await db.flush()
+            db.add(WorkspaceMemberRow(tenant_id=tenant, workspace_id=f"p-{owner}", user_id=colleague, role="admin"))
+            await db.commit()
+        set_current_tenant(tenant)
+        async with factory() as db:
+            for role in ("user", "admin", "owner"):
+                auth = AuthContext(tenant_id=tenant, user_id=colleague, role=role)
+                visible = await list_workspaces(auth=auth, session=db, limit=100, after=None)
+                assert [row["workspace_id"] for row in visible] == [f"p-{colleague}"]
+                for forbidden in (f"p-{owner}", f"s-{tenant}"):
+                    with pytest.raises(HTTPException) as exc:
+                        await get_workspace(workspace_id=forbidden, auth=auth, session=db)
+                    assert exc.value.status_code == 404
+            assert (await get_workspace(workspace_id=f"p-{colleague}", auth=auth, session=db))["is_personal"]
+    finally:
+        clear_current_tenant()
+        async with admin_factory() as db:
+            for model in (WorkspaceMemberRow, WorkspaceRow, UserRow):
+                await db.execute(delete(model).where(model.tenant_id == tenant))
+            await db.execute(delete(TenantRow).where(TenantRow.id == tenant))
+            await db.commit()
+        await worker.dispose()
+        await admin.dispose()

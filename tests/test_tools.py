@@ -93,6 +93,7 @@ class TestWebSearch:
         mock_response.raise_for_status = MagicMock()
 
         with patch("cyrenza.tools.web_search.get_settings") as mock_settings:
+            mock_settings.return_value.parallel_api_key = ""
             mock_settings.return_value.serper_api_key = "test-key"
             with patch("cyrenza.tools.web_search.httpx.AsyncClient") as mock_client_cls:
                 mock_client = AsyncMock()
@@ -113,6 +114,7 @@ class TestWebSearch:
         ctx = _make_ctx(db_session, mock_redis)
 
         with patch("cyrenza.tools.web_search.get_settings") as mock_settings:
+            mock_settings.return_value.parallel_api_key = ""
             mock_settings.return_value.serper_api_key = ""
             result = await tool.execute({"query": "test"}, ctx)
 

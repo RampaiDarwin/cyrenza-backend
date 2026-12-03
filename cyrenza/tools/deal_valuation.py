@@ -5,11 +5,14 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+from fastapi import HTTPException
 from sqlalchemy import select
 
+from cyrenza.auth.middleware import AuthContext
 from cyrenza.cre.professional_work import ensure_deal_production_work
 from cyrenza.cre.valuation import ValuationInputError, execute_governed_valuation
 from cyrenza.models import DealRow, DealValuationRunRow
+from cyrenza.security.derived_access import require_analysis_evidence_access
 from cyrenza.tools.authorization import ToolAuthorizationRequirement
 from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
@@ -67,6 +70,7 @@ class DealValuationTool(BaseTool):
         return ToolAuthorizationRequirement("editor", "run_analysis")
 
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+        auth = AuthContext(tenant_id=ctx.tenant_id, user_id=ctx.user_id, role=ctx.tenant_role)
         deal = await _deal(ctx)
         if deal is None:
             return ToolResult.error("An active Deal is required.", code=ErrorCode.VALIDATION)
@@ -106,8 +110,17 @@ class DealValuationTool(BaseTool):
                 DealValuationRunRow.deal_id == deal.id,
                 DealValuationRunRow.tenant_id == ctx.tenant_id,
             ).order_by(DealValuationRunRow.created_at.desc()).limit(limit))).all())
+            visible = []
+            for candidate in rows:
+                try:
+                    await require_analysis_evidence_access(run=candidate, auth=auth, session=ctx.db)
+                except HTTPException as exc:
+                    if exc.status_code not in {403, 404}:
+                        raise
+                else:
+                    visible.append(_run(candidate))
             return ToolResult.success({
-                "count": len(rows), "runs": [_run(row) for row in rows],
+                "count": len(visible), "runs": visible,
             })
         if action == "get":
             row = await ctx.db.scalar(select(DealValuationRunRow).where(
@@ -117,6 +130,7 @@ class DealValuationTool(BaseTool):
             ))
             if row is None:
                 return ToolResult.error("Valuation run not found.", code=ErrorCode.NOT_FOUND)
+            await require_analysis_evidence_access(run=row, auth=auth, session=ctx.db)
             return ToolResult.success({"run": _run(row)})
         if action == "run":
             try:

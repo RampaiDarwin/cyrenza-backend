@@ -9,7 +9,7 @@ The public stream deliberately contains only:
 
 * message identity and streamed prose;
 * exact citations;
-* quiet, human-readable activity while substantial work runs;
+* Assistant-authored prose, never automatic tool-status narration;
 * deliberate professional results (Tabular, documents and resources);
 * authenticated user actions;
 * conversation titles, warnings, errors and completion.
@@ -24,7 +24,8 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing
 from typing import Any
 
 PUBLIC_EVENT_TYPES = frozenset(
@@ -32,7 +33,6 @@ PUBLIC_EVENT_TYPES = frozenset(
         "message_start",
         "text_delta",
         "citation",
-        "activity",
         "result",
         "user_action",
         "conversation_title",
@@ -123,14 +123,20 @@ def _public_citation(value: Any) -> dict[str, Any] | None:
 
 
 async def project_public_stream(
-    inner: AsyncIterator[bytes],
-) -> AsyncIterator[bytes]:
+    inner: AsyncGenerator[bytes, None],
+    *, material_references: set[tuple[str, str]] | None = None,
+) -> AsyncGenerator[bytes, None]:
+    async with aclosing(inner):
+        async for frame in _project_public_stream(inner, material_references):
+            yield frame
+
+
+async def _project_public_stream(inner: AsyncIterator[bytes], material_references=None) -> AsyncIterator[bytes]:
     """Project private pipeline frames into the stable workspace contract."""
 
-    activity_labels: dict[str, str] = {}
-    public_activity_ids: dict[str, str] = {}
     seen_citations: set[str] = set()
     stop_reason = "end_turn"
+    response_metadata: dict[str, Any] = {}
 
     async for raw_frame in inner:
         parsed = _parse_frame(raw_frame)
@@ -140,6 +146,12 @@ async def project_public_stream(
             continue
         event_type, event_id, data = parsed
         stream_id = str(data.get("stream_id") or "")
+        if material_references is not None:
+            from cyrenza.security.derived_access import evidence_references
+
+            material_references.update(evidence_references({
+                "_authorization_references": data.get("_authorization_references") or [],
+            }))
 
         if event_type == "message_start":
             raw_message = data.get("message")
@@ -190,67 +202,12 @@ async def project_public_stream(
         if event_type == "content_block_stop":
             continue
 
-        if event_type == "tool_executing":
-            private_activity_id = str(data.get("tool_use_id") or "")
-            label = str(data.get("display_label") or "Cyrenza is working")[:240]
-            if private_activity_id:
-                activity_id = public_activity_ids.setdefault(
-                    private_activity_id,
-                    f"activity-{uuid.uuid4()}",
-                )
-                activity_labels[private_activity_id] = label
-                yield _frame(
-                    "activity",
-                    event_id,
-                    {
-                        "stream_id": stream_id,
-                        "activity_id": activity_id,
-                        "status": "running",
-                        "label": label,
-                    },
-                )
-            continue
-
-        if event_type == "tool_progress":
-            private_activity_id = str(data.get("tool_use_id") or "")
-            if not private_activity_id:
-                continue
-            activity_id = public_activity_ids.setdefault(
-                private_activity_id,
-                f"activity-{uuid.uuid4()}",
-            )
-            progress: dict[str, Any] = {
-                "stream_id": stream_id,
-                "activity_id": activity_id,
-                "status": "running",
-                "label": activity_labels.get(private_activity_id, "Cyrenza is working"),
-            }
-            percent = data.get("percent")
-            if isinstance(percent, (int, float)) and not isinstance(percent, bool):
-                progress["progress"] = max(0.0, min(100.0, float(percent)))
-            yield _frame("activity", event_id, progress)
+        if event_type in {"tool_executing", "tool_progress"}:
+            # These are private execution signals, not a second speaking voice.
+            # Result synchronization has its own authorized resource stream.
             continue
 
         if event_type == "tool_result":
-            private_activity_id = str(data.get("tool_use_id") or "")
-            activity_id = public_activity_ids.get(private_activity_id, "")
-            label = str(
-                data.get("display_label") or activity_labels.get(private_activity_id) or "Cyrenza completed the work"
-            )[:240]
-            if activity_id:
-                yield _frame(
-                    "activity",
-                    event_id,
-                    {
-                        "stream_id": stream_id,
-                        "activity_id": activity_id,
-                        "status": "failed" if bool(data.get("is_error")) else "completed",
-                        "label": label,
-                    },
-                )
-                activity_labels.pop(private_activity_id, None)
-                public_activity_ids.pop(private_activity_id, None)
-
             from cyrenza.pipeline.presentation import (
                 normalize_assistant_document,
                 normalize_assistant_presentation,
@@ -316,6 +273,9 @@ async def project_public_stream(
             continue
 
         if event_type == "message_delta":
+            from cyrenza.pipeline.presentation import project_assistant_message_metadata
+
+            response_metadata = project_assistant_message_metadata(data.get("response_metadata"))
             raw_delta = data.get("delta")
             delta = raw_delta if isinstance(raw_delta, dict) else {}
             stop_reason = str(delta.get("stop_reason") or stop_reason)
@@ -370,13 +330,15 @@ async def project_public_stream(
             continue
 
         if event_type in {"stream_error", "error"}:
+            raw_error = data.get('error_message')
             yield _frame(
                 "stream_error",
                 event_id,
                 {
                     "stream_id": stream_id,
                     "error_code": str(data.get("error_code") or "STREAM_ERROR")[:80],
-                    "error_message": str(data.get("error_message") or "The response was interrupted.")[:500],
+                    "error_message": raw_error.strip()[:500] if isinstance(raw_error, str) and raw_error.strip()
+                        else "The response was interrupted.",
                     "recoverable": bool(data.get("recoverable")),
                     "partial_content": bool(data.get("partial_content")),
                     **(
@@ -392,7 +354,8 @@ async def project_public_stream(
             yield _frame(
                 "message_stop",
                 event_id,
-                {"stream_id": stream_id, "stop_reason": stop_reason},
+                {"stream_id": stream_id, "stop_reason": stop_reason,
+                 **({"metadata": response_metadata} if response_metadata else {})},
             )
             continue
 

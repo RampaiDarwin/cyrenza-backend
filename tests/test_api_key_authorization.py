@@ -101,6 +101,14 @@ def test_write_scope_includes_read_for_same_resource():
     assert required == "deals:read"
 
 
+@pytest.mark.parametrize("method,path",[("POST","/v1/workspaces"),("POST","/v1/workspaces/w/members"),
+    ("PATCH","/v1/workspaces/w/settings"),("DELETE","/v1/workspaces/w/members/u")])
+def test_deal_write_service_key_does_not_grant_workspace_administration(method,path):
+    with pytest.raises(HTTPException) as exc:
+        authorize_api_key_request(scopes=["deals:write"],method=method,path=path)
+    assert exc.value.status_code==403
+
+
 def test_read_scope_cannot_mutate():
     with pytest.raises(HTTPException) as exc:
         authorize_api_key_request(
@@ -109,6 +117,31 @@ def test_read_scope_cannot_mutate():
             path="/v1/deals",
         )
     assert "deals:write" in str(exc.value.detail)
+
+
+@pytest.mark.parametrize("path", [
+    "/v1/deals/d/analysis/runs/r/review",
+    "/v1/deals/d/valuation/runs/r/review",
+    "/v1/deals/d/decision-packages/p/checkpoints/c",
+    "/v1/deals/d/decision-packages/p/finalize",
+    "/v1/deals/d/production-deliverables/o/versions/v/review-sessions",
+    "/v1/deals/d/production-deliverables/o/versions/v/acceptance",
+    "/v1/deals/d/policy-evaluations/e/exceptions/x/decision",
+    "/v1/firm-intelligence/precedent/d/publish",
+    "/v1/firm-intelligence/standard-candidates/c/decision",
+    "/v1/firm-intelligence/standard-candidates/c/promote",
+])
+@pytest.mark.parametrize("method", ["POST", "PATCH", "DELETE"])
+def test_machine_write_scope_cannot_exercise_reserved_professional_authority(path, method):
+    with pytest.raises(HTTPException) as denied:
+        authorize_api_key_request(scopes=sorted(API_KEY_SCOPES), method=method, path=path)
+    assert denied.value.status_code == 403
+    assert "human principal" in denied.value.detail
+
+
+def test_machine_can_still_request_analysis_without_approving_it():
+    assert authorize_api_key_request(scopes=["deals:write"], method="POST",
+        path="/v1/deals/d/analysis/runs") == "deals:write"
 
 
 def test_scope_for_one_product_cannot_access_another():

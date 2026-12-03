@@ -315,9 +315,9 @@ async def _observed_result(
                 DocumentCandidateFactSourceRow.candidate_fact_id.in_(candidate_ids),
             )
         )).all()) if candidate_ids else []
-        source_by_candidate = {
-            source.candidate_fact_id: source for source in sources
-        }
+        sources_by_candidate: dict[str, list[DocumentCandidateFactSourceRow]] = {}
+        for source in sources:
+            sources_by_candidate.setdefault(source.candidate_fact_id, []).append(source)
         exceptions = list((await session.scalars(
             select(DealProductionExceptionRow).where(
                 DealProductionExceptionRow.deal_document_id == document_id,
@@ -332,7 +332,10 @@ async def _observed_result(
 
         observed_candidates = []
         for candidate in candidates:
-            source = source_by_candidate.get(candidate.id)
+            source = _primary_observation_source(
+                candidate,
+                sources_by_candidate.get(candidate.id, []),
+            )
             observed_candidates.append({
                 "canonical_key": candidate.canonical_key,
                 "value": candidate.value,
@@ -374,6 +377,33 @@ async def _observed_result(
                 ),
             }
         return observed
+
+
+def _primary_observation_source(candidate, sources):
+    """Choose the source that actually establishes the candidate value.
+
+    A deterministic rent-period candidate can retain supporting term and
+    adjacent-period nodes. Database row order is not professional provenance;
+    re-derive the primary source from the field/value relationship.
+    """
+    if candidate.extraction_method.startswith("deterministic_lease_"):
+        from cyrenza.cre.lease_economics import validate_lease_observation
+
+        for source in sources:
+            value, _currency = validate_lease_observation(
+                canonical_key=candidate.canonical_key,
+                value=candidate.value,
+                quoted_text=source.quoted_text or "",
+            )
+            if _observation_values_equal(value, candidate.value):
+                return source
+    return min(sources, key=lambda source: source.id) if sources else None
+
+
+def _observation_values_equal(left, right) -> bool:
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        return float(left) == float(right)
+    return left == right
 
 
 def _source_path(manifest_path: Path, case: dict[str, Any]) -> Path:

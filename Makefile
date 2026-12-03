@@ -5,7 +5,7 @@ COMPOSE ?= docker compose
 FRONTEND ?= ../Cyrenza-Platform-Vite
 CONFIRM ?=
 
-.PHONY: help doctor infra-up infra-down infra-logs postgres-up postgres-down \
+.PHONY: help doctor doctor-backend infra-up infra-down infra-logs postgres-up postgres-down \
 	db-rebuild migrate dev contracts-check contracts-update test ci ci-fast \
 	ci-list ci-install-hooks
 
@@ -15,6 +15,9 @@ help: ## Show the supported local engineering commands
 
 doctor: ## Verify the local toolchain, database identities, baseline, and frontend contract
 	$(UV) run python -m scripts.development_doctor --frontend $(FRONTEND)
+
+doctor-backend: ## Verify the backend workstation without the sibling frontend
+	$(UV) run --locked python -m scripts.development_doctor --backend-only
 
 infra-up: ## Start Redis, Weaviate, MinIO, and ClamAV (not PostgreSQL)
 	$(COMPOSE) up -d redis weaviate minio clamav
@@ -48,7 +51,7 @@ contracts-update: ## Review, lock, copy, regenerate, and validate the backend/fr
 	$(UV) run python -m scripts.sync_frontend_contract --frontend $(FRONTEND) --update
 
 test: ## Run the isolated backend unit suite; real infrastructure requires explicit CI gates
-	$(UV) run pytest tests/ -m "not integration and not chaos and not real_db and not real_redis and not e2e"
+	$(UV) run --locked --extra dev pytest tests/ -m "not integration and not chaos and not real_db and not real_redis and not real_weaviate and not vault_infra and not e2e"
 
 ci: ## Run all local PR-tier gates
 	$(UV) run python scripts/run_ci.py --full

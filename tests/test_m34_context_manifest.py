@@ -180,7 +180,13 @@ class TestConversationDetailKeepsManifestPrivate:
                     role="assistant",
                     content="Here is the analysis.",
                     sequence=1,
-                    metadata_={"context_manifest": manifest},
+                    metadata_={
+                        "context_manifest": manifest,
+                        "context_receipt": {
+                            "source_id": "secret-file-id",
+                            "content_hash": "a" * 64,
+                        },
+                    },
                 )
             )
             await session.commit()
@@ -192,7 +198,9 @@ class TestConversationDetailKeepsManifestPrivate:
         assert resp.status_code == 200
         msg = next(m for m in resp.json()["messages"] if m["message_id"] == "msg-m34-asst")
         assert "context_manifest" not in msg
+        assert "context_receipt" not in msg
         assert "metadata" not in msg
+        assert "secret-file-id" not in resp.text
         assert "Q3.pdf" not in resp.text
         assert "Preferences" not in resp.text
 
@@ -233,3 +241,104 @@ class TestConversationDetailKeepsManifestPrivate:
         msg = next(m for m in resp.json()["messages"] if m["message_id"] == "msg-m34-none")
         assert "context_manifest" not in msg
         assert "metadata" not in msg
+
+    @pytest.mark.asyncio
+    async def test_user_instruction_context_receipt_remains_private(self, test_client):
+        from cyrenza.models import ConversationRow, MessageRow
+
+        factory = test_client._transport.app.state.session_factory_test
+        async with factory() as session:
+            session.add(ConversationRow(
+                id="conv-private-receipt",
+                tenant_id="test-tenant-456",
+                workspace_id="test-ws-001",
+                user_id="test-user-123",
+                title="Private receipt",
+            ))
+            session.add(MessageRow(
+                id="msg-private-receipt",
+                conversation_id="conv-private-receipt",
+                tenant_id="test-tenant-456",
+                role="user",
+                content="Review the lease.",
+                sequence=1,
+                metadata_={
+                    "context_receipt": {
+                        "source_id": "private-source-id",
+                        "content_hash": "c" * 64,
+                    },
+                },
+            ))
+            await session.commit()
+
+        response = await test_client.get(
+            "/v1/conversations/conv-private-receipt",
+            headers=auth_headers(),
+        )
+        assert response.status_code == 200
+        assert "private-source-id" not in response.text
+        assert "context_receipt" not in response.text
+
+    @pytest.mark.asyncio
+    async def test_stale_result_is_visible_without_disclosing_private_receipt(
+        self, test_client,
+    ):
+        from cyrenza.models import ConversationRow, MessageRow
+
+        factory = test_client._transport.app.state.session_factory_test
+        async with factory() as session:
+            session.add(ConversationRow(
+                id="conv-stale-result",
+                tenant_id="test-tenant-456",
+                workspace_id="test-ws-001",
+                user_id="test-user-123",
+                title="Stale result",
+            ))
+            session.add(MessageRow(
+                id="msg-stale-result",
+                conversation_id="conv-stale-result",
+                tenant_id="test-tenant-456",
+                role="assistant",
+                content="The prior result.",
+                sequence=1,
+                metadata_={
+                    "stale": True,
+                    "stale_reason": "A source used for this result has a newer version.",
+                    "context_receipt": {"source_id": "private-source-id"},
+                },
+            ))
+            await session.commit()
+
+        response = await test_client.get(
+            "/v1/conversations/conv-stale-result",
+            headers=auth_headers(),
+        )
+        message = response.json()["messages"][0]
+        assert message["metadata"] == {
+            "stale": True,
+            "stale_reason": "A source used for this result has a newer version.",
+        }
+        assert "private-source-id" not in response.text
+
+    @pytest.mark.asyncio
+    async def test_interrupted_saved_document_does_not_look_like_completed_work(self, test_client):
+        from cyrenza.models import ConversationRow, MessageRow
+
+        factory = test_client._transport.app.state.session_factory_test
+        async with factory() as session:
+            session.add(ConversationRow(id="conv-incomplete-document", tenant_id="test-tenant-456",
+                workspace_id="test-ws-001", user_id="test-user-123", title="Interrupted document"))
+            session.add(MessageRow(id="msg-incomplete-document", conversation_id="conv-incomplete-document",
+                tenant_id="test-tenant-456", role="assistant", content="", sequence=1,
+                stop_reason="error", metadata_={"duration_ms": 62207,
+                    "context_receipt": {"source_id": "private-source-id"}}))
+            await session.commit()
+
+        response = await test_client.get("/v1/conversations/conv-incomplete-document", headers=auth_headers())
+        assert response.status_code == 200
+        metadata = response.json()["messages"][0]["metadata"]
+        assert metadata["stop_reason"] == "error"
+        assert metadata["partial"] is True
+        assert metadata["duration_ms"] == 62207
+        assert "did not finish" in metadata["error"]
+        assert "private-source-id" not in response.text

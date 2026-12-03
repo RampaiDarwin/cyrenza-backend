@@ -13,6 +13,7 @@ from starlette.datastructures import Headers, UploadFile
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
 from cyrenza.security.deal_access import require_deal_access
+from cyrenza.security.derived_access import require_artifact_evidence_access, visible_artifacts
 from cyrenza.vault.safename import content_disposition
 
 router = APIRouter(tags=["artifacts"])
@@ -179,12 +180,13 @@ def _content_disposition(disposition: str, filename: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-async def _artifact_workspace_id(session, artifact) -> str | None:
+async def _artifact_workspace_id(session, artifact, auth) -> str | None:
     """Return the direct workspace scope or derive it from the conversation.
 
     Deal-native artifacts carry workspace_id directly and do not need a
     synthetic chat conversation. Older artifacts retain the conversation edge.
     """
+    await require_artifact_evidence_access(artifact_id=artifact.id, auth=auth, session=session)
     if artifact.workspace_id:
         return artifact.workspace_id
     from cyrenza.models import ConversationRow
@@ -206,7 +208,7 @@ async def _artifact_for_mutation(artifact_id: str, auth: AuthContext, session):
         or not artifact.is_latest
     ):
         raise HTTPException(404, "Artifact not found")
-    workspace_id = await _artifact_workspace_id(session, artifact)
+    workspace_id = await _artifact_workspace_id(session, artifact, auth)
     if not workspace_id:
         raise HTTPException(409, "Artifact is not attached to a workspace")
     return artifact, workspace_id
@@ -225,7 +227,10 @@ def _public_artifact_metadata(artifact) -> dict[str, Any]:
     return {
         key: value
         for key, value in dict(artifact.metadata_ or {}).items()
-        if key not in {"professional_work_promotion", "deal_connection"}
+        if not key.startswith("_") and key not in {
+            "professional_work_promotion", "deal_connection",
+            "assistant_effect_receipt", "storage_receipt", "content_sha256",
+        }
     }
 
 
@@ -254,7 +259,7 @@ async def get_artifact_metadata(
         raise HTTPException(404, "Artifact not found")
 
     # Workspace membership enforcement (derived from artifact's conversation).
-    _ws_id = await _artifact_workspace_id(session, artifact)
+    _ws_id = await _artifact_workspace_id(session, artifact, auth)
     await require_workspace_member(_ws_id, auth, session, min_role="viewer")
 
     return {
@@ -298,7 +303,7 @@ async def save_artifact_to_vault(
     Deal evidence. It creates an ordinary Vault file
     and lets the normal security, ingestion, OCR and indexing pipeline run.
     """
-    from cyrenza.models import PendingIngestionRow, VaultFileRow
+    from cyrenza.models import VaultFileRow
     from cyrenza.observability.task_manager import spawn
     from cyrenza.routers.vault import check_storage_quota
     from cyrenza.security.audit import log_security_event
@@ -374,15 +379,8 @@ async def save_artifact_to_vault(
         "saved_to_vault_at": datetime.now(UTC).isoformat(),
         "saved_to_vault_by_user_id": auth.user_id,
     }
-    pending = PendingIngestionRow(
-        file_id=vault_file.id,
-        tenant_id=auth.tenant_id,
-        workspace_id=workspace_id,
-        storage_path=vault_file.storage_path,
-        filename=vault_file.filename,
-        document_type=vault_file.document_type,
-        status="pending",
-    )
+    from cyrenza.vault.storage import ensure_upload_ingestion
+    pending = await ensure_upload_ingestion(session, vault_file.id)
     session.add(pending)
     await log_security_event(
         "file.saved_from_working_material",
@@ -578,7 +576,7 @@ async def download_artifact(
         raise HTTPException(404, "Artifact not found")
 
     # Workspace membership enforcement (derived from artifact's conversation).
-    _ws_id = await _artifact_workspace_id(session, artifact)
+    _ws_id = await _artifact_workspace_id(session, artifact, auth)
     await require_workspace_member(_ws_id, auth, session, min_role="viewer")
 
     content = await read_file_bytes(artifact.storage_path)
@@ -619,7 +617,7 @@ async def view_artifact(
         raise HTTPException(404, "Artifact not found")
 
     # Workspace membership enforcement (derived from artifact's conversation).
-    _ws_id = await _artifact_workspace_id(session, artifact)
+    _ws_id = await _artifact_workspace_id(session, artifact, auth)
     await require_workspace_member(_ws_id, auth, session, min_role="viewer")
 
     content = await read_file_bytes(artifact.storage_path)
@@ -658,7 +656,7 @@ async def get_artifact_provenance(
         raise HTTPException(404, "Artifact not found")
     if artifact.deleted_at:
         raise HTTPException(404, "Artifact not found")
-    _ws_id = await _artifact_workspace_id(session, artifact)
+    _ws_id = await _artifact_workspace_id(session, artifact, auth)
     await require_workspace_member(_ws_id, auth, session, min_role="viewer")
 
     stmt = (
@@ -705,7 +703,7 @@ async def get_artifact_preview(
         raise HTTPException(404, "Artifact not found")
 
     # Workspace membership enforcement (derived from artifact's conversation).
-    _ws_id = await _artifact_workspace_id(session, artifact)
+    _ws_id = await _artifact_workspace_id(session, artifact, auth)
     await require_workspace_member(_ws_id, auth, session, min_role="viewer")
 
     # The stored preview_url is a vault-download URL that only serves
@@ -760,11 +758,20 @@ async def delete_artifact(
         raise HTTPException(404, "Artifact not found")
 
     # Workspace membership enforcement (derived from artifact's conversation).
-    _ws_id = await _artifact_workspace_id(session, artifact)
+    _ws_id = await _artifact_workspace_id(session, artifact, auth)
     await require_workspace_member(_ws_id, auth, session, min_role="editor")
     if artifact.deleted_at:
         return  # Already deleted
 
+    from cyrenza.security.artifact_retention import require_artifact_retention_release
+    from cyrenza.vault.trash import EvidenceRetentionError
+
+    await require_artifact_evidence_access(artifact_id=artifact_id, auth=auth, session=session)
+    await session.refresh(artifact, with_for_update=True)
+    try:
+        await require_artifact_retention_release(session, artifact)
+    except EvidenceRetentionError as exc:
+        raise HTTPException(409, str(exc)) from exc
     artifact.deleted_at = datetime.now(UTC)
     await session.commit()
 
@@ -788,7 +795,7 @@ async def list_artifact_versions(
         raise HTTPException(404, "Artifact not found")
 
     # Workspace membership enforcement (derived from artifact's conversation).
-    _ws_id = await _artifact_workspace_id(session, artifact)
+    _ws_id = await _artifact_workspace_id(session, artifact, auth)
     await require_workspace_member(_ws_id, auth, session, min_role="viewer")
 
     # Collect all version IDs by walking the chain
@@ -824,8 +831,7 @@ async def list_artifact_versions(
             "created_at": a.created_at,
             "preview_url": a.preview_url,
         }
-        for a in result.scalars().all()
-        if not a.deleted_at
+        for a in await visible_artifacts(result.scalars().all(), auth=auth, session=session)
     ]
 
 
@@ -856,7 +862,7 @@ async def artifact_revisions_diff(
         raise HTTPException(404, "Artifact not found")
 
     # Workspace membership enforcement (derived from artifact's conversation).
-    _ws_id = await _artifact_workspace_id(session, head)
+    _ws_id = await _artifact_workspace_id(session, head, auth)
     await require_workspace_member(_ws_id, auth, session, min_role="viewer")
 
     chain: list[ArtifactRow] = [head]
@@ -865,6 +871,7 @@ async def artifact_revisions_diff(
         parent = await session.get(ArtifactRow, current.parent_artifact_id)
         if not parent or parent.tenant_id != auth.tenant_id:
             break
+        await require_artifact_evidence_access(artifact_id=parent.id, auth=auth, session=session)
         chain.append(parent)
         current = parent
     chain.reverse()  # oldest first
@@ -947,7 +954,7 @@ async def list_conversation_artifacts(
             "material_state": (a.metadata_ or {}).get("material_state"),
             "created_at": a.created_at,
         }
-        for a in result.scalars().all()
+        for a in await visible_artifacts(result.scalars().all(), auth=auth, session=session)
     ]
 
 
@@ -1010,6 +1017,7 @@ async def list_workspace_artifacts(
         created_before=created_before,
         limit=limit,
         offset=offset,
+        auth=auth,
     )
 
     return {

@@ -20,7 +20,7 @@ from cyrenza.cre.production import (
     create_finding,
 )
 from cyrenza.cre.tabular import build_tabular_output_context
-from cyrenza.cre.tabular_outputs import build_tabular_document
+from cyrenza.cre.tabular_outputs import build_tabular_document, rendered_document_basis
 from cyrenza.cre.work_authority import (
     WorkAuthorityConflictError,
     create_work_output,
@@ -41,6 +41,10 @@ from cyrenza.tools.artifact_synthesis.templates import all_artifact_types
 from cyrenza.tools.authorization import ToolAuthorizationRequirement
 from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 from cyrenza.tools.create_artifact import CreateArtifactTool
+
+
+class IncompleteTabularBasisError(ValueError):
+    """The requested document cannot be made current with this table basis."""
 
 
 def _tabular_artifact_request(
@@ -156,7 +160,7 @@ def _tabular_artifact_request(
     }
 
 
-class ProfessionalProductionTool(BaseTool):
+class _ProfessionalProductionOperations(BaseTool):
     """Produce standalone working material or a governed Deal output."""
 
     @property
@@ -235,10 +239,13 @@ class ProfessionalProductionTool(BaseTool):
 
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         action = str(args.get("action") or "")
-        if action == "produce_working_material":
-            return await _produce_working_material(args, ctx)
-        if action == "produce_work_output":
-            return await _produce_authoritative_work_output(args, ctx)
+        try:
+            if action == "produce_working_material":
+                return await _produce_working_material(args, ctx)
+            if action == "produce_work_output":
+                return await _produce_authoritative_work_output(args, ctx)
+        except IncompleteTabularBasisError as exc:
+            return ToolResult.error(str(exc), code="incomplete_basis")
 
         deal = await _active_deal(ctx)
         if deal is None:
@@ -256,10 +263,21 @@ class ProfessionalProductionTool(BaseTool):
                     )
                 ).all()
             )
+            from fastapi import HTTPException
+
+            visible = []
+            for candidate in rows:
+                try:
+                    await _deliverable_row(ctx, deal, candidate.id)
+                except HTTPException as exc:
+                    if exc.status_code not in {403, 404}:
+                        raise
+                else:
+                    visible.append(candidate)
             return ToolResult.success(
                 {
-                    "count": len(rows),
-                    "deliverables": [_deliverable(row) for row in rows],
+                    "count": len(visible),
+                    "deliverables": [_deliverable(row) for row in visible],
                 }
             )
         if action == "create":
@@ -443,17 +461,132 @@ async def _retain_tabular_claims(ctx: ToolContext, artifact: ArtifactRow, manife
             ordinal += 1
             marker_id = hashlib.sha256(f"{claim['claim_id']}:{ordinal}".encode()).hexdigest()
             locator = dict(source.get("source_locator") or {})
+            file_id = source.get("vault_file_id") or locator.get("vault_file_id")
             ctx.db.add(ArtifactProvenanceRow(
                 artifact_id=artifact.id, tenant_id=ctx.tenant_id, marker_id=marker_id,
-                source_type="vault" if source.get("vault_file_id") else str(source.get("source_type") or "fact"),
-                source_file_id=source.get("vault_file_id"),
+                source_type="vault" if file_id else str(source.get("source_type") or "fact"),
+                source_file_id=file_id,
                 page=source.get("page_number", locator.get("page")), quoted_text=source.get("quoted_text"),
-                ordinal=ordinal, resolution_status="resolved" if source.get("vault_file_id") else "validation_skipped",
+                ordinal=ordinal, resolution_status="resolved" if file_id else "validation_skipped",
                 provenance_detail={"claim_id": claim["claim_id"], "reference": claim["reference"],
                                    "kind": claim["kind"], "tabular_id": claim["tabular_id"],
                                    "tabular_version": claim["tabular_version"], "cell": claim["cell"],
+                                   "calculation": claim.get("calculation") or {},
+                                   "input_claim_ids": claim.get("input_claim_ids") or [],
                                    "source": source},
             ))
+
+
+async def _prepare_tabular_draft(args: dict[str, Any], ctx: ToolContext) -> tuple[dict[str, Any] | None, ToolContext]:
+    """One current table/evidence basis for both existing draft destinations."""
+    if not args.get("tabular_ids"):
+        return None, ctx
+    from cyrenza.auth.middleware import AuthContext
+    from cyrenza.security.derived_access import evidence_references, require_material_access
+    from cyrenza.security.tabular_access import require_tabular_access
+
+    auth = AuthContext(tenant_id=ctx.tenant_id, user_id=ctx.user_id, role=ctx.tenant_role)
+    contexts = []
+    for identifier in dict.fromkeys(args["tabular_ids"]):
+        access = await require_tabular_access(tabular_id=str(identifier), auth=auth, session=ctx.db)
+        if access.review.workspace_id != ctx.workspace_id:
+            raise ValueError("The selected table is outside this workspace.")
+        current_turn_tables = {item.get("tabular_id") for item in ctx.tool_results_this_turn.get("tabular", [])}
+        if identifier in current_turn_tables:
+            # The existing worker owns execution. The requesting output waits
+            # for its prerequisites instead of asking the model to poll or
+            # substitute unverified values. Failure is still an explicit stop.
+            from cyrenza.cre.tabular import wait_for_tabular_completion
+
+            access = await wait_for_tabular_completion(session=ctx.db, tabular_id=str(identifier), auth=auth)
+        snapshot = await build_tabular_output_context(ctx.db, access.review)
+        await require_material_access(references=evidence_references(snapshot), auth=auth, session=ctx.db)
+        if snapshot['exceptions']:
+            row_names = {row['row_id']: row['label'] for row in snapshot['rows']}
+            column_names = {column['column_id']: column['label'] for column in snapshot['columns']}
+            attention = [' — '.join(str(value) for value in (
+                row_names.get(issue.get('row_id')), column_names.get(issue.get('column_id')),
+                issue.get('message') or issue.get('type'),
+            ) if value) for issue in snapshot['exceptions'][:8]]
+            columns = {column['column_id']: column for column in snapshot['columns']}
+            rows = {row['row_id']: row for row in snapshot['rows']}
+            missing_inputs = [issue for issue in snapshot['exceptions']
+                if issue.get('type') == 'missing_required_value'
+                and (column := columns.get(issue.get('column_id'), {})).get('mode') != 'deterministic_calculation'
+                and (rows.get(issue.get('row_id'), {}).get('cells', {}).get(column.get('key'), {})).get('execution_status') == 'completed']
+            if missing_inputs:
+                names = [' — '.join(str(value) for value in (row_names.get(issue.get('row_id')),
+                    column_names.get(issue.get('column_id'))) if value) for issue in missing_inputs[:8]]
+                raise IncompleteTabularBasisError('Required method inputs are not established: ' + '; '.join(names)
+                    + '. Preserve supported work and ask for these exact inputs; do not substitute another option or zero.')
+            if any(issue.get('type') in {'queued', 'running', 'failed'} for issue in snapshot['exceptions']):
+                # An invalid extraction/provider result is not proof that the
+                # client omitted evidence. Keep the same bounded repair path;
+                # no result can be produced until the engine checks pass.
+                raise ValueError('The selected table has unfinished or failed execution: '
+                    + '; '.join(attention) + '. Inspect the affected questions and repair only '
+                    'their failed/currently stale results from authorized evidence. Do not rerun '
+                    'successful current inputs, invent missing values or call the assignment complete.')
+            raise IncompleteTabularBasisError('The comparison is not ready for a document: ' + '; '.join(attention))
+        contexts.append(snapshot)
+    artifact_args = args["artifact"]
+    ranking = dict(artifact_args.get("tabular_ranking") or {})
+    if ranking:
+        ranked = next((context for context in contexts if context["tabular_id"] == ranking["tabular_id"]), None)
+        if ranked is not None:
+            criterion = ranking["column_key"]
+            exact = [column for column in ranked["columns"] if column["key"] == criterion]
+            candidates = exact or [column for column in ranked["columns"] if column["label"].casefold() == criterion.casefold()]
+            if len(candidates) != 1:
+                raise ValueError("The recommendation criterion is missing or ambiguous in the selected table")
+            ranking["column_key"] = candidates[0]["key"]
+    document = build_tabular_document(
+        contexts, title=str(artifact_args["title"]),
+        options={"format":artifact_args.get("format", "docx"), **(
+            {"kind":"recommendation", "ranking":ranking}
+            if ranking else {})}, working_draft=True,
+    )
+    document["contexts"] = contexts
+    # Bind the first renderer commit, not just the later claim-sidecar write.
+    # These identities use the existing private input-inheritance path.
+    references = set(evidence_references(contexts))
+    rendering_ctx = replace(ctx,
+        vault_file_ids=tuple(sorted(set(ctx.vault_file_ids) | {identifier for kind, identifier in references if kind == "vault"})),
+        tool_results_this_turn={**ctx.tool_results_this_turn, "tabular":[
+            *ctx.tool_results_this_turn.get("tabular", []),
+            *[{"tabular_id":snapshot["tabular_id"]} for snapshot in contexts],
+        ]},
+    )
+    return document, rendering_ctx
+
+
+async def _finish_tabular_draft(ctx: ToolContext, artifact: ArtifactRow, document: dict[str, Any] | None) -> ToolResult | None:
+    """Retain the rendered basis, then reject changes that occurred during rendering."""
+    if document is None:
+        return None
+    from fastapi import HTTPException
+
+    from cyrenza.auth.middleware import AuthContext
+    from cyrenza.security.derived_access import evidence_references, require_material_access
+
+    await _retain_tabular_claims(ctx, artifact, document["manifest"])
+    auth = AuthContext(tenant_id=ctx.tenant_id, user_id=ctx.user_id, role=ctx.tenant_role)
+    try:
+        for captured in document["contexts"]:
+            await require_material_access(references=evidence_references(captured), auth=auth, session=ctx.db)
+            review = await ctx.db.get(TabularTableRow, captured["tabular_id"], populate_existing=True)
+            if review is None:
+                raise ValueError("A selected table was removed during document production.")
+            current = await build_tabular_output_context(ctx.db, review)
+            if current["exceptions"] or current["basis_fingerprint"] != captured["basis_fingerprint"]:
+                raise ValueError("The selected table or its sources changed during document production.")
+    except (ValueError, HTTPException) as exc:
+        artifact.metadata_ = {**dict(artifact.metadata_ or {}), "is_stale":True,
+                              "stale_reason":"The document's source basis changed during production."}
+        await ctx.db.commit()
+        return ToolResult.error("The selected evidence is no longer available." if isinstance(exc, HTTPException) else str(exc),
+                                code=ErrorCode.PERMISSION if isinstance(exc, HTTPException) else ErrorCode.CONFLICT)
+    return None
 
 
 async def _produce_working_material(
@@ -463,21 +596,18 @@ async def _produce_working_material(
     """Render a draft without silently creating authoritative Deal state."""
     artifact_args = dict(args.get("artifact") or {})
     if not artifact_args:
-        return ToolResult.error(
-            "produce_working_material requires an artifact specification.",
-            code=ErrorCode.VALIDATION,
-        )
+        return ToolResult.error("produce_working_material requires an artifact specification.", code=ErrorCode.VALIDATION)
     if not ctx.conversation_id:
-        return ToolResult.error(
-            "Conversation context is required for working material.",
-            code=ErrorCode.VALIDATION,
-        )
+        return ToolResult.error("Conversation context is required for working material.", code=ErrorCode.VALIDATION)
+    tabular_document, rendering_ctx = await _prepare_tabular_draft(args, ctx)
+    if tabular_document:
+        artifact_args = tabular_document["artifact"]
 
     # A conversation may have an active Deal for contextual reading. Standalone
     # working material must still remain outside authoritative Deal state until
     # the user explicitly promotes it through the authenticated endpoint.
     working_ctx = replace(
-        ctx,
+        rendering_ctx,
         deal_id=None,
         professional_work_id=None,
         active_surface=None,
@@ -502,13 +632,35 @@ async def _produce_working_material(
         "created_by_capability": "professional_production",
         "created_at": datetime.now(UTC).isoformat(),
     }
+    changed = await _finish_tabular_draft(ctx, artifact, tabular_document)
+    if changed is not None:
+        return changed
+    result_data = {**dict(rendered.data or {}), "material_state":"conversation_working_material", "deal_id":None,
+        'version': artifact.version, 'binary_content_hash': (artifact.metadata_ or {}).get('content_sha256')}
+    if tabular_document:
+        result_data['document_basis'] = rendered_document_basis(tabular_document['manifest'])
+    receipt = args.get("_execution_receipt")
+    if isinstance(receipt, dict) and receipt.get("tool_use_id") == ctx._tool_use_id and ctx._tool_use_id:
+        from cyrenza.auth.middleware import AuthContext
+        from cyrenza.pipeline.stream_execution import continuation_basis
+
+        await ctx.db.flush()
+        try:
+            basis = await continuation_basis(
+                session=ctx.db,
+                auth=AuthContext(tenant_id=ctx.tenant_id, user_id=ctx.user_id, role=ctx.tenant_role),
+                tool_calls=[{"artifact":{"artifact_id":artifact_id}}],
+            )
+        except ValueError:
+            basis = None  # A non-resumable draft can still complete normally.
+        if basis is not None:
+            artifact.metadata_ = {**dict(artifact.metadata_ or {}), "assistant_effect_receipt": {
+                **receipt, "conversation_id":ctx.conversation_id, "message_id":ctx.message_id,
+                "result":result_data, "basis":basis,
+            }}
     await ctx.db.commit()
     return ToolResult.success(
-        {
-            **dict(rendered.data or {}),
-            "material_state": "conversation_working_material",
-            "deal_id": None,
-        },
+        result_data,
         preview_text=f"Draft created: {artifact.title}",
     )
 
@@ -536,8 +688,11 @@ async def _produce_authoritative_work_output(
             "This output is not connected to an active governed instruction.",
             code=ErrorCode.VALIDATION,
         )
+    tabular_document, rendering_ctx = await _prepare_tabular_draft(args, ctx)
+    if tabular_document:
+        artifact_args = tabular_document["artifact"]
     output_ctx = replace(
-        ctx,
+        rendering_ctx,
         deal_id=work.deal_context_id,
         professional_work_id=work.id,
     )
@@ -551,6 +706,9 @@ async def _produce_authoritative_work_output(
             "Professional output was rendered but not persisted.",
             code=ErrorCode.INTERNAL,
         )
+    changed = await _finish_tabular_draft(ctx, artifact, tabular_document)
+    if changed is not None:
+        return changed
     try:
         output = await create_work_output(
             ctx.db,
@@ -572,6 +730,8 @@ async def _produce_authoritative_work_output(
         {
             **dict(rendered.data or {}),
             "material_state": "authoritative_professional_work",
+            'version': artifact.version, 'binary_content_hash': (artifact.metadata_ or {}).get('content_sha256'),
+            **({'document_basis': rendered_document_basis(tabular_document['manifest'])} if tabular_document else {}),
             "deal_id": work.deal_context_id,
             "output": serialize_work_output(output),
         },
@@ -592,13 +752,20 @@ async def _active_deal(ctx: ToolContext):
 
 
 async def _deliverable_row(ctx, deal, row_id):
-    return await ctx.db.scalar(
+    from cyrenza.auth.middleware import AuthContext
+    from cyrenza.security.derived_access import require_deliverable_evidence_access
+
+    row = await ctx.db.scalar(
         select(DealProductionDeliverableRow).where(
             DealProductionDeliverableRow.id == row_id,
             DealProductionDeliverableRow.deal_id == deal.id,
             DealProductionDeliverableRow.tenant_id == ctx.tenant_id,
         )
     )
+    if row is not None:
+        await require_deliverable_evidence_access(deliverable=row,
+            auth=AuthContext(tenant_id=ctx.tenant_id, user_id=ctx.user_id, role=ctx.tenant_role), session=ctx.db)
+    return row
 
 
 async def _record_artifact_evaluation(
@@ -769,4 +936,231 @@ def _datetime(value):
     return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
 
 
-__all__ = ["ProfessionalProductionTool"]
+class ProfessionalProductionTool(BaseTool):
+    """Produce or return the requested document without production-record CRUD."""
+
+    _operations = _ProfessionalProductionOperations()
+
+    @property
+    def name(self) -> str:
+        return "professional_production"
+
+    @property
+    def description(self) -> str:
+        return (
+            "Produce a professional CRE document, workbook or presentation from the "
+            "current authorized evidence and established results. Cyrenza saves "
+            "the requested output automatically; producing it does not send, approve "
+            "or commit the client's commercial decision. New production requires "
+            "instruction, title and format. To return an existing saved "
+            "document, supply only instruction and its exact document_id from context. "
+            "That read does not regenerate, change or send the document. For a "
+            "table-based recommendation, use ranking to select its established "
+            "criterion. With tabular_ids, the document is rendered from verified "
+            "table claims and comparisons; free-form findings are not included. "
+            "Use the returned document_basis to describe what was actually written, "
+            "not what an earlier request or draft proposed."
+        )
+
+    @property
+    def parameters(self) -> dict[str, Any]:
+        from copy import deepcopy
+
+        findings_schema = deepcopy(CreateArtifactTool().parameters['properties']['findings'])
+        findings_schema['additionalProperties'] = False
+        findings_schema['description'] = 'For non-Tabular document production only. With tabular_ids, verified table claims determine the rendered content; these proposed findings are not rendered.'
+        return {
+            "type": "object",
+            "properties": {
+                "instruction": {"type": "string", "minLength": 1},
+                "document_id": {
+                    "type": "string", "minLength": 1, "maxLength": 128,
+                    "description": "Exact artifact_id of an authorized saved document. Use with instruction only to return the same file, not create a copy or change its contents.",
+                },
+                "title": {"type": "string", "minLength": 1},
+                "format": {
+                    "type": "string",
+                    "enum": ["docx", "pdf", "pptx", "xlsx", "csv", "markdown"],
+                },
+                "document_type": {
+                    "type": "string",
+                    "enum": all_artifact_types(),
+                },
+                "findings": findings_schema,
+                "table_data": {
+                    "type": "object",
+                    "description": "Structured rows used only when the requested output is tabular.",
+                    "additionalProperties": True,
+                },
+                "tabular_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                },
+                "ranking": {
+                    "type":"object",
+                    "description":"For a criterion-based recommendation, select the established table and question key. Its currency/unit and preference must already be established. The document computes the winner and explicitly limits the recommendation to that criterion; it does not approve financing.",
+                    "properties":{"tabular_id":{"type":"string"},"column_key":{"type":"string"}},
+                    "required":["tabular_id","column_key"],"additionalProperties":False,
+                },
+            },
+            "required": ["instruction"],
+            "additionalProperties": False,
+        }
+
+    def _validate_inputs(self, args: dict[str, Any]) -> str | None:
+        error = super()._validate_inputs(args)
+        if error:
+            return error
+        # Provider tool schemas cannot express top-level alternatives. Enforce
+        # the two valid requests here: a read must not silently ignore attempted
+        # edits or fall through to production, and production still needs a title
+        # and format.
+        if "document_id" in args:
+            if set(args) - {"instruction", "document_id"}:
+                return "Returning a saved document accepts only instruction and document_id. Request changes separately."
+        else:
+            for field in ("title", "format"):
+                if field not in args:
+                    return f"Missing required parameter: '{field}'"
+        return None
+
+    def authorization_requirement(self, args: dict[str, Any]):
+        if "document_id" in args:
+            return ToolAuthorizationRequirement("viewer", "read")
+        return ToolAuthorizationRequirement("editor", "produce_deliverable")
+
+    async def _saved_document(self, document_id: str, ctx: ToolContext) -> ToolResult:
+        from urllib.parse import quote
+
+        from fastapi import HTTPException
+
+        from cyrenza.auth.middleware import AuthContext
+        from cyrenza.collections import require_collection
+        from cyrenza.models import ConversationRow
+        from cyrenza.security.derived_access import (
+            require_artifact_evidence_access,
+            require_conversation_evidence_access,
+        )
+        from cyrenza.vault.safename import sanitize_filename
+
+        actor = AuthContext(tenant_id=ctx.tenant_id, user_id=ctx.user_id, role=ctx.tenant_role)
+        try:
+            row = await require_artifact_evidence_access(artifact_id=document_id, auth=actor, session=ctx.db)
+            origin = await ctx.db.get(ConversationRow, row.conversation_id) if row.conversation_id else None
+            if (origin is None or origin.workspace_id != ctx.workspace_id
+                    or origin.status not in {"active", "archived"}):
+                raise HTTPException(404, "Document not available")
+            if ctx.collection_id:
+                await require_collection(ctx.collection_id, auth=actor, session=ctx.db,
+                                         workspace_id=ctx.workspace_id)
+                if origin.collection_id != ctx.collection_id:
+                    raise HTTPException(404, "Document not available")
+            await require_conversation_evidence_access(conversation=origin, auth=actor, session=ctx.db)
+        except HTTPException as exc:
+            if exc.status_code not in {403, 404, 409}:
+                raise
+            return ToolResult.error("The saved document is not available in this authorized context.", code=ErrorCode.NOT_FOUND)
+        return ToolResult.success({
+            "artifact_id": row.id, "title": row.title, "format": row.format,
+            "filename": sanitize_filename(f"{row.title}.{row.format}"), "size_bytes": row.size_bytes,
+            "download_url": f"/v1/artifacts/{quote(row.id, safe='')}/download",
+            "artifact_type": row.artifact_type, "version": row.version,
+            'binary_content_hash': (row.metadata_ or {}).get('content_sha256'),
+            "stale": bool((row.metadata_ or {}).get("is_stale")) or not row.is_latest,
+            "material_state": "existing_result_reference", "effects": [],
+            'document_basis': rendered_document_basis((row.metadata_ or {}).get('tabular_document') or {}),
+            "_authorization_references": [["artifact", row.id]],
+            "scope_note": "Existing saved file, not new production. Its contents have not been read by this action; an outdated result is not a current conclusion.",
+        })
+
+    def _artifact(self, args: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
+        artifact: dict[str, Any] = {
+            "title": str(args["title"]),
+            "format": str(args["format"]),
+            "artifact_type": str(args.get("document_type") or "analysis"),
+            "domain": "commercial_real_estate",
+            "audience": "internal_peer",
+            "narrative": str(ctx.accumulated_text or args["instruction"]),
+        }
+        if args.get("findings"):
+            artifact["findings"] = dict(args["findings"])
+        if args.get("table_data"):
+            artifact["table_data"] = dict(args["table_data"])
+        if args.get("ranking"):
+            artifact["tabular_ranking"] = dict(args["ranking"])
+        return artifact
+
+    async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+        if "document_id" in args:
+            return await self._saved_document(args["document_id"], ctx)
+        artifact = self._artifact(args, ctx)
+        if args.get("ranking"):
+            args = {**args, "tabular_ids": list(dict.fromkeys([*args.get("tabular_ids", []), args["ranking"]["tabular_id"]]))}
+        if not args.get("tabular_ids"):
+            # A retry cannot erase the table basis by simply omitting IDs.
+            # Use only tables actually returned in this instruction, never
+            # unrelated historical work from the conversation or Deal.
+            identifiers = [result.get("tabular_id") for result in ctx.tool_results_this_turn.get("tabular", [])]
+            if any(identifiers):
+                args = {**args, "tabular_ids": list(dict.fromkeys(value for value in identifiers if value))}
+        if args.get("tabular_ids") and (args.get("findings") or {}).get("recommendations") and not args.get("ranking"):
+            from cyrenza.cre.tabular_terms import requests_option_ranking
+
+            if ctx.user_instruction and not requests_option_ranking(ctx.user_instruction):
+                return ToolResult.error(
+                    "The requested output is a sourced comparison, not an option-ranking recommendation. "
+                    "Omit findings.recommendations and ranking; report supported matches, differences "
+                    "and limitations. Follow-up actions are not a criterion-based winning option.",
+                    code=ErrorCode.VALIDATION, effect_not_started=True)
+            # An incomplete current table outranks a repairable ranking-argument
+            # error. Check it first so the Assistant asks for missing evidence
+            # instead of repeatedly changing output instructions.
+            try:
+                prepared, _ = await _prepare_tabular_draft(
+                    {"artifact": artifact, "tabular_ids": args["tabular_ids"]}, ctx,
+                )
+            except IncompleteTabularBasisError as exc:
+                return ToolResult.error(str(exc), code="incomplete_basis")
+            objectives = [{"tabular_id": context["tabular_id"], "column_key": key}
+                          for context in (prepared or {}).get("contexts", [])
+                          for key in (context.get("rankings") or {})]
+            if len(objectives) != 1:
+                return ToolResult.error(
+                    "The supplied recommendation is not in the table's verified document basis. "
+                    "Select one established ranking criterion with ranking.tabular_id and ranking.column_key. "
+                    "Do not omit the table or present a comparison-only document as a completed recommendation.",
+                    code=ErrorCode.VALIDATION, effect_not_started=True)
+            # The professional has already established one objective in this
+            # table. Production uses its exact verified criterion, never the
+            # model's proposed winner, arithmetic or free-form recommendation.
+            artifact["tabular_ranking"] = objectives[0]
+        if ctx.professional_work_id:
+            return await self._operations.safe_execute(
+                {
+                    "action": "produce_work_output",
+                    "artifact": artifact,
+                    "tabular_ids": list(args.get("tabular_ids") or []),
+                    "submit_for_review": False,
+                },
+                ctx,
+            )
+
+        # Deal context supplies evidence; it does not impose a transaction or
+        # deliverable-acceptance lifecycle on an ordinary document instruction.
+        # Existing explicitly governed records retain their separate path above.
+        return await self._operations.safe_execute(
+            {"action": "produce_working_material", "artifact": artifact,
+             "tabular_ids": list(args.get("tabular_ids") or []),
+             "_execution_receipt": {"tool_use_id": ctx._tool_use_id,
+                "request_hash": hashlib.sha256(json.dumps(args, sort_keys=True).encode()).hexdigest()}},
+            ctx,
+        )
+
+
+ProfessionalProductionOperations = _ProfessionalProductionOperations
+
+
+__all__ = [
+    "ProfessionalProductionOperations",
+    "ProfessionalProductionTool",
+]

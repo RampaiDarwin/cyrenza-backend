@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import structlog
 
+from cyrenza.db import run_tenant_maintenance
 from cyrenza.db_typing import affected_rows
 from cyrenza.observability.runtime_readiness import (
     mark_runtime_failed,
@@ -44,7 +45,7 @@ async def scheduler_loop(interval: int = 60) -> None:
             # Daily purges (every 24h)
             now = datetime.now(UTC)
             if (now - last_purge_run).total_seconds() >= 86400:
-                await _run_daily_purges()
+                await run_tenant_maintenance(_run_daily_purges)
                 last_purge_run = now
 
             # Vault reconciliation runs every 15 minutes.
@@ -52,12 +53,12 @@ async def scheduler_loop(interval: int = 60) -> None:
             # Cheap enough to run frequently; the age gate ensures no
             # in-flight uploads get swept.
             if (now - last_vault_reconciler).total_seconds() >= 900:
-                await _run_vault_reconciler()
+                await run_tenant_maintenance(_run_vault_reconciler)
                 last_vault_reconciler = now
 
             # Byte-budget ledger cleanup runs every 5 minutes.
             if (now - last_byte_ledger_sweep).total_seconds() >= 300:
-                await _run_byte_ledger_sweep()
+                await run_tenant_maintenance(_run_byte_ledger_sweep)
                 last_byte_ledger_sweep = now
 
             # Concurrent-upload semaphore cleanup runs every 60 seconds.
@@ -78,37 +79,46 @@ async def scheduler_loop(interval: int = 60) -> None:
 
             # Tool-audit cleanup runs every 5 minutes.
             if (now - last_tool_audit_sweep).total_seconds() >= 300:
-                await _run_tool_audit_sweep()
+                await run_tenant_maintenance(_run_tool_audit_sweep)
                 last_tool_audit_sweep = now
 
             # A process exit after a connected Deal-intake selection commits
             # cannot run the task-local exception handler. Recover stale rows
             # so the browser can safely retry the same selection.
-            await _run_connected_intake_recovery()
+            await run_tenant_maintenance(_run_connected_intake_recovery)
 
             # Retry vault ingestions that stalled after the boot-time pass.
             # A
             # PendingIngestionRow that stalled AFTER boot (transient embed error,
             # pod restart mid-ingest) was never retried until the next deploy.
             # Staleness-guarded so an in-flight index is never double-fired.
-            await _run_vault_ingest_drainer()
+            await run_tenant_maintenance(_run_vault_ingest_drainer)
 
             # Deal-document extraction and interpretation are durable work,
             # not process-local callbacks. Reclaim due retries and abandoned
             # processing attempts on the same bounded maintenance cadence.
-            await _run_document_processing_drainer()
+            await run_tenant_maintenance(_run_document_processing_drainer)
 
             # Tabular executions are durable leased queue rows. Reclaim queued
             # work and owners whose lease expired after a process exit.
-            await _run_tabular_drainer()
+            await run_tenant_maintenance(_run_tabular_drainer)
 
             # An abrupt process exit cannot run the stream cancellation path.
             # Convert abandoned snapshots into explicit recoverable state.
-            await _run_stream_snapshot_recovery()
+            await run_tenant_maintenance(_run_stream_snapshot_recovery)
+            # Continue only instructions already accepted by the shared mail
+            # boundary; this does not scan a mailbox or create scheduled work.
+            from cyrenza.assistant.email import recover_email_instructions
+
+            await run_tenant_maintenance(recover_email_instructions)
+            from cyrenza.assistant.mail_notifications import recover_mail_notifications
+
+            await recover_mail_notifications()
 
             # Auth0 outages must not leave provider memberships pending
             # indefinitely after Cyrenza has revoked local access.
-            await _run_auth0_deprovisioning_drainer()
+            await run_tenant_maintenance(_run_auth0_deprovisioning_drainer)
+            await run_tenant_maintenance(_run_billing_delivery)
             mark_runtime_ready("scheduler_loop")
 
         except asyncio.CancelledError:
@@ -118,6 +128,15 @@ async def scheduler_loop(interval: int = 60) -> None:
         except Exception as e:
             mark_runtime_failed("scheduler_loop", e)
             logger.error("scheduler_error", error=str(e))
+
+
+async def _run_billing_delivery() -> None:
+    from cyrenza.billing.usage import deliver_pending_metering
+    from cyrenza.db import _worker_session_factory
+
+    if _worker_session_factory:
+        async with _worker_session_factory() as session:
+            await deliver_pending_metering(session)
 
 
 async def _run_connected_intake_recovery() -> None:
@@ -378,41 +397,41 @@ async def _run_daily_purges() -> None:
                 session, cutoff=cutoff,
             )
             logger.info("vault_purge_complete", **vault_purged)
+            await session.commit()
         # rationale: scheduler best-effort — one job's failure must not kill the tick loop
         except Exception as e:
+            await session.rollback()
             logger.warning("vault_purge_failed", error=str(e))
 
         # 2. Purge soft-deleted artifacts older than 30 days
         try:
-            from sqlalchemy import delete as sql_delete
-
-            from cyrenza.models import ArtifactRow
+            from cyrenza.security.artifact_retention import purge_expired_artifacts
             cutoff = datetime.now(UTC) - timedelta(days=30)
-            result = await session.execute(
-                sql_delete(ArtifactRow).where(
-                    ArtifactRow.deleted_at.isnot(None),
-                    ArtifactRow.deleted_at < cutoff,
-                )
-            )
-            artifacts_purged = affected_rows(result)
-            logger.info("artifact_purge_complete", purged=artifacts_purged)
+            result = await purge_expired_artifacts(session, cutoff=cutoff)
+            await session.commit()
+            logger.info("artifact_purge_complete", **result)
         # rationale: scheduler best-effort — one job's failure must not kill the tick loop
         except Exception as e:
+            await session.rollback()
             logger.warning("artifact_purge_failed", error=str(e))
 
         # 3. GDPR pending account purges
         try:
             from cyrenza.security.data_purge import check_and_run_pending_purges
             await check_and_run_pending_purges(session)
+            await session.commit()
         # rationale: scheduler best-effort — one job's failure must not kill the tick loop
         except Exception as e:
+            await session.rollback()
             logger.warning("gdpr_purge_failed", error=str(e))
 
         # 4. PR5.F1 — ActivityLogRow retention.
         try:
             await _purge_activity_logs(session)
+            await session.commit()
         # rationale: scheduler best-effort — one job's failure must not kill the tick loop
         except Exception as e:
+            await session.rollback()
             logger.warning("activity_log_purge_failed", error=str(e))
 
         # 5. Capability 1 — MemoryRow retention.
@@ -420,6 +439,7 @@ async def _run_daily_purges() -> None:
             await _purge_expired_memories(session)
         # rationale: scheduler best-effort — one job's failure must not kill the tick loop
         except Exception as e:
+            await session.rollback()
             logger.warning("memory_purge_failed", error=str(e))
 
         await session.commit()
@@ -429,9 +449,8 @@ async def _purge_activity_logs(session) -> None:
     """PR5.F1 — daily retention sweep over ``activity_log``.
 
     Rows older than ``settings.activity_log_retention_days``:
-      * ``immutable=true`` rows are moved to ``activity_log_archive``
-        (so the GDPR / compliance audit trail survives) — best-effort
-        via raw INSERT…SELECT then DELETE under the same session.
+      * ``immutable=true`` rows are marked archived in their existing store;
+        their identity, content and original timestamp remain intact.
       * ``immutable=false`` rows are deleted outright.
 
     A retention of 0 disables the sweep entirely (escape hatch for
@@ -439,7 +458,7 @@ async def _purge_activity_logs(session) -> None:
     """
 
     from sqlalchemy import delete as sql_delete
-    from sqlalchemy import text
+    from sqlalchemy import update
 
     from cyrenza.config import get_settings
     from cyrenza.models import ActivityLogRow
@@ -449,48 +468,24 @@ async def _purge_activity_logs(session) -> None:
         return
     cutoff = datetime.now(UTC) - timedelta(days=days)
 
-    # Move immutable rows to the archive table FIRST so the subsequent
-    # DELETE doesn't lose them. Use raw SQL because the archive table
-    # is intentionally not a SQLAlchemy model — it's an append-only
-    # cold store the application never reads.
-    archive_sql = text(
-        """
-        INSERT INTO activity_log_archive
-            (id, tenant_id, actor_id, actor_email, action, resource_type,
-             resource_id, details, immutable, created_at, archived_at)
-        SELECT
-            id, tenant_id, actor_id, actor_email, action, resource_type,
-            resource_id, details, immutable, created_at, :archived_at
-        FROM activity_log
-        WHERE immutable = true
-          AND created_at < :cutoff
-          AND archived_at IS NULL
-        """
+    # The baseline contains no separate archive table. Preserve immutable
+    # records in place rather than attempting an unsupported INSERT/DELETE
+    # that aborts PostgreSQL's transaction and starves later maintenance.
+    archive_result = await session.execute(
+        update(ActivityLogRow).where(
+            ActivityLogRow.immutable.is_(True),
+            ActivityLogRow.created_at < cutoff,
+            ActivityLogRow.archived_at.is_(None),
+        ).values(archived_at=datetime.now(UTC)).execution_options(synchronize_session="fetch")
     )
-    delete_immutable_sql = text(
-        """
-        DELETE FROM activity_log
-        WHERE immutable = true AND created_at < :cutoff
-        """
-    )
-    archived_count = 0
-    try:
-        archive_result = await session.execute(
-            archive_sql,
-            {"cutoff": cutoff, "archived_at": datetime.now(UTC)},
-        )
-        archived_count = affected_rows(archive_result)
-        await session.execute(delete_immutable_sql, {"cutoff": cutoff})
-    # rationale: archive table may not exist on SQLite (tests) — fail-soft
-    except Exception as e:
-        logger.debug("activity_log_archive_skipped", error=str(e)[:200])
+    archived_count = affected_rows(archive_result)
 
     # Delete non-immutable rows outright.
     deleted_result = await session.execute(
         sql_delete(ActivityLogRow).where(
             ActivityLogRow.immutable.is_(False),
             ActivityLogRow.created_at < cutoff,
-        )
+        ).execution_options(synchronize_session="fetch")
     )
     deleted_count = affected_rows(deleted_result)
     logger.info(
@@ -519,39 +514,40 @@ async def _purge_expired_memories(session) -> None:
     does, so neither sweep archives — it deletes outright.
     """
 
-    from sqlalchemy import delete as sql_delete
+    from sqlalchemy import and_, or_, select
 
     from cyrenza.config import get_settings
     from cyrenza.models import MemoryRow
+    from cyrenza.rag.vector_store import get_vector_store
 
     now = datetime.now(UTC)
 
-    # 1. Explicit TTL sweep — unconditional.
-    explicit_result = await session.execute(
-        sql_delete(MemoryRow).where(
-            MemoryRow.expires_at.isnot(None),
-            MemoryRow.expires_at < now,
-        )
-    )
-    explicit_deleted = affected_rows(explicit_result)
-
-    # 2. Default-retention sweep — gated on setting.
-    default_deleted = 0
+    expired = [and_(MemoryRow.expires_at.is_not(None), MemoryRow.expires_at < now)]
     days = int(getattr(get_settings(), "memory_retention_days", 365) or 0)
     if days > 0:
         cutoff = now - timedelta(days=days)
-        default_result = await session.execute(
-            sql_delete(MemoryRow).where(
-                MemoryRow.expires_at.is_(None),
-                MemoryRow.created_at < cutoff,
-            )
-        )
-        default_deleted = affected_rows(default_result)
-
-    if explicit_deleted or default_deleted:
-        logger.info(
-            "memory_purge_complete",
-            explicit_ttl_deleted=explicit_deleted,
-            default_retention_deleted=default_deleted,
-            retention_days=days,
-        )
+        expired.append(and_(MemoryRow.expires_at.is_(None), MemoryRow.created_at < cutoff))
+    identifiers = list((await session.scalars(select(MemoryRow.id).where(
+        or_(*expired),
+    ).order_by(MemoryRow.created_at, MemoryRow.id).limit(100))).all())
+    deleted = 0
+    for identifier in identifiers:
+        try:
+            memory = await session.scalar(select(MemoryRow).where(
+                MemoryRow.id == identifier, or_(*expired),
+            ).with_for_update(skip_locked=True).execution_options(populate_existing=True))
+            if memory is None:
+                await session.rollback()
+                continue
+            store = await get_vector_store()
+            await store.delete_memory(memory.tenant_id, memory.user_id, memory.id)
+            await session.delete(memory)
+            await session.commit()
+            deleted += 1
+        # rationale: historical memories may have vector copies; failed erasure
+        # retains the authoritative identity for retry instead of orphaning data.
+        except Exception as exc:
+            await session.rollback()
+            logger.warning("memory_erasure_deferred", memory_id=identifier, error_type=type(exc).__name__)
+    if deleted:
+        logger.info("memory_purge_complete", deleted=deleted, retention_days=days)

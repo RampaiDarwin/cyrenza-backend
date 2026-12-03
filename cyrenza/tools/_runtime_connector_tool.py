@@ -16,6 +16,7 @@ import structlog
 
 from cyrenza.billing.runtime_connector_spend import (
     BudgetExceededError,
+    BudgetUnavailableError,
     check_and_reserve,
 )
 from cyrenza.connectors.runtime import BaseRuntimeConnector, RuntimeQueryResult
@@ -113,6 +114,11 @@ class RuntimeConnectorTool(BaseTool):
                     estimated_cost_usd=self.connector.estimated_cost_per_query_usd,
                     redis=ctx.redis,
                     db=ctx.db,
+                )
+            except BudgetUnavailableError:
+                return ToolResult.error(
+                    "The paid source could not be queried because its spending authorization is temporarily unavailable.",
+                    code=ErrorCode.PROVIDER_TRANSIENT,
                 )
             except BudgetExceededError as e:
                 logger.info(

@@ -44,6 +44,12 @@ _RESOURCE_PREFIXES = (
     ("/v1/firm-knowledge", "firm_intelligence"),
 )
 
+# Production access does not grant a machine the client's reserved judgment.
+_HUMAN_AUTHORITY_SEGMENTS = frozenset({
+    "checkpoints", "finalize", "review", "review-sessions", "acceptance",
+    "acceptances", "decision", "publish", "promote", "activate",
+})
+
 
 def validate_api_key_scopes(scopes: list[str]) -> list[str]:
     """Return canonical unique scopes or reject unknown/empty input."""
@@ -66,6 +72,10 @@ def required_api_key_scope(method: str, path: str) -> str:
     """Return the required scope, denying non-product and unknown routes."""
     if any(path.startswith(prefix) for prefix in _BLOCKED_PREFIXES):
         raise HTTPException(403, "API keys cannot access this route")
+    if path.startswith("/v1/workspaces") and method.upper() not in READ_METHODS:
+        raise HTTPException(403,"Workspace membership and governance require a human principal")
+    if method.upper() not in READ_METHODS and _HUMAN_AUTHORITY_SEGMENTS.intersection(path.split("/")):
+        raise HTTPException(403, "Professional review, publication and final authority require a human principal")
 
     for prefix, resource in _RESOURCE_PREFIXES:
         if path.startswith(prefix):

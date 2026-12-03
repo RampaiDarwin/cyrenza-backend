@@ -6,8 +6,10 @@ Policies are created by Alembic, never by the application runtime.
 Each tenant-scoped table gets a policy:
     USING (tenant_id = current_setting('app.current_tenant_id', true))
 
-This makes it physically impossible for one tenant to read another's data,
-even if application code forgets the WHERE clause.
+Runtime and worker queries are restricted to the bound tenant even when a
+query omits its tenant filter. Separately privileged identity/platform roles
+have narrowly listed exceptions; RLS does not protect against stolen role
+credentials or application code deliberately changing its trusted context.
 """
 
 from __future__ import annotations
@@ -29,8 +31,12 @@ _TENANT_SCOPED_TABLES = [
     "artifact_provenance",
     "artifact_templates",
     "artifacts",
+    "assistant_native_contexts",
+    "assistant_native_edits",
     "connector_configs",
     "connector_sync_logs",
+    "collection_files",
+    "collections",
     "conversations",
     "deal_documents",
     "deal_critical_dates",
@@ -42,6 +48,7 @@ _TENANT_SCOPED_TABLES = [
     "deal_intakes",
     "deal_origins",
     "deal_participants",
+    "deal_shares",
     "deal_policy_evaluations",
     "deal_policy_exceptions",
     "deal_production_exceptions",
@@ -85,7 +92,6 @@ _TENANT_SCOPED_TABLES = [
     "firm_tabular_templates",
     "firm_house_style",
     "firm_document_mappings",
-    "firm_knowledge_ingest_queue",
     "folder_classifications",
     "gdpr_purge_locks",
     "invitations",
@@ -126,7 +132,6 @@ _TENANT_SCOPED_TABLES = [
     "professional_work_revisions",
     "professional_work_subjects",
     "rent_roll_entries",
-    "routing_decisions",
     "security_audit_events",
     "streaming_message_snapshots",
     "tenant_embedding_budgets",
@@ -182,7 +187,6 @@ def expected_rls_policies() -> set[tuple[str, str]]:
     expected: set[tuple[str, str]] = set()
     for table in _RLS_PROTECTED_TABLES:
         expected.add((table, f"{table}_tenant_isolation"))
-        expected.add((table, f"{table}_worker_access"))
         if table in _IDENTITY_TABLES:
             expected.add((table, f"{table}_identity_lookup"))
         if table in _PLATFORM_TABLES:
@@ -250,11 +254,6 @@ def rls_policy_statements(table: str) -> tuple[str, ...]:
         ),
         f"DROP POLICY IF EXISTS {table}_admin_bypass ON {table}",
         f"DROP POLICY IF EXISTS {table}_worker_access ON {table}",
-        (
-            f"CREATE POLICY {table}_worker_access ON {table} FOR ALL "
-            f"USING (current_user = '{_SYSTEM_DATABASE_ROLES['worker']}') "
-            f"WITH CHECK (current_user = '{_SYSTEM_DATABASE_ROLES['worker']}')"
-        ),
     ]
     if table in _IDENTITY_TABLES:
         statements.extend((

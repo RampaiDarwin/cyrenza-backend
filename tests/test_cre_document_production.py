@@ -250,7 +250,7 @@ async def test_governed_mapping_resolves_system_exception_and_routes_row_review(
             tenant_role="admin",
         )
         context = json.loads(context_text.splitlines()[-1])
-    assert context["open_production_exceptions"][0]["route"] == "system_production"
+        assert context["material_attention"]["system_exceptions"][0]["route"] == "system_production"
 
     mapping = await _create_and_activate_mapping(test_client, {
         "name": "Occupancy ledger v1",

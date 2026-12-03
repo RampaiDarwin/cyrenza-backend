@@ -562,8 +562,16 @@ class LiveTextGuard:
         start of responses).
         """
         out_parts: list[str] = []
-        for ch in combined:
+        for idx, ch in enumerate(combined):
             self._line_buffer += ch
+            if ch in " \t" and not _TOOL_STATUS_PREFIX_RE.match(self._line_buffer.strip()):
+                # The first word has resolved and cannot start a tool-status
+                # line. Release ordinary Assistant prose immediately, even if
+                # the model keeps the same text block open for a long task.
+                held = self._line_buffer
+                self._line_buffer = ""
+                self._real_content_emitted = True
+                return "".join(out_parts) + held + combined[idx + 1:]
             if ch == "\n":
                 line = self._line_buffer.rstrip("\n")
                 self._line_buffer = ""
@@ -576,9 +584,8 @@ class LiveTextGuard:
                     self._real_content_emitted = True
                     # Anything left in combined after this char goes
                     # out unfiltered. Slice it from the original.
-                    idx = combined.index(ch) + 1
-                    if idx < len(combined):
-                        out_parts.append(combined[idx:])
+                    if idx + 1 < len(combined):
+                        out_parts.append(combined[idx + 1:])
                     return "".join(out_parts)
         # No newline arrived yet. Hold the buffer unless we've hit the
         # escape-hatch ceiling, at which point we emit + give up.

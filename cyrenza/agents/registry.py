@@ -14,10 +14,6 @@ import yaml
 from cyrenza.assistant.contract import (
     CYRENZA_ASSISTANT_ID,
     CYRENZA_ASSISTANT_NAME,
-    CapabilityFamily,
-    DefinitionKind,
-    capability_family_for,
-    definition_kind_for,
     validate_production_definition,
 )
 
@@ -61,7 +57,6 @@ class LoadedAgent:
     tools: list[dict[str, Any]]
     spec: dict[str, Any]
     source_path: str
-    routing_profile: str = ""
 
     @property
     def temperature(self) -> float:
@@ -88,14 +83,6 @@ class LoadedAgent:
     @property
     def public_agent_name(self) -> str:
         return public_agent_name(self)
-
-    @property
-    def definition_kind(self) -> DefinitionKind:
-        return definition_kind_for(self)
-
-    @property
-    def capability_family(self) -> CapabilityFamily | None:
-        return capability_family_for(self)
 
 class AgentRegistry:
     """Thread-safe agent registry. Loaded once at startup."""
@@ -178,31 +165,13 @@ class AgentRegistry:
     def list_all(self) -> list[LoadedAgent]:
         return list(self._agents.values())
 
-    def list_skills(self) -> list[LoadedAgent]:
-        return [
-            definition for definition in self._agents.values()
-            if definition.definition_kind == DefinitionKind.SKILL
-        ]
-
-    def get_for_tenant(
-        self,
-        disabled_agents: list[str] | None = None,
-    ) -> list[LoadedAgent]:
-        """Return active CRE skills, excluding firm-disabled skills."""
-        agents = self.get_by_industry("commercial_real_estate")
-
-        if disabled_agents:
-            agents = [a for a in agents if a.agent_id not in disabled_agents]
-
-        return agents
+    def get_for_tenant(self) -> list[LoadedAgent]:
+        """Return the one active CRE Assistant."""
+        return self.get_by_industry("commercial_real_estate")
 
     @property
     def count(self) -> int:
         return len(self._agents)
-
-    @property
-    def skill_count(self) -> int:
-        return len(self.list_skills())
 
     @property
     def industries(self) -> list[str]:
@@ -216,10 +185,6 @@ class AgentRegistry:
         once so no request can see a half-loaded state. This is called
         by the admin `/v1/admin/reload-agents` endpoint and is the ONLY
         safe way to pick up YAML changes without a process restart.
-
-        Callers should also recompute agent embeddings after reload; the
-        routing_version hash derived from the new YAMLs will differ, and
-        the old embedding matrix becomes stale.
 
         Returns:
           (loaded_count, error_count) for the new registry.
@@ -368,7 +333,6 @@ def _load_agent_file(filepath: str | Path) -> LoadedAgent | None:
         tools=tools,
         spec=spec,
         source_path=str(filepath),
-        routing_profile=spec.get("routing_profile", ""),
     )
 
 

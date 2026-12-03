@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
+from cyrenza.assistant.instructions import _validate_tabular_context
 from cyrenza.auth.middleware import AuthContext
 from cyrenza.models import AssistantTabularContext, ChatRequest
-from cyrenza.routers.chat import _validate_tabular_context
 from tests.conftest import auth_headers
 
 
@@ -32,7 +32,7 @@ async def test_multi_property_deal_uses_one_authority_and_one_tabular_identity(t
     from unittest.mock import AsyncMock
 
     from cyrenza.tools.base import ToolContext
-    from cyrenza.tools.review_tools import TabularAssistantTool
+    from cyrenza.tools.review_tools import TabularOperationsTool
 
     first = await _property(test_client, "North Logistics", "NORTH-LOG")
     second = await _property(test_client, "South Logistics", "SOUTH-LOG")
@@ -96,7 +96,7 @@ async def test_multi_property_deal_uses_one_authority_and_one_tabular_identity(t
 
     factory = test_client._transport.app.state.session_factory_test
     async with factory() as session:
-        tabular = await TabularAssistantTool().safe_execute(
+        tabular = await TabularOperationsTool().safe_execute(
             {
                 "action": "create",
                 "title": "Current-Effective Lease Schedule",

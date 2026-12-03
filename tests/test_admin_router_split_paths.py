@@ -36,9 +36,6 @@ EXPECTED_ROUTES: set[tuple[str, str]] = {
     ("DELETE", "/admin/walls/{wall_id}"),
     ("POST", "/admin/walls/{wall_id}/toggle"),
     # firm_knowledge.py — Firm Intelligence administration
-    ("GET", "/admin/firm-knowledge/settings"),
-    ("PATCH", "/admin/firm-knowledge/settings"),
-    ("GET", "/admin/firm-knowledge/corpus"),
     ("POST", "/admin/firm-knowledge/artifact-templates"),
     ("GET", "/admin/firm-knowledge/artifact-templates"),
     ("PATCH", "/admin/firm-knowledge/artifact-templates/{template_id}/approve"),

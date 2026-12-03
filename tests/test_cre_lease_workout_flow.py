@@ -161,9 +161,7 @@ async def test_lease_transaction_review_analysis_and_schema(
         f"/v1/deals/{deal_id}", headers=auth_headers(),
     )
     capabilities = detail.json()["capabilities"]
-    assert capabilities["analysis_title"] == "Lease economics"
-    assert capabilities["decision_label"] == "Lease approval"
-    assert capabilities["can_run_analysis"] is True
+    assert capabilities["can_attach_files"] is True
 
 
 @pytest.mark.asyncio
@@ -264,10 +262,7 @@ async def test_workout_requires_reviewed_debt_and_runs_recovery_analysis(
     detail = await test_client.get(
         f"/v1/deals/{deal_id}", headers=auth_headers(),
     )
-    assert detail.json()["capabilities"]["analysis_title"] == (
-        "Workout and recovery analysis"
-    )
-    assert detail.json()["capabilities"]["decision_label"] == "Workout decision"
+    assert detail.json()["capabilities"]["can_attach_files"] is True
 
 
 @pytest.mark.asyncio
@@ -279,9 +274,11 @@ async def test_outcome_schema_is_transaction_specific(test_client) -> None:
         f"/v1/deals/{deal_id}/outcomes/input-schema",
         headers=auth_headers(),
     )
-    assert schema.status_code == 200, schema.text
-    assert schema.json()["deal_type"] == "lease_transaction"
-    assert {field["name"] for field in schema.json()["fields"]} >= {
+    assert schema.status_code == 404
+    from cyrenza.cre.outcome_schemas import outcome_schema
+    # Deterministic professional vocabulary remains internal; the obsolete
+    # outcome CRUD route is not a user-operated publication system.
+    assert {field["name"] for field in outcome_schema("lease_transaction")["fields"]} >= {
         "actual_monthly_base_rent", "actual_landlord_investment",
         "actual_net_effective_rent",
     }

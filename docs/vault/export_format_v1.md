@@ -5,8 +5,8 @@ Phase 7 Tranche 3 L3. Source-of-truth spec for the archive produced by
 
 ## Overview
 
-The export is a single `.zip` file. At the top level it always contains
-six JSON section files plus one manifest, with per-file and per-artifact
+The export is a single `.zip` file. At the top level it contains JSON section
+files plus one manifest, with per-file and per-artifact
 binaries under `files/` and `artifacts/` when they fit inside the
 configured binary cap (default 5 GB).
 
@@ -15,9 +15,13 @@ export.zip
 ├── export_metadata.json        # format_version, exported_at, user_id, tenant_id
 ├── profile.json                # user profile + preferences
 ├── conversations.json          # every conversation owned by the user with its messages
+├── collections.json            # accessible owned Collection labels and file references
 ├── vault_files.json            # metadata for every uploaded file
+├── folders.json                # accessible owned folder metadata
 ├── memories.json               # persistent agent memories
 ├── artifacts.json              # metadata for every generated artifact
+├── native_contexts.json         # accessible owned host associations, versions and capture references
+├── native_edits.json            # accessible owned write/read-back receipt references and state
 ├── manifest.json               # L3 addition: binary inclusion tracker
 ├── files/<file_id>/<filename>  # vault file binaries (when under cap)
 └── artifacts/<artifact_id>/<title>.<fmt>  # generated artifact binaries
@@ -76,6 +80,22 @@ Use it for programmatic validation (`jsonschema`, `ajv`, etc.).
 - **Pending uploads excluded.** Files with `status != "ready"` are
   listed in metadata but their binaries are not embedded — matches
   end-user behaviour where in-flight uploads aren't yet "real".
+
+## Native context and edit receipts
+
+The additive `native_contexts.json` and `native_edits.json` sections are arrays;
+both are present and empty when no native history is eligible. They retain host
+association, target, result/capture identifiers, revision/version/hash, edit
+state and timestamps. Capture bytes use the existing `files/` entries and their
+ordinary binary inclusion manifest. Receipts do not duplicate edit-operation
+content, internal result-basis metadata, connector credentials or context metadata.
+
+These are not portable access grants. Only the requesting user's associations
+whose conversation, current capture and associated result remain accessible are
+included. A receipt is withheld if its base or observed capture is unavailable.
+Revocation is rechecked when generating the archive; withholding a receipt does
+not delete its retained database history. A matched client read-back remains a
+client report, not independent proof that Microsoft applied or saved the change.
 
 ## Auditability
 

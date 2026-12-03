@@ -741,7 +741,7 @@ is:
 - `cyrenza/cre/professional_work.py`
 - the former composed workpaper service (removed during convergence)
 - the former model-facing Work tool (removed during convergence)
-- `cyrenza/tools/property_surveillance.py`
+- the former model-facing Property surveillance tool (removed during convergence)
 - `cyrenza/routers/cre_professional_work.py`
 - `cyrenza/routers/cre_deals.py`
 - `cyrenza/security/rls.py`

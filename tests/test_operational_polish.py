@@ -128,12 +128,10 @@ async def test_chat_completions_rejects_11th_concurrent_stream(monkeypatch) -> N
     app = FastAPI()
     app.include_router(chat_router, prefix="/v1")
 
-    class _Auth:
-        tenant_id = "tenant-x"
-        user_id = "u1"
+    from cyrenza.auth.middleware import AuthContext
 
-    async def _auth_override() -> _Auth:
-        return _Auth()
+    async def _auth_override() -> AuthContext:
+        return AuthContext(tenant_id="tenant-x", user_id="u1")
 
     async def _session_override():
         yield AsyncMock()
@@ -150,13 +148,13 @@ async def test_chat_completions_rejects_11th_concurrent_stream(monkeypatch) -> N
 
     fake_redis = _FakeRedis()
 
-    async def _fake_validate(*_: object, **__: object) -> None:
-        return None
+    async def _admitted(body, **kwargs):
+        return body, False
 
     monkeypatch.setattr(chat_mod, "get_redis", lambda: fake_redis)
-    # MOCK ROT (fixed): the workspace guard was renamed
-    # validate_workspace_access -> require_workspace_member.
-    monkeypatch.setattr(chat_mod, "require_workspace_member", _fake_validate)
+    # This test isolates concurrent-stream limits. Shared admission and its
+    # negative authorization cases are tested without bypasses elsewhere.
+    monkeypatch.setattr(chat_mod, "admit_instruction", _admitted)
 
     app.dependency_overrides[get_current_user] = _auth_override
     app.dependency_overrides[get_session] = _session_override
@@ -164,12 +162,6 @@ async def test_chat_completions_rejects_11th_concurrent_stream(monkeypatch) -> N
     class _Registry: ...
     app.state.agent_registry = _Registry()
 
-    # MOCK ROT (fixed): omit agent_id. The workspace guard split — the
-    # per-workspace agent allowlist (require_workspace_member no longer
-    # covers it) now runs _resolve_agent_allowlist, which hits the DB
-    # when agent_id is supplied. This test only exercises the 429
-    # concurrent-stream branch (independent of agent_id), so we route
-    # through autonomous selection and skip the allowlist DB read.
     with TestClient(app) as client:
         resp = client.post(
             "/v1/chat/completions",

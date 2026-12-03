@@ -43,6 +43,7 @@ from cyrenza.models import (
     WorkspaceMemberRow,
     WorkspaceRow,
 )
+from cyrenza.vault.storage import artifact_storage_receipt
 
 
 class DecisionPackageConflictError(ValueError):
@@ -65,6 +66,17 @@ async def create_decision_package(
     user_id: str,
     payload: dict,
 ) -> DecisionPackageResult:
+    from types import SimpleNamespace
+
+    from cyrenza.security.deal_access import require_deal_actor
+    from cyrenza.security.derived_access import require_decision_evidence_access
+    auth = await require_deal_actor(session=session, deal=deal, user_id=user_id)
+    await require_decision_evidence_access(package=SimpleNamespace(
+        tenant_id=deal.tenant_id, workspace_id=deal.workspace_id, deal_id=deal.id,
+        underwriting_run_id=underwriting_run.id if underwriting_run else None,
+        supporting_deal_document_ids=payload.get("supporting_deal_document_ids") or [],
+        supporting_deliverable_ids=payload.get("supporting_deliverable_ids") or [],
+    ), auth=auth, session=session)
     if underwriting_run is not None:
         if underwriting_run.deal_id != deal.id or underwriting_run.status != "completed":
             raise DecisionPackageConflictError(
@@ -828,6 +840,7 @@ async def _persist_ic_memo(
         review_status="not_reviewed",
         metadata_={
             "decision_package_id": package.id,
+            "storage_receipt": artifact_storage_receipt(),
             "underwriting_run_id": underwriting_run.id if underwriting_run else None,
             "underwriting_model_artifact_id": (underwriting_run.model_artifact_id if underwriting_run else None),
             "source_snapshot": source_snapshot,
@@ -895,6 +908,7 @@ async def _persist_underwriting_memo(
         review_status="not_reviewed",
         metadata_={
             "decision_package_id": package.id,
+            "storage_receipt": artifact_storage_receipt(),
             "underwriting_run_id": underwriting_run.id,
             "underwriting_model_artifact_id": underwriting_run.model_artifact_id,
             "source_snapshot": underwriting_run.source_snapshot,

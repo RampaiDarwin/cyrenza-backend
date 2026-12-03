@@ -94,12 +94,13 @@ def test_stream_defensive_gate_missing_required_fields(monkeypatch):
     assert "artifact_event_skipped_incomplete_result" in src_combined
 
 
-def test_prompt_narration_contract_is_no_prose():
-    """The model returns work while the platform streams action progress."""
+def test_prompt_explanation_contract_keeps_one_speaking_voice():
+    """The Assistant explains professional work without tool narration."""
     from pathlib import Path
     prompt_src = Path("cyrenza/pipeline/prompt.py").read_text()
-    # Hard prohibition against prose narration.
-    assert "Do not narrate tool calls in prose" in prompt_src
+    assert "Do not narrate tool steps" in prompt_src
+    assert "communicate useful professional explanations yourself" in prompt_src
+    assert "the platform streams concise progress" not in prompt_src
     # Old binding-narration heading must be gone.
     assert "TOOL NARRATION (BINDING)" not in prompt_src
     # Old "use as a guide" advisory phrasing must still be gone (was
@@ -150,7 +151,7 @@ def test_prompt_has_one_domain_action_contract():
     from pathlib import Path
     src = Path("cyrenza/pipeline/prompt.py").read_text()
     assert "## DOMAIN ACTIONS" in src
-    assert "Do not narrate tool calls in prose" in src
+    assert "Keep tool mechanics private" in src
     assert "narration_templates" not in src
     assert "TOOL NARRATION (BINDING)" not in src
 

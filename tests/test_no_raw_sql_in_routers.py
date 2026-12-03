@@ -45,11 +45,12 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     "batches.py": 0,
     "billing.py": 0,
     "chat.py": 0,
+    "collections.py": 0,
     # Citation preview delegates to the canonical Vault authorization helper;
     # no direct SQL remains in the router.
     "citations.py": 0,
     "connectors.py": 2,
-    "conversations.py": 4,
+    "conversations.py": 3,
     "cre_intake.py": 0,
     "cre_decisions.py": 0,
     "cre_deals.py": 0,
@@ -63,7 +64,10 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     "cre_tables.py": 0,
     "cre_underwriting.py": 0,
     "cre_valuation.py": 0,
-    "firm_knowledge.py": 6,
+    "deal_sharing.py": 0,
+    "email.py": 0,
+    "native.py": 0,
+    "firm_knowledge.py": 4,
     # User-facing read surface over the moat — list live POVs (1) + detail
     # with supporting-artifact resolution (2) + keyword precedent search (1).
     "firm_knowledge_reads.py": 4,
@@ -78,7 +82,7 @@ _RAW_SQL_BASELINE: dict[str, int] = {
     "platform/connectors.py": 1,
     "platform/tenants.py": 4,
     "templates.py": 1,
-    "users.py": 1,
+    "users.py": 0,
     "vault.py": 4,
     "word_addin.py": 0,
     "workspaces.py": 0,

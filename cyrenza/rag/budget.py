@@ -8,7 +8,7 @@ consumption and rejects requests that exceed the configured cap.
 API:
 
 * :func:`check_and_reserve` — pre-flight check called from
-  ``embed_batch``. Atomically increments ``tokens_used_today`` and
+  ``async_embed_batch``. Atomically increments ``tokens_used_today`` and
   raises :class:`EmbeddingBudgetExceeded` on overrun.
 * :func:`refund` — called when the API call fails so the tokens we
   reserved are returned to the budget.

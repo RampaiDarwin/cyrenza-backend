@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 import pytest_asyncio
 from sqlalchemy import inspect, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -28,6 +29,7 @@ pytestmark = pytest.mark.real_db
 
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
+_RETAINED_TABLES = {"firm_knowledge_ingest_queue", "routing_decisions"}
 
 
 def _test_db_url() -> str:
@@ -36,8 +38,11 @@ def _test_db_url() -> str:
         pytest.skip(
             "real_db tests require an explicit disposable CYRENZA_TEST_DB_URL"
         )
-    if "postgresql" not in url:
-        pytest.skip("real_db tests require PostgreSQL; got " + url)
+    target = make_url(url)
+    if target.get_backend_name() != "postgresql":
+        pytest.fail("Schema reset requires an explicit disposable PostgreSQL URL")
+    if "test" not in (target.database or "").replace("-", "_").split("_"):
+        pytest.fail("Schema reset requires a disposable database named with a test segment")
     return url
 
 
@@ -48,12 +53,13 @@ async def alembic_applied_engine():
     engine = create_async_engine(url, pool_pre_ping=True)
 
     try:
-        from cyrenza.db import Base
-
         try:
             async with engine.begin() as conn:
-                await conn.run_sync(Base.metadata.drop_all)
-                await conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
+                # Reset the complete disposable schema. Removing only current
+                # ORM tables leaves deliberately retired tables behind and
+                # makes the baseline test measure yesterday's schema.
+                await conn.execute(text("DROP SCHEMA public CASCADE"))
+                await conn.execute(text("CREATE SCHEMA public"))
         except (OSError, OperationalError) as exc:
             pytest.skip(f"real_db tests require reachable PostgreSQL: {exc}")
 
@@ -114,21 +120,30 @@ async def test_alembic_head_creates_every_models_table(alembic_applied_engine):
 
 @pytest.mark.asyncio
 async def test_alembic_head_does_not_leave_extra_tables(alembic_applied_engine):
-    """The reverse check: any table Alembic creates must have a matching
-    model. Orphaned tables are dead weight and a sign that a model was
-    removed without a drop migration."""
+    """Require ORM coverage except for the frozen baseline's retired records."""
     async with alembic_applied_engine.connect() as conn:
         def _inspect_tables(sync_conn):
             insp = inspect(sync_conn)
             return set(insp.get_table_names())
         db_tables = await conn.run_sync(_inspect_tables)
+        retained = await conn.execute(text("""
+            SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
+                   p.permissive, p.cmd, p.qual, p.with_check
+            FROM pg_class AS c
+            JOIN pg_namespace AS n ON n.oid = c.relnamespace
+            JOIN pg_policies AS p ON p.schemaname = n.nspname
+                AND p.tablename = c.relname AND p.policyname = c.relname || '_retired'
+            WHERE n.nspname = current_schema() AND c.relname = ANY(:tables)
+        """), {"tables": sorted(_RETAINED_TABLES)})
+        assert set(retained.tuples().all()) == {
+            (name, True, True, "RESTRICTIVE", "ALL", "false", "false")
+            for name in _RETAINED_TABLES
+        }
 
     metadata_tables = _metadata_tables()
-    # Alembic's own bookkeeping table is always present after upgrade.
-    extras = db_tables - metadata_tables - {"alembic_version"}
+    extras = db_tables - metadata_tables - {"alembic_version"} - _RETAINED_TABLES
     assert not extras, (
-        f"Alembic created tables with no matching model: {sorted(extras)}. "
-        "Drop them with a migration or add the corresponding model class."
+        f"Alembic created unrecognized tables with no matching model: {sorted(extras)}."
     )
 
 

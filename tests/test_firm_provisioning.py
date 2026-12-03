@@ -268,18 +268,18 @@ async def test_first_owner_invitation_activates_authoritative_owner(
             WorkspaceMemberRow.workspace_id == workspace.id,
             WorkspaceMemberRow.user_id == owner.id,
         )
-    )).scalar_one()
+    )).scalar_one_or_none()
 
     assert owner.id == owner_id
     assert owner.status == "active"
     assert owner.role == "owner"
     assert owner.external_id == "google-oauth2|owner-123"
     assert invitation.status == "accepted"
-    assert membership.role == "owner"
+    assert membership is None
     assert personal_workspace.is_active is True
     assert "identity.provisioned" in events
     assert "identity.personal_workspace_provisioned" in events
-    assert "identity.shared_workspace_membership_provisioned" in events
+    assert "identity.shared_workspace_membership_provisioned" not in events
     assert await db_session.get(UserRow, owner_id) is owner
 
 

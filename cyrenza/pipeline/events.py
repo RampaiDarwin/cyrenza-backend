@@ -248,6 +248,7 @@ def message_delta(
     model_used: str | None = None,
     provider_used: str | None = None,
     context_manifest: dict[str, Any] | None = None,
+    response_metadata: dict[str, Any] | None = None,
 ) -> StreamEvent:
     """Final message metadata frame.
 
@@ -283,6 +284,8 @@ def message_delta(
         payload["model_used"] = model_used
     if provider_used:
         payload["provider_used"] = provider_used
+    if response_metadata:
+        payload["response_metadata"] = response_metadata
     return StreamEvent(
         event_type=EventType.MESSAGE_DELTA,
         stream_id=stream_id,
@@ -446,39 +449,12 @@ def tool_result_event(
     preview_text: str | None = None,
     presentation: dict[str, Any] | None = None,
 ) -> StreamEvent:
-    """Emit tool result so the frontend can render a compact bullet line.
+    """Build a private execution event with bounded public result projections.
 
-    ``display_label`` mirrors the field on ``tool_executing_event`` — the FE
-    paints a stable bullet through both the running and completed states.
-
-    The FE working log is a quick scan of what the agent is doing — ONE
-    line per tool, no results, no timing, no decoration. The agent's
-    prose answer is where the substance lives; the working log just tells
-    the user "here are the searches I ran." This matches the Harvey
-    pattern: searches show up; outcomes show up in the agent's response.
-
-    What is intentionally NOT on this event:
-      * ``input`` / ``output`` — debug-shaped JSON dumps; persisted on
-        ``MessageRow.tool_calls`` and reachable via ``GET /v1/conversations
-        /{cid}/messages/{mid}/tool-results/{tu_id}`` for power-user disclosure.
-      * ``output_summary`` — a one-line result summary. Removed because
-        Harvey-grade working logs don't show outcomes for every tool;
-        outcomes belong in the agent's prose answer. (The
-        ``tool_output_summary`` module that built these was deleted
-        2026-05-10 — it had no callers, just a "maybe future use"
-        comment that never materialised.)
-
-    Error path: ``is_error=true`` is enough — the FE renders the bullet
-    in an error state (greyed out, strikethrough, or "(failed)" suffix).
-    The agent's prose explains what went wrong if it matters.
-
-    Phase D (2026-05-15) — ``preview_text`` is a ≤120-char one-line
-    summary the FE renders as a muted sub-line under the chip, ONLY
-    when the tool produced high-signal output that the user can't
-    infer from the display_label alone (zero-hit vault searches, web
-    search fallback to a different provider,
-    negative-cache short-circuit). Most tools leave it None and the
-    chip stays the minimal Harvey-style bullet.
+    The public stream admits only the deliberate presentation or document.
+    Tool names, display labels, timing and renderer telemetry are internal;
+    they do not create a second narrator or a customer-facing working log.
+    Raw inputs and outputs remain in the private persisted execution record.
     """
     from cyrenza.pipeline.tool_display import make_tool_display_label
     full_size = len(output)
@@ -503,7 +479,9 @@ def tool_result_event(
         # stream. It is authored explicitly by the domain tool; ``output_data``
         # and raw tool output remain private.
         data["presentation"] = presentation
-    artifact = _assistant_artifact_projection(
+    from cyrenza.pipeline.presentation import normalize_assistant_document
+
+    artifact = normalize_assistant_document(
         output_data if tool_name == "professional_production" and not is_error else None,
     )
     if artifact:
@@ -516,19 +494,6 @@ def tool_result_event(
         stream_id=stream_id,
         data=data,
     )
-
-
-def _assistant_artifact_projection(value: Any) -> dict[str, Any] | None:
-    if not isinstance(value, dict):
-        return None
-    material_state = str(value.get("material_state") or "").strip()
-    if material_state not in {
-        "conversation_working_material", "authoritative_deal_work",
-    }:
-        return None
-    from cyrenza.pipeline.presentation import normalize_assistant_document
-
-    return normalize_assistant_document(value)
 
 
 def conversation_title_event(

@@ -77,6 +77,8 @@ async def run_forced_completion_round(
     stream_with_fallback: Any,  # callable
     tenant_id: str,
     turn_tool_results: dict[str, list[dict[str, Any]]] | None = None,
+    prose_basis_fn: Any = None,
+    prose_review_state: Any = None,
 ) -> AsyncIterator[Any]:
     """Force one final round with ``tools=None`` so the model MUST
     produce a text response. Yields SSE strings; ends with a
@@ -109,6 +111,11 @@ async def run_forced_completion_round(
             thinking_budget=thinking_budget,
             thinking_effort=thinking_effort,
         )
+        if prose_basis_fn is not None:
+            from cyrenza.pipeline._chat_reviewer import guard_prose
+
+            event_iter = guard_prose(event_iter, state=prose_review_state, basis_fn=prose_basis_fn,
+                                     allow_intent_progress=False)
         # PR4.E1 defensive counter — see module docstring.
         _unexpected_tool_use_seen = 0
         async for event in event_iter:
@@ -171,9 +178,8 @@ async def run_forced_completion_round(
                 stream_id,
                 warning_type="max_rounds_tool_use_dropped",
                 message=(
-                    f"Provider emitted {_unexpected_tool_use_seen} "
-                    "tool_use block(s) on the forced final round "
-                    "(tools=None). Tool calls were not executed."
+                    "Additional work could not be carried out in this response. "
+                    "It must not be treated as completed."
                 ),
             ).to_sse()
     # rationale: agentic loop — optional feature failures must degrade, not crash the stream

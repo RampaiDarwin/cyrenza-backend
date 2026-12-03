@@ -81,6 +81,10 @@ class VaultSearchTool(BaseTool):
                         "for 'find X inside this deal room'."
                     ),
                 },
+                "scope_source_ids": {
+                    "type": "array", "items": {"type": "string"},
+                    "description": "Internal authorized Collection source scope; never model selected.",
+                },
                 "semantic": {
                     "type": "boolean",
                     "description": (
@@ -126,61 +130,8 @@ class VaultSearchTool(BaseTool):
 
         start = perf_counter()
 
-        # Conversation-scoped negative cache. If a prior turn of this
-        # conversation already searched this exact query and got zero hits,
-        # short-circuit. Vault updates between turns invalidate via TTL.
-        cache_args = {
-            "query": query.lower(),
-            "document_type": doc_type,
-            "scope_folder_id": scope_folder_id,
-            "semantic": semantic,
-        }
-        try:
-            from cyrenza.tools._conversation_negative_cache import (
-                is_cached_empty as _is_cached_empty,
-            )
-            _cached_empty = await _is_cached_empty(
-                redis=ctx.redis,
-                tenant_id=ctx.tenant_id,
-                conversation_id=ctx.conversation_id,
-                tool_name="vault_search",
-                args=cache_args,
-            )
-        # rationale: cache lookup best-effort; fall through to fresh execution
-        except Exception:
-            _cached_empty = False
-
-        if _cached_empty:
-            elapsed_ms = (perf_counter() - start) * 1000
-            from cyrenza.tools.tool_audit import (
-                OUTCOME_OK as _OK,
-            )
-            from cyrenza.tools.tool_audit import (
-                record_invocation as _record,
-            )
-            await _record(
-                ctx=ctx, tool_name="vault_search",
-                input_summary={
-                    "query": query[:120],
-                    "served_from_negative_cache": True,
-                    "hits": 0,
-                },
-                duration_ms=int(elapsed_ms),
-                outcome=_OK,
-            )
-            return ToolResult.success(
-                {
-                    "query": query,
-                    "results": [],
-                    "total_found": 0,
-                    "cached_from_prior_turn": True,
-                },
-                # Phase D — visible negative-cache indicator so the
-                # user sees "checked previously — no results" rather
-                # than the chip pretending a fresh search ran.
-                preview_text="checked previously · no results",
-            )
-
+        # Search the current authorized corpus on every instruction. A TTL-only
+        # negative cache can hide newly added evidence or a changed scope.
         try:
             from cyrenza.tools.vault.hybrid_search import hybrid_search
             deal_id = getattr(ctx, "deal_id", None)
@@ -191,6 +142,7 @@ class VaultSearchTool(BaseTool):
                 workspace_id=ctx.workspace_id,
                 db=ctx.db,
                 scope_folder_id=scope_folder_id,
+                scope_source_ids=args.get("scope_source_ids"),
                 document_type=doc_type,
                 limit=limit,
                 semantic=semantic,
@@ -231,24 +183,9 @@ class VaultSearchTool(BaseTool):
                 "query": query,
                 "results": results,
                 "total_found": len(results),
+                "retrieval_state":getattr(results,"retrieval_state","found" if results else "empty"),
+                "attention":getattr(results,"detail",None),
             }
-            # Empty result → mark cache so subsequent same-conversation
-            # calls short-circuit.
-            if len(results) == 0:
-                try:
-                    from cyrenza.tools._conversation_negative_cache import (
-                        mark_empty as _mark_empty,
-                    )
-                    await _mark_empty(
-                        redis=ctx.redis,
-                        tenant_id=ctx.tenant_id,
-                        conversation_id=ctx.conversation_id,
-                        tool_name="vault_search",
-                        args=cache_args,
-                    )
-                # rationale: tool path best-effort — wrapped by ToolResult.error at the outer boundary
-                except Exception:
-                    pass
             # Phase D — preview-text builder. Zero hits surface as a
             # silent-failure signal the user can SEE; multi-hit results
             # carry a count + a hint of where the matches live so the
@@ -257,6 +194,8 @@ class VaultSearchTool(BaseTool):
                 results=results,
                 deal_scoped=False,
             )
+            if payload["retrieval_state"]=="degraded":
+                _preview="Document-content search unavailable; filename results only"
             return ToolResult.success(payload, preview_text=_preview)
         # rationale: vault search best-effort; wrapped by ToolResult.error at the outer boundary
         except Exception as e:

@@ -30,7 +30,11 @@ async def test_available_connections_are_closed_to_five_cre_sources(test_client)
 async def test_workspace_admin_can_start_oauth_without_tenant_admin_role(
     test_client, monkeypatch,
 ) -> None:
+    from cyrenza.config import get_settings
     from cyrenza.models import UserRow, WorkspaceMemberRow, WorkspaceRow
+
+    monkeypatch.setattr(get_settings(), "google_oauth_client_id", "controlled-client")
+    monkeypatch.setattr(get_settings(), "google_oauth_client_secret", "controlled-secret")
 
     factory = test_client._transport.app.state.session_factory_test
     async with factory() as session:

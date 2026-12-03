@@ -38,7 +38,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from cyrenza.models import VaultFileRow, VaultFolderRow
+from cyrenza.models import VaultFileRow, VaultFolderRow, WorkspaceRow
 
 logger = structlog.get_logger(__name__)
 
@@ -187,6 +187,25 @@ async def _depth(folder: VaultFolderRow, db: AsyncSession) -> int:
 # Mutations
 # ---------------------------------------------------------------------------
 
+async def _lock_folder_namespace(
+    db: AsyncSession, *, tenant_id: str, workspace_id: str, owner_id: str,
+) -> None:
+    """Serialize folder creation until the caller commits its complete write."""
+    from cyrenza.security.purge_lock import require_account_write_access
+
+    # Match account cleanup's account -> workspace lock order, including
+    # folder imports that resume after earlier commits in the same request.
+    await require_account_write_access(db, owner_id, tenant_id=tenant_id)
+    workspace = await db.scalar(
+        select(WorkspaceRow).where(
+            WorkspaceRow.id == workspace_id,
+            WorkspaceRow.tenant_id == tenant_id,
+        ).with_for_update()
+    )
+    if workspace is None:
+        raise HTTPException(404, "Workspace not found")
+
+
 async def create_folder(
     *,
     name: str,
@@ -198,13 +217,12 @@ async def create_folder(
     access_level: str = "workspace",
     allowed_users: list[str] | None = None,
 ) -> VaultFolderRow:
-    """Create a folder. Atomic — name conflicts within the same parent
-    raise :class:`FolderNameConflict` (HTTP 409) before any insert.
+    """Create and flush a folder; the caller owns the transaction.
 
-    The case-insensitive unique-name-per-parent constraint is enforced
-    here in Python (works on SQLite + Postgres). On Postgres, the
-    partial unique index ``ux_vault_folders_unique_name`` is the
-    belt-and-braces backstop.
+    Concurrent creates share a workspace row lock on PostgreSQL. Name
+    conflicts raise :class:`FolderNameConflict` (HTTP 409) before insert.
+    Do not commit here: imports must preserve their reservation and account
+    locks until their file record is durably reserved as well.
     """
     name = (name or "").strip().strip("/")
     if not name:
@@ -215,6 +233,9 @@ async def create_folder(
             "Folder name cannot contain '/' — use nested folders via parent_id",
         )
 
+    await _lock_folder_namespace(
+        db, tenant_id=tenant_id, workspace_id=workspace_id, owner_id=owner_id,
+    )
     parent: VaultFolderRow | None = None
     if parent_id:
         parent = await get_folder_or_404(
@@ -251,7 +272,7 @@ async def create_folder(
         allowed_users=allowed_users or [],
     )
     db.add(folder)
-    await db.commit()
+    await db.flush()
     logger.info(
         "vault_folder_created",
         folder_id=folder.id, path=path, parent_id=parent_id,
@@ -267,13 +288,14 @@ async def ensure_folder_path(
     tenant_id: str,
     owner_id: str,
     db: AsyncSession,
+    root_folder_id: str | None = None,
 ) -> VaultFolderRow:
     """Resolve or create a canonical folder hierarchy from a display path.
 
     Connector providers naturally return paths, while Vault files require a
     real ``vault_folders.id``. This adapter prevents provider paths from ever
     being written into the foreign-key column and makes repeated syncs reuse
-    the same hierarchy.
+    the same hierarchy. Flushes only; the caller owns commit or rollback.
     """
     components = [part.strip() for part in path.strip("/").split("/") if part.strip()]
     if not components:
@@ -281,7 +303,12 @@ async def ensure_folder_path(
     if len(components) >= MAX_FOLDER_DEPTH:
         raise FolderDepthExceeded(len(components))
 
-    parent_id: str | None = None
+    await _lock_folder_namespace(
+        db, tenant_id=tenant_id, workspace_id=workspace_id, owner_id=owner_id,
+    )
+    if root_folder_id:
+        await get_folder_or_404(root_folder_id, tenant_id, workspace_id, db)
+    parent_id: str | None = root_folder_id
     current: VaultFolderRow | None = None
     for component in components:
         current = (await db.execute(

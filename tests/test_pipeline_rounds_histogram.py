@@ -1,6 +1,6 @@
 """R8 — ``cyrenza_pipeline_rounds`` histogram observation.
 
-The agentic loop caps at ``MAX_TOOL_ROUNDS=25`` but real traffic
+The Assistant turn loop caps at ``MAX_TOOL_ROUNDS=8`` but real traffic
 rarely needs more than a handful. This histogram observes the
 number of rounds used at the loop's *natural* exit (the model
 stopped calling tools), feeding the p99 that will eventually
@@ -28,6 +28,8 @@ from cyrenza.llm.providers import BlockDelta, BlockStart, BlockStop, MessageEnd
 from cyrenza.llm.registry import get_model
 from cyrenza.models import ChatRequest
 from cyrenza.pipeline.stream import run_pipeline
+
+pytestmark = pytest.mark.usefixtures("pipeline_identity", "controlled_prose_review")
 
 
 async def _events_for_round(text: str, tool_calls: list[dict] | None = None):

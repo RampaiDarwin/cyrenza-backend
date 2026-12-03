@@ -78,8 +78,9 @@ async def dev_token(session=Depends(get_identity_session)):
     # The local seed has one code-owned tenant. Establish its RLS context
     # before looking up the development user; otherwise the tenant-protected
     # users table correctly appears empty to a regular application session.
-    set_current_tenant("dev-tenant")
-    stmt = select(UserRow).where(UserRow.email == "dev@cyrenza.com")
+    development_tenant = settings.development_tenant_id
+    set_current_tenant(development_tenant)
+    stmt = select(UserRow).where(UserRow.email == settings.development_email, UserRow.tenant_id == development_tenant)
     user = await session.scalar(stmt)
     if not user:
         # Existing developer databases may already have a real owner bound to
@@ -88,7 +89,7 @@ async def dev_token(session=Depends(get_identity_session)):
         user = await session.scalar(
             select(UserRow)
             .where(
-                UserRow.tenant_id == "dev-tenant",
+                UserRow.tenant_id == development_tenant,
                 UserRow.status == "active",
                 UserRow.role.in_(("owner", "admin")),
             )
@@ -349,9 +350,12 @@ async def logout(body: RefreshRequest, all_sessions: bool = False):
             uid = payload.get("sub")
             if uid:
                 await revoke_all_sessions(uid, get_redis())
-        # rationale: best-effort sign-out-everywhere; per-session logout already done
-        except Exception:
-            pass
+        except _jwt.InvalidTokenError as exc:
+            raise HTTPException(401, "Invalid sign-out token") from exc
+        # rationale: sign-out-everywhere cannot claim success without its
+        # revocation marker, even if the single refresh token was removed.
+        except Exception as exc:
+            raise HTTPException(503, "Could not complete sign out everywhere") from exc
     return {"revoked": revoked, "all_sessions": all_sessions}
 
 
@@ -370,7 +374,6 @@ async def accept_invite(
     from cyrenza.models import InvitationRow, UserRow
     from cyrenza.security.tenant_id_format import validate_tenant_id
     from cyrenza.workspaces.lifecycle import (
-        apply_invitation_workspace_assignments,
         ensure_personal_workspace,
     )
 
@@ -406,11 +409,6 @@ async def accept_invite(
 
     await session.flush()
     await ensure_personal_workspace(session, user=user)
-    await apply_invitation_workspace_assignments(
-        session,
-        invitation=inv,
-        user=user,
-    )
 
     inv.status = "accepted"
     inv.accepted_at = datetime.now(UTC)

@@ -2,14 +2,8 @@
 failover, so a single provider's outage can't silently degrade the work
 product.
 
-Background: the pre-turn intent classifier once made one provider
-call — ``get_provider(BACKGROUND_MODEL.provider).stream(...)`` — with no
-fallback chain. When that provider was unavailable (e.g. an Anthropic
-billing block), the classifier fail-opened to ``intent="chat"`` /
-``required_tools=[]`` / ``artifact_expected=False`` — silently switching
-off the Verification-Before-Denial tool reflex AND the create_artifact
-safety-net, even though other providers were healthy. Structured extraction,
-retrieval and production calls shared the same single-provider pattern.
+Structured extraction, retrieval and production calls must not silently lose
+capability because one provider is unavailable.
 
 The fix routes those calls through
 ``cyrenza.llm.providers.stream_with_fallback`` (Anthropic→OpenAI→Google),
@@ -22,14 +16,11 @@ mechanism in the same module — either ``stream_with_fallback`` (the
 shared helper) or a hand-rolled ``[primary] + get_fallback_models(...)``
 loop. A bare ``get_provider(...).stream(...)`` with neither fails CI.
 
-Structurally-resilient call sites (e.g. ``agents/router.py`` — embedding
-similarity first, with keyword/workspace-default rungs below the LLM)
-are intentionally NOT in this list; their resilience does not come from
-the provider-failover helpers, so the heuristic below would mis-flag them.
 """
 
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 
 import pytest
@@ -41,8 +32,6 @@ _CYRENZA = _REPO_ROOT / "cyrenza"
 # Modules that make a text-generation LLM call on a user's live turn and
 # MUST therefore carry provider failover. Paths are relative to cyrenza/.
 _LIVE_PATH_LLM_MODULES: tuple[str, ...] = (
-    "pipeline/intent_classifier.py",            # tool-gating (required_tools + artifact_expected)
-    "pipeline/context_builder.py",              # conversation title generation
     "pipeline/_finalization.py",                # final-message assembly
     "pipeline/stream.py",                       # the agentic loop's main generation
     "tools/_artifact_advisor.py",               # optional-section picker
@@ -61,7 +50,6 @@ _LIVE_PATH_LLM_MODULES: tuple[str, ...] = (
 # get_provider() call. Stronger than the generic invariant; locks the
 # regression fix in place.
 _MUST_USE_STREAM_WITH_FALLBACK: tuple[str, ...] = (
-    "pipeline/intent_classifier.py",
     "tools/artifact_synthesis/reviewer.py",
     "cre/tabular.py",
     "memory/correction_detector.py",
@@ -106,3 +94,18 @@ def test_hardened_modules_use_stream_with_fallback(rel: str) -> None:
         f"{rel} should no longer call get_provider() directly — "
         f"stream_with_fallback owns provider selection + failover."
     )
+
+
+def test_raw_model_dispatch_stays_inside_the_egress_and_receipt_boundary():
+    """Failover alone is insufficient: direct calls used to bypass egress."""
+    violations = []
+    for path in [*_CYRENZA.rglob("*.py"), *(_REPO_ROOT / "scripts").rglob("*.py")]:
+        if path == _CYRENZA / "llm/providers.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+                continue
+            if node.func.attr == "stream" and isinstance(node.func.value, ast.Name) and node.func.value.id in {"provider", "fb_provider"}:
+                violations.append(f"{path.relative_to(_REPO_ROOT)}:{node.lineno}")
+    assert not violations, f"Use stream_model or stream_with_fallback: {violations}"

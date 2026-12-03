@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from cyrenza.tools.base import ToolContext
-from cyrenza.tools.review_tools import TabularAssistantTool
+from cyrenza.tools.review_tools import TabularOperationsTool
 from tests.conftest import auth_headers
 
 
@@ -98,7 +98,7 @@ async def _assistant_table(
 ) -> str:
     factory = test_client._transport.app.state.session_factory_test
     async with factory() as session:
-        result = await TabularAssistantTool().safe_execute(
+        result = await TabularOperationsTool().safe_execute(
             {
                 "action": "create",
                 "title": title,
@@ -148,6 +148,7 @@ async def test_assistant_created_deal_table_has_one_public_identity(test_client)
     assert detail.status_code == 200, detail.text
     assert detail.json()["id"] == tabular_id
     assert detail.json()["deal_id"] == deal_id
+    assert detail.json()["subject_label"] == "Document"
     assert "professional_work_id" not in detail.json()
     assert "table_kind" not in detail.json()
     assert "source_strategy" not in detail.json()
@@ -250,6 +251,22 @@ async def test_canonical_grid_mutation_query_and_view_persistence(test_client) -
     assert queried.json()["total_rows"] == 1
     assert queried.json()["rows"][0]["label"] == "Meridian Capital"
 
+    empty = await test_client.post(path + "/rows", headers=auth_headers(), json={
+        "record_key": "unestablished", "label": "Awaiting proposal", "subject_type": "lender",
+    })
+    assert empty.status_code == 201, empty.text
+    for direction, first in (("ascending", "Atlas Bank"), ("descending", "Meridian Capital")):
+        ordered = await test_client.post(path + "/grid/query", headers=auth_headers(), json={
+            "sorts": [{"column_id": column_id, "direction": direction}],
+        })
+        assert ordered.status_code == 200, ordered.text
+        assert ordered.json()["rows"][0]["label"] == first
+        assert ordered.json()["rows"][-1]["label"] == "Awaiting proposal"
+    invalid = await test_client.post(path + "/grid/query", headers=auth_headers(), json={
+        "sorts": [{"column_id": "different-table-column", "direction": "ascending"}],
+    })
+    assert invalid.status_code == 422
+
     current = await test_client.get(path, headers=auth_headers())
     saved = await test_client.patch(
         path,
@@ -268,3 +285,89 @@ async def test_canonical_grid_mutation_query_and_view_persistence(test_client) -
     )
     assert saved.status_code == 200, saved.text
     assert saved.json()["view_config"]["column_widths"] == {column_id: 180}
+
+
+@pytest.mark.asyncio
+async def test_calculation_inspection_survives_reload_and_source_correction(test_client):
+    from sqlalchemy import select
+
+    from cyrenza.cre.tabular import execute_run, mark_dependents_stale
+    from cyrenza.models import TabularCellRow, TabularColumnRow, TabularRunRow, TabularSubjectRow
+
+    table = await _assistant_table(test_client, deal_id=None, title="Controlled comparison", row_subject_type="loan_proposal")
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as db:
+        common = dict(tenant_id="test-tenant-456", workspace_id="test-ws-001", tabular_id=table)
+        subject = TabularSubjectRow(**common, id="cost-row", record_key="proposal", label="Lender", subject_type="loan_proposal", created_by_user_id="test-user-123")
+        db.add(subject)
+        for position, (key, label) in enumerate((("interest", "Interest"), ("fees", "Fees"), ("total", "Total borrowing cost")), start=1):
+            db.add(TabularColumnRow(**common, id=key, key=key, label=label, data_type="money", position=position,
+                mode="deterministic_calculation" if key == "total" else "manual",
+                format_config={"currency": "USD"}, created_by_user_id="test-user-123",
+                dependency_column_ids=["interest", "fees"] if key == "total" else [],
+                calculation={"operation": "add", "operands": [{"column_id": "interest"}, {"column_id": "fees"}]} if key == "total" else {}))
+        await db.flush()
+        for key, value in (("interest", 120000), ("fees", 20000)):
+            db.add(TabularCellRow(**common, row_id=subject.id, column_id=key, value=value, execution_status="completed"))
+        run = TabularRunRow(**common, id="cost-run", idempotency_key="cost-run", created_by_user_id="test-user-123", target_column_ids=["total"])
+        db.add(run)
+        await db.commit()
+        completed = await execute_run(db, run.id)
+        assert completed.status == "completed", completed.error
+    response = await test_client.get(f"/v1/tabular/{table}/grid", headers=auth_headers())
+    assert response.status_code == 200, response.text
+    assert response.json()["tabular"]["subject_label"] == "Loan proposal"
+    cost = next(cell for cell in response.json()["cells"] if cell["column_id"] == "total")
+    assert cost["value"] == 140000
+    assert cost["result_kind"] == "calculation"
+    assert "Fees: 20000 (USD)" in cost["basis"]
+    async with factory() as db:
+        fee = await db.scalar(select(TabularCellRow).where(TabularCellRow.column_id == "fees"))
+        fee.value = 2500
+        fee.is_stale = True
+        await mark_dependents_stale(db, tabular_id=table, source_column_id="fees", row_id="cost-row")
+        retry = TabularRunRow(**common, id="cost-retry", idempotency_key="cost-retry", created_by_user_id="test-user-123", target_column_ids=["total"])
+        db.add(retry)
+        await db.commit()
+        failed = await execute_run(db, retry.id)
+        assert failed.failed_cells == 1
+    response = await test_client.get(f"/v1/tabular/{table}/grid", headers=auth_headers())
+    cost = next(cell for cell in response.json()["cells"] if cell["column_id"] == "total")
+    assert cost["is_stale"] and cost["execution_status"] == "failed"
+    assert cost["value"] == 140000
+    assert "Fees: 20000 (USD)" in cost["basis"]  # not rebuilt from the new 2500
+
+
+def test_source_inspection_preserves_exact_location_and_version():
+    from cyrenza.routers.cre_tabular import TabularCellSourceResponse, _serialize_provenance_source
+
+    result = _serialize_provenance_source({
+        "source_type": "vault_file", "source_id": "original-file:2:page:7",
+        "source_locator": {"vault_file_id": "original-file", "vault_file_version": 2,
+                           "filename": "Proposal.pdf", "page_number": 7, "sheet_name": "Fees"},
+        "page_number": None, "source_hash": "a" * 64, "quoted_text": "Origination fee: USD 20,000",
+    })
+    assert result is not None
+    parsed = TabularCellSourceResponse(**result)
+    assert parsed.page_number == 7 and parsed.sheet_name == "Fees"
+    assert parsed.vault_file_id == "original-file" and parsed.vault_file_version == 2
+    assert parsed.source_hash == "a" * 64
+    legacy = _serialize_provenance_source({"vault_file_id": "original-file", "filename": "Proposal.pdf",
+        "quoted_text": "Origination fee: USD 20,000", "source_locator": {"page": 7}})
+    assert legacy is not None and legacy["vault_file_id"] == "original-file" and legacy["page_number"] == 7
+    assert _serialize_provenance_source({"filename": "Proposal.pdf", "quoted_text": "no identity"}) is None
+
+
+def test_non_deal_cell_source_label_uses_only_its_exact_admitted_file_version():
+    from cyrenza.routers.cre_tabular import _merge_cell_sources
+
+    receipt = {"source_type": "vault", "source_id": "source-file", "source_hash": "a" * 64,
+        "source_locator": {"vault_file_id": "source-file", "vault_file_version": 1, "page": 2},
+        "quoted_text": "Fixed annual interest rate: 6.00%."}
+    source = _merge_cell_sources([], [receipt], admitted_filenames={("source-file", 1): "alpha.pdf"})[0]
+    assert source["filename"] == source["label"] == "alpha.pdf"
+    assert source["vault_file_id"] == "source-file" and source["vault_file_version"] == 1
+    assert source["page_number"] == 2 and source["source_hash"] == "a" * 64
+    wrong_version = _merge_cell_sources([], [receipt], admitted_filenames={("source-file", 2): "new-alpha.pdf"})[0]
+    assert wrong_version["filename"] != "new-alpha.pdf"
+    assert wrong_version["vault_file_version"] == 1

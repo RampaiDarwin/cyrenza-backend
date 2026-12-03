@@ -154,6 +154,33 @@ class TestJsonGeneration:
 
 class TestArtifactEndToEnd:
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("fmt", ["docx", "pdf"])
+    async def test_storage_failure_is_not_a_format_failure(self, db_session, mock_redis, fmt):
+        from sqlalchemy import select
+
+        from cyrenza.exceptions import StorageError
+        from cyrenza.models import ArtifactRow
+        from cyrenza.tools.create_artifact import CreateArtifactTool
+
+        with patch("cyrenza.vault.storage.store_artifact", new_callable=AsyncMock) as store:
+            store.side_effect = StorageError("private bucket path and provider diagnostic")
+            result = await CreateArtifactTool().execute({
+                "title": "Lender comparison",
+                "format": fmt,
+                "content": "The comparison is available. The recommendation remains for professional review.",
+            }, _make_ctx(db_session, mock_redis))
+
+        store.assert_awaited_once()
+        assert result.is_error
+        assert result.error_code == "document_storage_unavailable"
+        assert "could not be confirmed" in result.error_message
+        assert "not a document-format" in result.error_message
+        assert "Do not retry" in result.error_message
+        assert "private bucket" not in result.to_content_string()
+        assert "artifact_id" not in result.data
+        assert not (await db_session.execute(select(ArtifactRow))).scalars().all()
+
+    @pytest.mark.asyncio
     async def test_full_artifact_creation(self, db_session, mock_redis):
         """Create an artifact through the tool and verify it's stored."""
         from cyrenza.tools.create_artifact import CreateArtifactTool

@@ -41,20 +41,22 @@ claimable merely because it appears in a roadmap or design document.
 4. [`security_trust_architecture.md`](./security_trust_architecture.md) defines
    identities, authorization, trust boundaries, privileged access, and the
    security control model.
-5. [`document_intelligence.md`](./document_intelligence.md) defines secure
+5. [`context_and_memory.md`](./context_and_memory.md) defines the one Assistant
+   context envelope, provider states, private receipt and memory authority.
+6. [`document_intelligence.md`](./document_intelligence.md) defines secure
    ingestion, OCR, extraction, review, and evidence requirements.
-6. [`retrieval_and_firm_intelligence.md`](./retrieval_and_firm_intelligence.md)
+7. [`retrieval_and_firm_intelligence.md`](./retrieval_and_firm_intelligence.md)
    defines Deal retrieval, Vault search, RAG, and curated Firm Intelligence.
-7. [`deployment_and_operations.md`](./deployment_and_operations.md) defines the
+8. [`deployment_and_operations.md`](./deployment_and_operations.md) defines the
    deployable architecture, software supply chain, reliability, and operations.
-8. [`database_roles.md`](./database_roles.md) defines schema, runtime, worker,
+9. [`database_roles.md`](./database_roles.md) defines schema, runtime, worker,
    and platform database privilege boundaries.
-9. [`phase_0_acceptance.md`](./phase_0_acceptance.md) records remaining Phase 0
+10. [`phase_0_acceptance.md`](./phase_0_acceptance.md) records remaining Phase 0
    decisions and the gate into implementation.
-10. [`../product/cyrenza_platform_lifecycle.md`](../product/cyrenza_platform_lifecycle.md)
+11. [`../product/cyrenza_platform_lifecycle.md`](../product/cyrenza_platform_lifecycle.md)
    defines the firm, person, workspace, context, memory, and institutional
    learning lifecycle.
-11. [`../audit/platform_depth_register_2026-08-27.md`](../audit/platform_depth_register_2026-08-27.md)
+12. [`../audit/platform_depth_register_2026-08-27.md`](../audit/platform_depth_register_2026-08-27.md)
     records which platform capabilities are code-tested, live-local,
     environment-gated, or still empirical.
 

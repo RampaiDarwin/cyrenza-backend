@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from cyrenza.models import MemoryRow, TenantRow, UserRow, WorkspaceRow
+from cyrenza.models import ConversationRow, MemoryRow, TenantRow, UserRow, WorkspaceRow
 
 
 @dataclass
@@ -26,6 +26,8 @@ async def _seed(db_session) -> None:
     db_session.add(WorkspaceRow(
         id="w1", tenant_id="t1", name="W", slug="correction-w1", owner_id="u1",
     ))
+    await db_session.flush()
+    db_session.add(ConversationRow(id="c1",tenant_id="t1",workspace_id="w1",user_id="u1",title="Controlled"))
     await db_session.flush()
 
 
@@ -80,3 +82,21 @@ async def test_automatic_correction_without_conversation_is_not_persisted(db_ses
         db=db_session,
     )
     assert memory_id is None
+
+
+@pytest.mark.asyncio
+async def test_pending_deletion_cannot_add_correction_after_request_authorization(db_session):
+    await _seed(db_session)
+    (await db_session.get(UserRow,"u1")).status="deletion_pending"
+    await db_session.commit()
+    with pytest.raises(PermissionError):
+        await _stored_scope(db_session,requested="conversation",role="member")
+
+
+@pytest.mark.asyncio
+async def test_correction_cannot_be_written_into_another_users_conversation(db_session):
+    await _seed(db_session)
+    (await db_session.get(ConversationRow,"c1")).user_id="another-user"
+    await db_session.flush()
+    with pytest.raises(PermissionError,match="conversation"):
+        await _stored_scope(db_session,requested="conversation",role="member")

@@ -17,16 +17,20 @@ from cyrenza.models import (
     VaultFileRow,
 )
 from cyrenza.tools.base import ToolContext
-from cyrenza.tools.firm_intelligence import FirmIntelligenceTool
+from cyrenza.tools.firm_intelligence import (
+    FirmIntelligenceOperations,
+    FirmIntelligenceTool,
+)
 
 
 @pytest.mark.asyncio
 async def test_assistant_applies_policy_but_cannot_decide_exception(
-    db_session, mock_redis,
+    db_session, mock_redis, seed_storage_identity,
 ) -> None:
     tenant_id = "assistant-policy-tenant"
     workspace_id = "assistant-policy-workspace"
     user_id = "assistant-policy-admin"
+    await seed_storage_identity(db_session,tenant_id=tenant_id,user_id=user_id,workspace_id=workspace_id)
     prop = PropertyRow(
         id="assistant-policy-property",
         tenant_id=tenant_id,
@@ -146,7 +150,7 @@ async def test_assistant_applies_policy_but_cannot_decide_exception(
         tenant_role="admin",
         enforce_authorization=True,
     )
-    tool = FirmIntelligenceTool()
+    tool = FirmIntelligenceOperations()
 
     listed = await tool.safe_execute({"action": "list_policy_sets"}, ctx)
     assert listed.is_error is False, listed.error_message
@@ -179,12 +183,13 @@ async def test_assistant_applies_policy_but_cannot_decide_exception(
         "note": "Approved only for the documented all-equity close.",
     }, ctx)
     assert decided.is_error is True
-    assert decided.error_code == "permission_denied"
+    assert decided.error_code == "validation_error"
     assert exception["status"] == "pending"
 
 
 def test_assistant_policy_contract_cannot_author_or_activate_policy() -> None:
-    actions = FirmIntelligenceTool().parameters["properties"]["action"]["enum"]
-    assert "create_policy_set" not in actions
-    assert "activate_policy_version" not in actions
-    assert "decide_policy_exception" not in actions
+    properties = FirmIntelligenceTool().parameters["properties"]
+    assert "action" not in properties
+    assert "create_policy_set" not in properties
+    assert "activate_policy_version" not in properties
+    assert "decide_policy_exception" not in properties

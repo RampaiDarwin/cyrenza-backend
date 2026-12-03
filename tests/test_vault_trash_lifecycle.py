@@ -8,6 +8,35 @@ import pytest
 
 
 @pytest.mark.asyncio
+async def test_expired_trash_never_deletes_evidence_retained_by_work(test_client, monkeypatch):
+    from cyrenza.models import ProfessionalWorkEvidenceRow, ProfessionalWorkRow, VaultFileRow
+    from cyrenza.vault.trash import purge_expired_vault_trash
+
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as db:
+        db.add(VaultFileRow(id="held-file", tenant_id="test-tenant-456", workspace_id="test-ws-001",
+            owner_id="test-user-123", filename="held.txt", document_type="txt", storage_path="held.txt",
+            size_bytes=20, status="ready", deleted_at=datetime.now(UTC)-timedelta(days=31)))
+        db.add(ProfessionalWorkRow(id="held-work", tenant_id="test-tenant-456", workspace_id="test-ws-001",
+            title="Retained lease review", purpose="Controlled retention fixture", assignment_type="lease_review",
+            created_by_user_id="test-user-123", legal_hold=True))
+        await db.flush()
+        db.add(ProfessionalWorkEvidenceRow(tenant_id="test-tenant-456", workspace_id="test-ws-001",
+            professional_work_id="held-work", vault_file_id="held-file", vault_file_version=1,
+            role="primary", admitted_by_user_id="test-user-123"))
+        await db.commit()
+    blob, vectors = AsyncMock(), AsyncMock()
+    monkeypatch.setattr("cyrenza.vault.storage.delete_blob", blob)
+    monkeypatch.setattr("cyrenza.rag.vector_store.get_vector_store", vectors)
+    async with factory() as db:
+        result = await purge_expired_vault_trash(db, cutoff=datetime.now(UTC)-timedelta(days=30))
+        assert result["files"] == 0
+        assert await db.get(VaultFileRow,"held-file") is not None
+    blob.assert_not_awaited()
+    vectors.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_expired_vault_purge_removes_blob_vectors_queue_and_folder(
     test_client, monkeypatch,
 ) -> None:

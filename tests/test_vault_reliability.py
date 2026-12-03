@@ -7,7 +7,7 @@ in individual test names for traceability.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -32,6 +32,74 @@ class TestM7RetryBackoff:
         assert 478 <= d3 <= 482
         # Clamped at _BACKOFF_MAX_SECONDS (3600)
         assert 3598 <= d10 <= 3602
+
+
+class TestIngestionLease:
+    @pytest.mark.asyncio
+    async def test_claim_is_atomic_and_expired_worker_is_fenced(self, db_session):
+        from cyrenza.models import PendingIngestionRow
+        from cyrenza.vault.ingestion_task import _claim_ingestion
+
+        row = PendingIngestionRow(
+            id="leased-ingestion",
+            file_id="leased-file",
+            tenant_id="tenant",
+            workspace_id="workspace",
+            storage_path="quarantine/file.pdf",
+            filename="file.pdf",
+            document_type="pdf",
+            status="pending",
+        )
+        db_session.add(row)
+        await db_session.commit()
+        row_id = row.id
+
+        first = await _claim_ingestion(
+            db_session,
+            pending_id=row_id,
+            worker_id="worker-a",
+        )
+        assert first is not None
+        assert first.lease_owner_id == "worker-a"
+        assert first.lease_generation == 1
+
+        raced = await _claim_ingestion(
+            db_session,
+            pending_id=row_id,
+            worker_id="worker-b",
+        )
+        assert raced is None
+
+        await db_session.refresh(first)
+        first.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        await db_session.commit()
+        reclaimed = await _claim_ingestion(
+            db_session,
+            pending_id=row_id,
+            worker_id="worker-b",
+        )
+        assert reclaimed is not None
+        assert reclaimed.lease_owner_id == "worker-b"
+        assert reclaimed.lease_generation == 2
+        assert reclaimed.attempts == 2
+
+        from cyrenza.vault.ingestion_task import (
+            IngestionLeaseLostError,
+            _renew_ingestion_lease,
+        )
+
+        with pytest.raises(IngestionLeaseLostError):
+            await _renew_ingestion_lease(
+                db_session,
+                pending_id=row_id,
+                worker_id="worker-a",
+                lease_generation=1,
+            )
+        current = await db_session.get(PendingIngestionRow, row_id)
+        assert current is not None
+        await db_session.refresh(current)
+        assert current.lease_owner_id == "worker-b"
+        assert current.lease_generation == 2
 
 # ---------------------------------------------------------------------------
 # L1 — async exception handler
@@ -321,3 +389,9 @@ class TestVaultReliabilityWiring:
         cols = PendingIngestionRow.__table__.columns.keys()
         assert "retry_count" in cols
         assert "next_retry_at" in cols
+        assert {
+            "lease_owner_id",
+            "lease_generation",
+            "lease_expires_at",
+            "heartbeat_at",
+        }.issubset(cols)

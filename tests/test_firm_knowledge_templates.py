@@ -227,9 +227,11 @@ class TestRevisionsDiff:
     ) -> list[ArtifactRow]:
         """Chain: v1 → v2 → v3 with pass-fail state transitions."""
         ts = datetime(2026, 4, 10, tzinfo=UTC)
+        from cyrenza.models import WorkspaceRow
+        db_session.add(WorkspaceRow(id="ws-p5", tenant_id=tenant_id, name="Controlled", slug="controlled", owner_id="u-p5", is_personal=False))
         v1 = ArtifactRow(
             id="a-v1", tenant_id=tenant_id,
-            conversation_id="c-1", title="Valuation v1",
+            workspace_id="ws-p5", title="Valuation v1",
             format="docx", storage_path="/p/v1",
             size_bytes=10_000, version=1, is_latest=False,
             review_status="failed",
@@ -238,7 +240,7 @@ class TestRevisionsDiff:
         )
         v2 = ArtifactRow(
             id="a-v2", tenant_id=tenant_id,
-            conversation_id="c-1", title="Valuation v1",
+            workspace_id="ws-p5", title="Valuation v1",
             format="docx", storage_path="/p/v2",
             size_bytes=12_000, version=2, is_latest=False,
             parent_artifact_id="a-v1",
@@ -248,7 +250,7 @@ class TestRevisionsDiff:
         )
         v3 = ArtifactRow(
             id="a-v3", tenant_id=tenant_id,
-            conversation_id="c-1", title="Valuation - Adjusted Price",
+            workspace_id="ws-p5", title="Valuation - Adjusted Price",
             format="docx", storage_path="/p/v3",
             size_bytes=14_000, version=3, is_latest=True,
             parent_artifact_id="a-v2",
@@ -264,9 +266,11 @@ class TestRevisionsDiff:
         self, db_session,
     ):
         ts = datetime(2026, 4, 10, tzinfo=UTC)
+        from cyrenza.models import WorkspaceRow
+        db_session.add(WorkspaceRow(id="ws-p5", tenant_id="t-p5", name="Controlled", slug="controlled", owner_id="u-p5", is_personal=False))
         solo = ArtifactRow(
             id="a-solo", tenant_id="t-p5",
-            conversation_id="c-1", title="Solo", format="docx",
+            workspace_id="ws-p5", title="Solo", format="docx",
             storage_path="/p/solo", size_bytes=5000, version=1,
             is_latest=True, created_at=ts,
         )

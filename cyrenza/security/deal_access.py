@@ -16,6 +16,20 @@ from cyrenza.models import DealRow
 from cyrenza.security.walls import excluded_entity_ids_for_user
 
 
+async def require_deal_actor(*, deal, user_id, session):
+    """Resolve the current human authority for service-level Deal production."""
+    from cyrenza.auth.middleware import AuthContext
+    from cyrenza.models import UserRow
+    from cyrenza.security.purge_lock import require_account_write_access
+
+    await require_account_write_access(session, user_id, tenant_id=deal.tenant_id)
+    actor = await session.get(UserRow, user_id)
+    auth = AuthContext(tenant_id=deal.tenant_id, user_id=user_id, role=actor.role)
+    await require_deal_access(deal_id=deal.id, auth=auth, session=session,
+        min_role="editor", expected_workspace_id=deal.workspace_id)
+    return auth
+
+
 async def excluded_deal_ids_for_user(
     *,
     auth: Any,
@@ -38,6 +52,7 @@ async def require_deal_access(
     min_role: str = "viewer",
     allow_archived: bool = True,
     expected_workspace_id: str | None = None,
+    allow_shared_read: bool = False,
 ) -> DealRow:
     """Load one Deal and enforce tenant, workspace, and ethical-wall access.
 
@@ -45,7 +60,7 @@ async def require_deal_access(
     records so the authorization boundary does not disclose their existence.
     Wall-registry failures propagate and therefore fail closed.
     """
-    deal = await session.get(DealRow, deal_id)
+    deal = await session.get(DealRow, deal_id, populate_existing=True)
     if (
         deal is None
         or deal.tenant_id != auth.tenant_id
@@ -57,10 +72,16 @@ async def require_deal_access(
     excluded = await excluded_deal_ids_for_user(auth=auth, session=session)
     if deal.id in excluded:
         raise HTTPException(404, "Deal not found")
-    await require_workspace_member(
-        deal.workspace_id,
-        auth,
-        session,
-        min_role=min_role,
-    )
+    try:
+        await require_workspace_member(deal.workspace_id, auth, session, min_role=min_role)
+    except HTTPException as exc:
+        if exc.status_code not in {403, 404} or not allow_shared_read:
+            raise
+        from cyrenza.security.deal_sharing import current_deal_share
+
+        share = await current_deal_share(session=session, tenant_id=auth.tenant_id, user_id=auth.user_id, deal_id=deal.id)
+        if share is None:
+            raise exc
+        if min_role != "viewer":
+            raise HTTPException(403, "This Deal is shared for reading, not changing or approving work") from exc
     return deal

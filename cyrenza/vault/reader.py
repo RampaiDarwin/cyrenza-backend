@@ -88,6 +88,14 @@ class VaultReadError(Exception):
     """
 
 
+class VaultEvidenceQualityError(VaultReadError):
+    """A direct read cannot promote unsafe page text to evidence."""
+
+    def __init__(self, page_numbers: list[int]):
+        self.page_numbers = page_numbers
+        super().__init__("unreadable or low-confidence page(s): " + ", ".join(map(str, page_numbers)))
+
+
 # Tier F2 — supported reader strategies.
 #
 # * ``None`` (default) — existing behaviour: Tesseract at DPI=300,
@@ -136,9 +144,16 @@ async def read_file_content(
             pages=pages,
             strategy=strategy,
         )
+        from cyrenza.vault.ocr_quality import page_is_authoritative
+
+        unsafe_pages = [int(page["page_number"]) for page in result.pages if not page_is_authoritative(page)]
+        if unsafe_pages:
+            raise VaultEvidenceQualityError(unsafe_pages)
         _last_extraction_method = result.extraction_method
         _last_ocr_used = result.ocr_used
         return result.text
+    except VaultEvidenceQualityError:
+        raise
     except FileNotFoundError as exc:
         raise VaultReadError(f"file_not_found: {storage_path}") from exc
     except ParserBoundaryError as exc:
@@ -1851,6 +1866,7 @@ async def _vision_llm_extract(image_bytes: bytes) -> str:
             tools=None,
             temperature=0.0,
             max_tokens=12_000,
+            egress_purpose="document_ocr",
         )
         async for event in events:
             if isinstance(event, BlockDelta) and event.delta_type == "text_delta":

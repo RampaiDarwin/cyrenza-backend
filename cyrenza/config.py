@@ -38,10 +38,23 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"  # nosec B104
     port: int = 8000
     log_level: str = "info"
+    max_json_request_bytes: int = 4 * 1024 * 1024
+    # Separate activation from implementation and existing read-only mail grants.
+    email_channel_enabled: bool = False
+    email_delivery_enabled: bool = False
+    # Cyrenza-owned operational connection; blank means no mailbox/ingress.
+    assistant_mailbox_connector_id: str = ""
+    assistant_mailbox_address: str = ""
+    assistant_mail_google_push_audience: str = ""
+    assistant_mail_google_push_service_account: str = ""
+    assistant_mail_google_subscription: str = ""
+    assistant_mail_google_topic: str = ""
+    assistant_mail_notification_base_url: str = ""
     # A real-customer production release is authorized only by a current,
     # immutable evidence bundle for the exact promoted commit/environment.
     customer_data_release_manifest: str = ""
     release_commit_sha: str = ""
+    release_signing_public_keys_json: str = "{}"
 
     # --- Database ---
     database_url: str = "postgresql+asyncpg://cyrenza:cyrenza@localhost:5432/cyrenza"
@@ -110,6 +123,25 @@ class Settings(BaseSettings):
     # environment == "development" AND this flag is true. Default false =
     # fail-closed: a misconfigured non-prod deploy cannot grant admin.
     allow_dev_auth: bool = False
+    # Explicit disposable local rehearsals need a different tenant in shared
+    # Redis/Weaviate too, not merely another PostgreSQL database.
+    local_development_namespace: str = ""
+
+    @property
+    def development_tenant_id(self) -> str:
+        if not self.local_development_namespace:
+            return "dev-tenant"
+        import hashlib
+
+        return "dev-" + hashlib.sha256(self.local_development_namespace.encode()).hexdigest()[:24]
+
+    @property
+    def development_user_id(self) -> str:
+        return self.development_tenant_id + "-user" if self.local_development_namespace else "dev-user"
+
+    @property
+    def development_email(self) -> str:
+        return f"{self.development_tenant_id}@example.test" if self.local_development_namespace else "dev@cyrenza.com"
 
     # --- LLM ---
     anthropic_api_key: str = ""
@@ -122,10 +154,8 @@ class Settings(BaseSettings):
     # inference-profile id (confirm via `aws bedrock list-foundation-models`,
     # e.g. "us.anthropic.claude-sonnet-4-6-...-v1:0"); it overrides every
     # Anthropic model id at call time (the chat_model_gemini collapse pattern).
-    # FLIP-DAY CHECKLIST (see docs/gtm/aws_activate_application.md): set
-    # ANTHROPIC_TRANSPORT=bedrock + BEDROCK_MODEL_ID + AWS creds, remove the
-    # claude->gpt lines from _DEAD_PROVIDER_REDIRECT in llm/registry.py, and
-    # set ARTIFACT_SYNTHESIS_MODEL to a claude id.
+    # Changing transport requires exact endpoint/region egress approval and an
+    # operator-approved model release for each actual wire inference profile.
     anthropic_transport: str = "api"
     aws_region: str = "us-east-1"
     bedrock_model_id: str = ""
@@ -171,6 +201,11 @@ class Settings(BaseSettings):
     # 2.0-flash / 2.5-flash free tiers return limit:0 / 429 on new AI Studio
     # keys. Override with CHAT_MODEL_GEMINI for a paid/higher-quality model.
     chat_model_gemini: str = "gemini-2.5-flash-lite"
+    # Deployed provider egress is authorized per firm immediately before the
+    # network call. JSON shape is validated by security.ai_egress; local/test
+    # environments remain exempt. No prompt or document content is stored here.
+    ai_egress_policy_json: str = ""
+    model_release_manifest: str = ""
 
     # --- Embeddings ---
     embedding_model: str = "text-embedding-3-small"
@@ -207,7 +242,6 @@ class Settings(BaseSettings):
     # development and production-like boots exercise semantic composition.
     # Explicitly set False only for bounded tests that deliberately exercise
     # deterministic keyword fallback without an embeddings provider.
-    precompute_agent_embeddings: bool = True
 
     # --- Vector Store (Weaviate) ---
     weaviate_url: str = "http://localhost:8080"
@@ -280,33 +314,8 @@ class Settings(BaseSettings):
     # retune without a deploy when a type regresses. Empty string =
     # use the compiled-in default in synthesis_tier_map.py.
     synthesis_tier_map: str = ""
-    # --- Gate 9 — chat-path reviewer (2026-05-11) ---
-    # Inline haiku-tier judge that inspects every finalized chat turn
-    # for discipline violations the artifact reviewer can't see
-    # (chat path was previously unwatched). Issue classes:
-    # tool_result_omission, categorical_denial_without_verification,
-    # unverified_factual_claim, prose_tool_announcement. Fail-open
-    # — judge error never blocks the response. Default-on per
-    # CLAUDE.md #6; the flag is the kill-switch if cost spikes.
-    chat_reviewer_enabled: bool = True
-    # Fraction of eligible turns to review (post-loop, after the
-    # response has streamed). Default 1.0 (every turn) during
-    # stabilization; ops can downsample after observing the cost
-    # envelope. The reviewer adds one Haiku call per turn (~50-200ms,
-    # ~$0.0001) so 100K turns/month is ~$10.
-    chat_reviewer_sample_rate: float = 1.0
-    # Model to use for the chat-reviewer judge. 2026-06-06 — repointed
-    # from claude-haiku-4-5 (no Anthropic credits) to gpt-5.4-mini, the
-    # live cheap-tier equivalent. Restore Haiku when credits return.
+    # Pre-delivery evidence-grounding check. No sampling or fail-open bypass.
     chat_reviewer_model: str = "gpt-5.4-mini"
-    # Max seconds the stream waits between message_delta and
-    # message_stop for the reviewer verdict so the FE can render the
-    # badge in-flight (rather than on next conversation reload). If
-    # the haiku call hasn't returned by then, message_stop ships
-    # without the badge and the verdict still lands in the persisted
-    # metadata via the background task. Set 0 to disable in-flight
-    # delivery entirely (badge will only appear on reload).
-    chat_reviewer_inflight_wait_seconds: float = 1.5
 
     # --- Streaming ---
     # 8s balances perceived liveness vs overhead. At 15s, long tool calls look
@@ -560,44 +569,6 @@ class Settings(BaseSettings):
     # --- Agent Definitions ---
     agent_definitions_path: str = "cyrenza/agents/definitions"
 
-    # --- Agent Routing ---
-    # Input sanitization
-    routing_max_input_chars: int = 4000
-
-    # Decision gate thresholds (three-tier model, raw cosine)
-    routing_high_threshold: float = 0.65  # accept without LLM if margin ok
-    routing_medium_threshold: float = 0.45  # accept with medium confidence if margin ok
-    routing_noisy_threshold: float = 0.30  # below this, LLM won't help
-    routing_relative_margin: float = 0.07  # (top - second) / top required for accept
-
-    # Bias (additive, gated)
-    routing_industry_bias_boost: float = 0.08  # only if base score >= 0.50
-    routing_attachment_hint_boost: float = 0.05  # if >=70% attachments match one industry
-
-    # LLM tiebreak
-    routing_llm_enabled: bool = True
-    routing_llm_timeout_seconds: float = 2.0
-    routing_llm_tight_margin_candidates: int = 5  # top-K when margin is tight
-    routing_llm_weak_score_candidates: int = 20  # top-K when score is weak
-    routing_llm_rate_limit_rpm: int = 30  # per tenant
-
-    # Safety
-    routing_max_latency_ms: int = 1500  # hard ceiling on total routing time
-    # Seven is the complete governed runtime: Cyrenza plus the active CRE
-    # capability packs. A larger floor belonged to the removed specialist-agent
-    # architecture and incorrectly marked the intentionally compressed runtime
-    # as degraded.
-    routing_min_expected_agents: int = 8
-
-    # Resilience (embedding retry)
-    routing_embeddings_retry_interval_seconds: int = 60
-    routing_embeddings_retry_max_interval_seconds: int = 300
-
-    # Audit
-    routing_audit_enabled: bool = True
-    routing_audit_redact_messages: bool = False
-    routing_audit_retention_days: int = 90
-
     # --- Tranche 10 — Professional-Grade Deliverables (10B) ---
     # Editorial reviewer: always on. Every synthesised artifact passes
     # through the CRE professional-output review service before storage.
@@ -612,10 +583,9 @@ class Settings(BaseSettings):
     # lives in ``prompts.SYSTEM_PROMPT`` rule #2.
     artifact_provenance_coverage_min: float = 0.80
 
-    # PR5.F1 — ActivityLogRow retention. The daily purge job at 03:00
-    # UTC deletes non-immutable rows older than this many days, and
-    # moves immutable=true rows to ``activity_log_archive`` so the
-    # GDPR / compliance audit trail survives. Set to 0 to disable
+    # ActivityLogRow retention. Daily maintenance deletes non-immutable
+    # rows older than this many days and marks immutable rows archived
+    # in place, preserving the audit record. Set to 0 to disable
     # the purge entirely (not recommended in production).
     activity_log_retention_days: int = 365
     # Capability 1 — MemoryRow retention. The daily purge job deletes
@@ -666,6 +636,10 @@ class Settings(BaseSettings):
     # whole point.
 
     # --- Connectors ---
+    google_oauth_client_id: str = ""
+    google_oauth_client_secret: str = ""
+    microsoft_oauth_client_id: str = ""
+    microsoft_oauth_client_secret: str = ""
     connector_encryption_key: str = ""  # Fernet base64 key for credential encryption at rest
     connector_sync_interval: int = 300  # Background sync check interval (seconds)
     oauth_callback_base_url: str = "http://localhost:8000"  # Public API URL for OAuth redirects

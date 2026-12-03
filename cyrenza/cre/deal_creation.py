@@ -1,10 +1,10 @@
-"""One authoritative CRE Deal creation service.
+"""One authoritative CRE Deal-context establishment service.
 
-Assistant-led creation and manual creation establish their inputs differently,
-but they must produce the same Property, Deal and optional Professional Work
-state.  This module owns that shared mutation boundary; callers retain
-responsibility for user authorization and, for assistant intake, evidence
-foldering and document linking.
+Assistant-led and minimal fallback entry establish their inputs differently,
+but both persist the same Property, Deal-context and optional internal
+authority state. This module owns that shared mutation boundary; callers retain
+responsibility for user authorization, evidence preservation and document
+linking. It does not create the real-world transaction.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from cyrenza.cre.professional_work import (
     create_professional_work,
@@ -55,6 +55,33 @@ class AuthoritativeDealCreation:
     property_row: PropertyRow | None
     additional_properties: list[PropertyRow]
     professional_work_id: str | None
+
+
+async def find_context_establishment_replay(
+    session, *, tenant_id: str, workspace_id: str, user_id: str,
+    key: str, payload: dict[str,Any],
+) -> tuple[DealRow | None,dict[str,str]]:
+    """Serialize one supplied operation identity, without guessing from a name."""
+    import hashlib
+    import json
+
+    from cyrenza.security.purge_lock import require_account_write_access
+
+    await require_account_write_access(session,user_id,tenant_id=tenant_id)
+    identity=hashlib.sha256(json.dumps([tenant_id,workspace_id,user_id,key]).encode()).hexdigest()
+    fingerprint=hashlib.sha256(json.dumps(payload,sort_keys=True,separators=(",",":"),default=str).encode()).hexdigest()
+    if session.get_bind().dialect.name=="postgresql":
+        lock=int.from_bytes(bytes.fromhex(identity)[:8],"big",signed=True)
+        await session.execute(text("SELECT pg_advisory_xact_lock(:key)"),{"key":lock})
+    row=await session.scalar(select(DealRow).where(
+        DealRow.tenant_id==tenant_id,DealRow.workspace_id==workspace_id,
+        DealRow.created_by_user_id==user_id,
+        DealRow.metadata_["_context_establishment"]["identity"].as_string()==identity,
+    ).limit(1))
+    receipt={"identity":identity,"payload_sha256":fingerprint}
+    if row is not None and (row.metadata_ or {}).get("_context_establishment")!=receipt:
+        raise DealCreationError(409,"This instruction retry has different Deal context")
+    return row,receipt
 
 
 async def create_authoritative_deal(

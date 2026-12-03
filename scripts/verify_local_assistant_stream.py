@@ -92,7 +92,6 @@ def main() -> int:
                 "message": args.prompt,
                 "workspace_id": workspace_id,
                 "stream": True,
-                "show_thinking": False,
             },
         ) as response:
             if response.status_code != 200:
@@ -113,10 +112,7 @@ def main() -> int:
 
         required = {
             "message_start",
-            "content_block_start",
-            "content_block_delta",
-            "content_block_stop",
-            "message_delta",
+            "text_delta",
             "message_stop",
         }
         missing = required - set(event_types)

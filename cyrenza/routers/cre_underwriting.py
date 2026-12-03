@@ -18,19 +18,16 @@ from cyrenza.cre.analysis import (
     review_governed_analysis,
     run_governed_analysis,
 )
-from cyrenza.cre.queries import fetch_analysis_work_ids
 from cyrenza.cre.underwriting import UnderwritingReadinessError
 from cyrenza.cre.underwriting_inputs import underwriting_input_schema
 from cyrenza.models import (
     ArtifactRow,
     DealPolicyEvaluationRow,
-    DealRow,
     DealUnderwritingRunRow,
     DealUnderwritingScenarioRow,
-    ProfessionalWorkComponentRow,
-    ProfessionalWorkRow,
 )
 from cyrenza.security.deal_access import require_deal_access
+from cyrenza.security.derived_access import require_analysis_evidence_access
 
 router = APIRouter(tags=["cre-underwriting"])
 
@@ -342,72 +339,11 @@ class AnalysisRunEnvelope(BaseModel):
     run: AnalysisRunResponse
 
 
-@router.get(
-    "/professional-work/{work_id}/analysis/runs/{run_id}",
-    response_model=AnalysisRunDetailResponse,
-    include_in_schema=False,
-)
-async def get_professional_work_analysis_run(
-    work_id: str,
-    run_id: str,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-) -> dict[str, Any]:
-    """Open deterministic analysis through its canonical Work owner."""
-
-    work = await session.get(ProfessionalWorkRow, work_id)
-    if work is None or work.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Professional Work not found")
-    await require_workspace_member(
-        work.workspace_id,
-        auth,
-        session,
-        min_role="viewer",
-    )
-    run = await session.scalar(
-        select(DealUnderwritingRunRow).where(
-            DealUnderwritingRunRow.id == run_id,
-            DealUnderwritingRunRow.tenant_id == auth.tenant_id,
-            DealUnderwritingRunRow.workspace_id == work.workspace_id,
-        )
-    )
-    component_owner = None
-    if run is not None and run.professional_work_id != work.id:
-        component_owner = await session.scalar(
-            select(ProfessionalWorkComponentRow.id).where(
-                ProfessionalWorkComponentRow.professional_work_id == work.id,
-                ProfessionalWorkComponentRow.analysis_run_id == run.id,
-            )
-        )
-    if run is None or (run.professional_work_id != work.id and component_owner is None):
-        raise HTTPException(404, "Analysis run not found")
-    scenarios = list(
-        (
-            await session.scalars(
-                select(DealUnderwritingScenarioRow)
-                .where(DealUnderwritingScenarioRow.underwriting_run_id == run.id)
-                .order_by(DealUnderwritingScenarioRow.scenario_name)
-            )
-        ).all()
-    )
-    artifact = await session.get(ArtifactRow, run.model_artifact_id) if run.model_artifact_id else None
-    policy_evaluations = await _policy_evaluations(session, run.id)
-    return {
-        "run": _serialize_run(run, professional_work_id=work.id),
-        "scenarios": [_serialize_scenario(row) for row in scenarios],
-        "artifact": _serialize_artifact(artifact) if artifact else None,
-        "policy_evaluations": [_serialize_policy_evaluation(row) for row in policy_evaluations],
-        "currency": await session.scalar(select(DealRow.currency).where(DealRow.id == run.deal_id)),
-    }
 
 
 @router.get(
     "/deals/{deal_id}/analysis/input-schema",
     response_model=AnalysisInputSchemaResponse,
-)
-@router.get(
-    "/deals/{deal_id}/underwriting/input-schema",
-    include_in_schema=False,
 )
 async def get_underwriting_input_schema(
     deal_id: str,
@@ -422,11 +358,6 @@ async def get_underwriting_input_schema(
     "/deals/{deal_id}/analysis/runs",
     status_code=201,
     response_model=AnalysisRunDetailResponse,
-)
-@router.post(
-    "/deals/{deal_id}/underwriting/runs",
-    status_code=201,
-    include_in_schema=False,
 )
 async def create_underwriting_run(
     deal_id: str,
@@ -457,10 +388,7 @@ async def create_underwriting_run(
     result = governed.execution
     policy_evaluations = governed.policy_evaluations
     return {
-        "run": _serialize_run(
-            result.run,
-            professional_work_id=governed.professional_work_id,
-        ),
+        "run": _serialize_run(result.run),
         "scenarios": [_serialize_scenario(row) for row in result.scenarios],
         "artifact": _serialize_artifact(result.artifact),
         "policy_evaluations": [_serialize_policy_evaluation(row) for row in policy_evaluations],
@@ -471,10 +399,6 @@ async def create_underwriting_run(
 @router.get(
     "/deals/{deal_id}/analysis/runs",
     response_model=AnalysisRunListResponse,
-)
-@router.get(
-    "/deals/{deal_id}/underwriting/runs",
-    include_in_schema=False,
 )
 async def list_underwriting_runs(
     deal_id: str,
@@ -496,20 +420,24 @@ async def list_underwriting_runs(
             )
         ).all()
     )
-    work_ids = await _professional_work_ids(session, [row.id for row in rows])
+    visible = []
+    for row in rows:
+        try:
+            await require_analysis_evidence_access(run=row, auth=auth, session=session)
+        except HTTPException as exc:
+            if exc.status_code not in {403, 404}:
+                raise
+        else:
+            visible.append(row)
     return {
-        "count": len(rows),
-        "runs": [_serialize_run(row, professional_work_id=work_ids.get(row.id)) for row in rows],
+        "count": len(visible),
+        "runs": [_serialize_run(row) for row in visible],
     }
 
 
 @router.get(
     "/deals/{deal_id}/analysis/runs/{run_id}",
     response_model=AnalysisRunDetailResponse,
-)
-@router.get(
-    "/deals/{deal_id}/underwriting/runs/{run_id}",
-    include_in_schema=False,
 )
 async def get_underwriting_run(
     deal_id: str,
@@ -527,6 +455,7 @@ async def get_underwriting_run(
     run = await session.get(DealUnderwritingRunRow, run_id)
     if run is None or run.tenant_id != auth.tenant_id or run.deal_id != deal.id:
         raise HTTPException(404, "Underwriting run not found")
+    await require_analysis_evidence_access(run=run, auth=auth, session=session)
     scenarios = list(
         (
             await session.scalars(
@@ -538,9 +467,8 @@ async def get_underwriting_run(
     )
     artifact = await session.get(ArtifactRow, run.model_artifact_id) if run.model_artifact_id else None
     policy_evaluations = await _policy_evaluations(session, run.id)
-    professional_work_id = await _professional_work_id(session, run.id)
     return {
-        "run": _serialize_run(run, professional_work_id=professional_work_id),
+        "run": _serialize_run(run),
         "scenarios": [_serialize_scenario(row) for row in scenarios],
         "artifact": _serialize_artifact(artifact) if artifact else None,
         "policy_evaluations": [_serialize_policy_evaluation(row) for row in policy_evaluations],
@@ -551,10 +479,6 @@ async def get_underwriting_run(
 @router.post(
     "/deals/{deal_id}/analysis/runs/{run_id}/review",
     response_model=AnalysisRunEnvelope,
-)
-@router.post(
-    "/deals/{deal_id}/underwriting/runs/{run_id}/review",
-    include_in_schema=False,
 )
 async def review_underwriting_run(
     deal_id: str,
@@ -573,6 +497,7 @@ async def review_underwriting_run(
     run = await session.get(DealUnderwritingRunRow, run_id)
     if run is None or run.tenant_id != auth.tenant_id or run.deal_id != deal.id:
         raise HTTPException(404, "Underwriting run not found")
+    await require_analysis_evidence_access(run=run, auth=auth, session=session)
     try:
         run = await review_governed_analysis(
             session,
@@ -593,10 +518,7 @@ async def review_underwriting_run(
     except AnalysisReviewError as exc:
         raise HTTPException(409, str(exc)) from exc
     return {
-        "run": _serialize_run(
-            run,
-            professional_work_id=await _professional_work_id(session, run.id),
-        )
+        "run": _serialize_run(run)
     }
 
 
@@ -609,11 +531,11 @@ async def _load_deal(deal_id, auth, session, *, min_role="viewer"):
     )
 
 
-def _serialize_run(row, *, professional_work_id=None):
+def _serialize_run(row):
     return {
         "run_id": row.id,
         "deal_id": row.deal_id,
-        "professional_work_id": professional_work_id,
+        "professional_work_id": row.professional_work_id,
         "status": row.status,
         "review_status": row.review_status,
         "review_note": row.review_note,
@@ -635,18 +557,6 @@ def _serialize_run(row, *, professional_work_id=None):
         "completed_at": row.completed_at,
         "created_at": row.created_at,
     }
-
-
-async def _professional_work_id(session, run_id: str) -> str | None:
-    return await session.scalar(
-        select(ProfessionalWorkComponentRow.professional_work_id)
-        .where(ProfessionalWorkComponentRow.analysis_run_id == run_id)
-        .limit(1)
-    )
-
-
-async def _professional_work_ids(session, run_ids: list[str]) -> dict[str, str]:
-    return await fetch_analysis_work_ids(session, run_ids)
 
 
 def _serialize_scenario(row):

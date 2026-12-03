@@ -13,7 +13,7 @@ from cyrenza.models import (
     DealRow,
 )
 from cyrenza.tools.base import ToolContext
-from cyrenza.tools.firm_intelligence import FirmIntelligenceTool
+from cyrenza.tools.firm_intelligence import FirmIntelligenceOperations
 
 
 @pytest.mark.asyncio
@@ -60,10 +60,6 @@ async def test_unpublished_decision_and_artifact_are_not_firm_intelligence(
         session.add_all([deal, decision_package, decision])
         await session.commit()
 
-        monkeypatch.setattr(
-            "cyrenza.knowledge.retrieval.firm_knowledge_search",
-            AsyncMock(side_effect=AssertionError("legacy corpus must not be queried")),
-        )
         ctx = ToolContext(
             tenant_id="test-tenant-456",
             workspace_id="test-ws-001",
@@ -73,7 +69,7 @@ async def test_unpublished_decision_and_artifact_are_not_firm_intelligence(
             tenant_role="admin",
             enforce_authorization=True,
         )
-        result = await FirmIntelligenceTool().safe_execute({
+        result = await FirmIntelligenceOperations().safe_execute({
             "action": "search",
             "query": "Atlantic Quarter",
             "limit": 10,
@@ -94,8 +90,8 @@ async def test_legacy_embedding_failure_cannot_break_governed_search(
     factory = test_client._transport.app.state.session_factory_test
     async with factory() as session:
         monkeypatch.setattr(
-            "cyrenza.rag.embeddings.embed_text",
-            lambda _query: (_ for _ in ()).throw(RuntimeError("embedding unavailable")),
+            "cyrenza.rag.embeddings.async_embed_text",
+            AsyncMock(side_effect=RuntimeError("embedding unavailable")),
         )
         ctx = ToolContext(
             tenant_id="test-tenant-456",
@@ -106,7 +102,7 @@ async def test_legacy_embedding_failure_cannot_break_governed_search(
             tenant_role="admin",
             enforce_authorization=True,
         )
-        result = await FirmIntelligenceTool().safe_execute({
+        result = await FirmIntelligenceOperations().safe_execute({
             "action": "search", "query": "cold storage precedents",
         }, ctx)
 

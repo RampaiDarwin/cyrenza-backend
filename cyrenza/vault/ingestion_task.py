@@ -27,6 +27,9 @@ Phase 7 Tranche 3 additions (M7 + L1):
 from __future__ import annotations
 
 import hashlib
+import json
+import os
+import socket
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -38,6 +41,131 @@ logger = structlog.get_logger(__name__)
 # Phase 7 M7 — exponential backoff caps.
 _BACKOFF_BASE_SECONDS: int = 60       # First retry waits ~1 minute.
 _BACKOFF_MAX_SECONDS: int = 3600      # Clamp retries at 1 hour.
+INGESTION_LEASE_SECONDS: int = 900
+
+
+class IngestionLeaseLostError(RuntimeError):
+    """A newer worker owns the ingestion and this worker must stop."""
+
+
+def _ingestion_worker_id() -> str:
+    return f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4()}"
+
+
+async def _claim_ingestion(session, *, pending_id: str, worker_id: str):
+    """Atomically acquire one due queue row and increment its fence."""
+    from sqlalchemy import and_, func, or_, update
+
+    from cyrenza.models import PendingIngestionRow
+
+    now = datetime.now(UTC)
+    claimed = await session.execute(
+        update(PendingIngestionRow)
+        .where(
+            PendingIngestionRow.id == pending_id,
+            PendingIngestionRow.attempts < PendingIngestionRow.max_attempts,
+            or_(
+                PendingIngestionRow.status == "pending",
+                and_(
+                    PendingIngestionRow.status == "retrying",
+                    or_(
+                        PendingIngestionRow.next_retry_at.is_(None),
+                        PendingIngestionRow.next_retry_at <= now,
+                    ),
+                ),
+                and_(
+                    PendingIngestionRow.status == "processing",
+                    PendingIngestionRow.lease_expires_at.is_not(None),
+                    PendingIngestionRow.lease_expires_at <= now,
+                ),
+            ),
+        )
+        .values(
+            status="processing",
+            attempts=PendingIngestionRow.attempts + 1,
+            started_at=func.coalesce(PendingIngestionRow.started_at, now),
+            lease_owner_id=worker_id,
+            lease_generation=PendingIngestionRow.lease_generation + 1,
+            lease_expires_at=now + timedelta(seconds=INGESTION_LEASE_SECONDS),
+            heartbeat_at=now,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+    if int(getattr(claimed, "rowcount", 0) or 0) != 1:
+        return None
+    row = await session.get(PendingIngestionRow, pending_id)
+    if row is not None:
+        await session.refresh(row)
+    return row
+
+
+async def _renew_ingestion_lease(
+    session,
+    *,
+    pending_id: str,
+    worker_id: str,
+    lease_generation: int,
+) -> None:
+    """Commit current stage only while this worker still owns the fence."""
+    from sqlalchemy import update
+
+    from cyrenza.models import PendingIngestionRow
+
+    now = datetime.now(UTC)
+    renewed = await session.execute(
+        update(PendingIngestionRow)
+        .where(
+            PendingIngestionRow.id == pending_id,
+            PendingIngestionRow.status == "processing",
+            PendingIngestionRow.lease_owner_id == worker_id,
+            PendingIngestionRow.lease_generation == lease_generation,
+        )
+        .values(
+            heartbeat_at=now,
+            lease_expires_at=now + timedelta(seconds=INGESTION_LEASE_SECONDS),
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if int(getattr(renewed, "rowcount", 0) or 0) != 1:
+        await session.rollback()
+        raise IngestionLeaseLostError(pending_id)
+    await session.commit()
+
+
+async def _lock_ingestion_lease(
+    session,
+    *,
+    pending_id: str,
+    worker_id: str,
+    lease_generation: int,
+):
+    """Lock and verify the worker fence before any terminal transition."""
+    from sqlalchemy import select
+
+    from cyrenza.models import PendingIngestionRow
+
+    row = await session.scalar(
+        select(PendingIngestionRow)
+        .where(
+            PendingIngestionRow.id == pending_id,
+            PendingIngestionRow.status == "processing",
+            PendingIngestionRow.lease_owner_id == worker_id,
+            PendingIngestionRow.lease_generation == lease_generation,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if row is None:
+        await session.rollback()
+        raise IngestionLeaseLostError(pending_id)
+    return row
+
+
+def _release_ingestion_lease(pending) -> None:
+    pending.lease_owner_id = None
+    pending.lease_expires_at = None
+    pending.heartbeat_at = datetime.now(UTC)
 
 
 def _compute_next_retry_at(retry_count: int) -> datetime:
@@ -173,7 +301,11 @@ def _individual_page_score(page: dict) -> tuple[int, int, int, float, int]:
     )
 
 
-async def ingest_vault_file(pending_id: str) -> None:
+async def ingest_vault_file(
+    pending_id: str,
+    *,
+    worker_id: str | None = None,
+) -> None:
     """Background task: process a pending ingestion record.
 
     Wrapped in a top-level try/except (Phase 7 L1) so bugs inside the
@@ -181,8 +313,18 @@ async def ingest_vault_file(pending_id: str) -> None:
     best-effort recorded on the PendingIngestionRow so the admin
     dead-letter view surfaces it.
     """
+    active_worker_id = worker_id or _ingestion_worker_id()
     try:
-        await _ingest_vault_file_inner(pending_id)
+        await _ingest_vault_file_inner(
+            pending_id,
+            worker_id=active_worker_id,
+        )
+    except IngestionLeaseLostError:
+        logger.info(
+            "ingestion_worker_fenced",
+            pending_id=pending_id,
+            worker_id=active_worker_id,
+        )
     # rationale: ingestion is background + retriable; log + defer to the retry path
     except Exception as e:
         # Catch-all for bugs the worker body missed. Record on the row
@@ -197,13 +339,27 @@ async def ingest_vault_file(pending_id: str) -> None:
             from cyrenza.models import PendingIngestionRow
             if _worker_session_factory:
                 async with _worker_session_factory() as session:
-                    row = await session.get(PendingIngestionRow, pending_id)
-                    if row is not None:
-                        row.status = "dead_letter"
-                        row.last_error = f"unhandled: {str(e)[:200]}"
-                        row.last_error_detail = str(e)
-                        row.completed_at = datetime.now(UTC)
+                    from sqlalchemy import update
+
+                    updated = await session.execute(
+                        update(PendingIngestionRow)
+                        .where(
+                            PendingIngestionRow.id == pending_id,
+                            PendingIngestionRow.lease_owner_id == active_worker_id,
+                        )
+                        .values(
+                            status="dead_letter",
+                            last_error=f"unhandled: {str(e)[:200]}",
+                            last_error_detail=str(e),
+                            completed_at=datetime.now(UTC),
+                            lease_owner_id=None,
+                            lease_expires_at=None,
+                        )
+                    )
+                    if int(getattr(updated, "rowcount", 0) or 0):
                         await session.commit()
+                    else:
+                        await session.rollback()
         # rationale: ingestion is background + retriable; log + defer to the retry path
         except Exception:
             # Truly last resort — the logger.exception above has the
@@ -211,11 +367,15 @@ async def ingest_vault_file(pending_id: str) -> None:
             pass
 
 
-async def _ingest_vault_file_inner(pending_id: str) -> None:
+async def _ingest_vault_file_inner(
+    pending_id: str,
+    *,
+    worker_id: str,
+) -> None:
     """Core ingestion body. See module docstring for the state machine
     and the wrapping exception handler in :func:`ingest_vault_file`."""
     from cyrenza.db import _worker_session_factory
-    from cyrenza.models import PendingIngestionRow, VaultFileRow
+    from cyrenza.models import VaultFileRow
     from cyrenza.rag.ingestion import ingest_document
     from cyrenza.rag.vector_store import VectorStoreUnavailable
     from cyrenza.vault.parser_boundary import (
@@ -227,29 +387,24 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
         return
 
     async with _worker_session_factory() as session:
-        pending = await session.get(PendingIngestionRow, pending_id)
+        pending = await _claim_ingestion(
+            session,
+            pending_id=pending_id,
+            worker_id=worker_id,
+        )
         if not pending:
             return
-        # Phase 7 M7: accept ``pending`` and ``retrying`` rows whose
-        # next_retry_at has elapsed; skip fresh retrying rows so we
-        # don't burn through attempts before the backoff expires.
-        if pending.status not in ("pending", "processing", "retrying"):
-            return
+        lease_generation = int(pending.lease_generation)
         now = datetime.now(UTC)
-        if pending.next_retry_at is not None:
-            retry_at = pending.next_retry_at
-            if retry_at.tzinfo is None:
-                retry_at = retry_at.replace(tzinfo=UTC)
-            if retry_at > now:
-                return
-
-        pending.status = "processing"
-        if pending.started_at is None:
-            pending.started_at = now
-        pending.attempts += 1
 
         file_row_entry = await session.get(VaultFileRow, pending.file_id)
         if file_row_entry is None or file_row_entry.deleted_at is not None:
+            pending = await _lock_ingestion_lease(
+                session,
+                pending_id=pending.id,
+                worker_id=worker_id,
+                lease_generation=lease_generation,
+            )
             pending.status = "cancelled"
             pending.completed_at = now
             pending.next_retry_at = None
@@ -257,11 +412,17 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                 "vault_file_missing" if file_row_entry is None
                 else "vault_file_deleted"
             )
+            _release_ingestion_lease(pending)
             await session.commit()
             return
         if file_row_entry and file_row_entry.security_status == "clean":
             file_row_entry.indexing_status = "processing"
-        await session.commit()
+        await _renew_ingestion_lease(
+            session,
+            pending_id=pending.id,
+            worker_id=worker_id,
+            lease_generation=lease_generation,
+        )
 
         try:
             if file_row_entry and file_row_entry.security_status != "clean":
@@ -276,7 +437,12 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                 from cyrenza.vault.storage import promote_quarantined_file
 
                 file_row_entry.security_status = "scanning"
-                await session.commit()
+                await _renew_ingestion_lease(
+                    session,
+                    pending_id=pending.id,
+                    worker_id=worker_id,
+                    lease_generation=lease_generation,
+                )
                 try:
                     scan = await scan_vault_object(
                         pending.storage_path,
@@ -285,6 +451,12 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                     )
                 except UnsafeVaultFileError as unsafe:
                     message = str(unsafe)[:1000]
+                    pending = await _lock_ingestion_lease(
+                        session,
+                        pending_id=pending.id,
+                        worker_id=worker_id,
+                        lease_generation=lease_generation,
+                    )
                     file_row_entry.status = "rejected"
                     file_row_entry.security_status = "rejected"
                     file_row_entry.security_scan_error = message
@@ -295,6 +467,7 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                     pending.last_error = "security_rejected"
                     pending.last_error_detail = message
                     pending.completed_at = datetime.now(UTC)
+                    _release_ingestion_lease(pending)
                     deal_documents = (
                         await session.execute(
                             select(DealDocumentRow).where(
@@ -315,6 +488,13 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                     file_row_entry.security_status = "pending"
                     raise
 
+                # Verify ownership before the external promotion, not only
+                # when persisting the result. Keep the lease row locked until
+                # the trusted location and scan result commit together.
+                pending = await _lock_ingestion_lease(
+                    session, pending_id=pending.id, worker_id=worker_id,
+                    lease_generation=lease_generation,
+                )
                 quarantine_path = file_row_entry.storage_path
                 trusted_path = await promote_quarantined_file(
                     file_row_entry.storage_path,
@@ -328,24 +508,23 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                 file_row_entry.security_scan_error = None
                 file_row_entry.security_scanned_at = datetime.now(UTC)
                 file_row_entry.indexing_status = "processing"
-                if file_row_entry.parent_file_id:
-                    previous = await session.get(
-                        VaultFileRow, file_row_entry.parent_file_id,
-                    )
-                    if previous is not None:
-                        previous.is_latest = False
-                    file_row_entry.is_latest = True
+                await _promote_latest_clean_version(session, file_row_entry)
                 deal_documents = (
                     await session.execute(
                         select(DealDocumentRow).where(
                             DealDocumentRow.vault_file_id == file_row_entry.id,
-                            DealDocumentRow.extraction_status == "quarantined",
+                            DealDocumentRow.extraction_status.in_(("quarantined", "rejected")),
                         )
                     )
                 ).scalars().all()
                 for document in deal_documents:
                     document.extraction_status = "pending"
-                await session.commit()
+                await _renew_ingestion_lease(
+                    session,
+                    pending_id=pending.id,
+                    worker_id=worker_id,
+                    lease_generation=lease_generation,
+                )
                 if quarantine_path != trusted_path:
                     from cyrenza.vault.storage import delete_blob
                     try:
@@ -411,6 +590,12 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                         pages=isolated.pages,
                     )
                     await session.flush()
+                await _renew_ingestion_lease(
+                    session,
+                    pending_id=pending.id,
+                    worker_id=worker_id,
+                    lease_generation=lease_generation,
+                )
             except ParserBoundaryError as read_err:
                 # Broken file — straight to dead_letter (no retry helps
                 # a corrupt payload).
@@ -421,10 +606,17 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                     filename=pending.filename,
                     error=msg,
                 )
+                pending = await _lock_ingestion_lease(
+                    session,
+                    pending_id=pending.id,
+                    worker_id=worker_id,
+                    lease_generation=lease_generation,
+                )
                 pending.last_error = msg
                 pending.last_error_detail = str(read_err)
                 pending.status = "dead_letter"
                 pending.completed_at = datetime.now(UTC)
+                _release_ingestion_lease(pending)
                 if file_row_entry:
                     file_row_entry.indexing_status = "failed"
                     file_row_entry.indexing_error = msg
@@ -434,8 +626,15 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
 
             # Empty / unextractable content — record, don't retry.
             if not content or len(content.strip()) < 10:
+                pending = await _lock_ingestion_lease(
+                    session,
+                    pending_id=pending.id,
+                    worker_id=worker_id,
+                    lease_generation=lease_generation,
+                )
                 pending.status = "completed"
                 pending.completed_at = datetime.now(UTC)
+                _release_ingestion_lease(pending)
                 if file_row_entry:
                     file_row_entry.indexing_status = "unsupported"
                     file_row_entry.indexing_error = "no extractable content"
@@ -455,8 +654,15 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                     if page.get("state") not in {"native_text", "ocr_complete"}
                     or page.get("truncated")
                 ]
+                pending = await _lock_ingestion_lease(
+                    session,
+                    pending_id=pending.id,
+                    worker_id=worker_id,
+                    lease_generation=lease_generation,
+                )
                 pending.status = "completed"
                 pending.completed_at = datetime.now(UTC)
+                _release_ingestion_lease(pending)
                 if file_row_entry:
                     file_row_entry.indexing_status = "failed"
                     file_row_entry.indexing_error = (
@@ -521,6 +727,13 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                         error=str(_classify_err)[:200],
                     )
             try:
+                # Index replacement is an effect, not a harmless read. A
+                # successor must not be admitted while this worker replaces
+                # the source's vectors; a stale worker must stop beforehand.
+                pending = await _lock_ingestion_lease(
+                    session, pending_id=pending.id, worker_id=worker_id,
+                    lease_generation=lease_generation,
+                )
                 chunk_count = await ingest_document(
                     content=content,
                     source_id=pending.file_id,
@@ -541,13 +754,27 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                     file_id=pending.file_id,
                     error=str(vsu),
                 )
+                pending = await _lock_ingestion_lease(
+                    session,
+                    pending_id=pending.id,
+                    worker_id=worker_id,
+                    lease_generation=lease_generation,
+                )
                 pending.attempts = max(0, pending.attempts - 1)
                 pending.retry_count = (pending.retry_count or 0) + 1
                 pending.next_retry_at = _compute_next_retry_at(pending.retry_count)
                 pending.status = "retrying"
                 pending.last_error = f"vector_store_unavailable: {str(vsu)[:200]}"
+                _release_ingestion_lease(pending)
                 await session.commit()
                 return
+
+            await _renew_ingestion_lease(
+                session,
+                pending_id=pending.id,
+                worker_id=worker_id,
+                lease_generation=lease_generation,
+            )
 
             # A user may move evidence to Trash while OCR or embedding is in
             # flight. Never resurrect searchable derivatives for a deleted
@@ -569,14 +796,27 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                             file_id=pending.file_id,
                             error=str(cleanup_error)[:200],
                         )
+                    pending = await _lock_ingestion_lease(
+                        session,
+                        pending_id=pending.id,
+                        worker_id=worker_id,
+                        lease_generation=lease_generation,
+                    )
                     pending.status = "cancelled"
                     pending.completed_at = datetime.now(UTC)
                     pending.next_retry_at = None
                     pending.last_error = "vault_file_deleted_during_ingestion"
+                    _release_ingestion_lease(pending)
                     await session.commit()
                     return
 
             # Success — flip statuses.
+            pending = await _lock_ingestion_lease(
+                session,
+                pending_id=pending.id,
+                worker_id=worker_id,
+                lease_generation=lease_generation,
+            )
             if file_row_entry:
                 file_row_entry.is_indexed = True
                 file_row_entry.chunk_count = chunk_count
@@ -612,6 +852,7 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
             pending.status = "completed"
             pending.completed_at = datetime.now(UTC)
             pending.next_retry_at = None
+            _release_ingestion_lease(pending)
             parent_id_for_cleanup = (
                 file_row_entry.parent_file_id if file_row_entry else None
             )
@@ -631,6 +872,17 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
 
         # rationale: ingestion is background + retriable; log + defer to the retry path
         except Exception as e:
+            await session.rollback()
+            try:
+                pending = await _lock_ingestion_lease(
+                    session,
+                    pending_id=pending_id,
+                    worker_id=worker_id,
+                    lease_generation=lease_generation,
+                )
+            except IngestionLeaseLostError:
+                return
+            file_row_entry = await session.get(VaultFileRow, pending.file_id)
             logger.error(
                 "ingestion_failed",
                 file_id=pending.file_id,
@@ -660,6 +912,7 @@ async def _ingest_vault_file_inner(pending_id: str) -> None:
                     pending.retry_count,
                 )
                 pending.status = "retrying"
+            _release_ingestion_lease(pending)
             await session.commit()
 
 
@@ -848,6 +1101,76 @@ async def retry_stuck_ingestions(*, stuck_after_minutes: int = 15) -> int:
         return len(ready)
 
 
+async def _promote_latest_clean_version(session, candidate) -> None:
+    """Serialize one version chain; slow older scans cannot become current."""
+    from sqlalchemy import select, update
+
+    from cyrenza.cre.deal_documents import invalidate_replaced_vault_evidence
+    from cyrenza.models import VaultFileRow
+
+    if candidate.status != "ready" or candidate.security_status != "clean":
+        raise ValueError("Only a clean stored version can become current")
+    # Do not flush a candidate before the chain lock: two candidate-row locks
+    # acquired in opposing order would deadlock when updating currentness.
+    with session.no_autoflush:
+        root_id = candidate.id
+        parent_id = candidate.parent_file_id
+        ancestors = {root_id}
+        while parent_id:
+            if parent_id in ancestors or len(ancestors) >= 1000:
+                raise ValueError("Document version lineage is cyclic or exceeds its safety bound")
+            ancestor = (await session.execute(select(
+                VaultFileRow.id, VaultFileRow.parent_file_id,
+            ).where(
+                VaultFileRow.id == parent_id, VaultFileRow.tenant_id == candidate.tenant_id,
+                VaultFileRow.workspace_id == candidate.workspace_id,
+            ))).one_or_none()
+            if ancestor is None:
+                raise ValueError("Document version lineage is incomplete")
+            root_id, parent_id = ancestor
+            ancestors.add(root_id)
+        await session.scalar(select(VaultFileRow.id).where(
+            VaultFileRow.id == root_id, VaultFileRow.tenant_id == candidate.tenant_id,
+        ).with_for_update())
+        ids, frontier = {root_id}, {root_id}
+        while frontier:
+            children = set((await session.scalars(select(VaultFileRow.id).where(
+                VaultFileRow.tenant_id == candidate.tenant_id,
+                VaultFileRow.workspace_id == candidate.workspace_id,
+                VaultFileRow.parent_file_id.in_(frontier),
+            ).limit(1001))).all())
+            frontier = children-ids
+            ids.update(children)
+            if len(ids) > 1000:
+                raise ValueError("Document version lineage exceeds its safety bound")
+        records = (await session.execute(select(
+            VaultFileRow.id, VaultFileRow.version, VaultFileRow.status,
+            VaultFileRow.security_status, VaultFileRow.deleted_at,
+            VaultFileRow.is_latest, VaultFileRow.content_hash,
+        ).where(VaultFileRow.id.in_(ids), VaultFileRow.tenant_id == candidate.tenant_id))).all()
+    clean = [record for record in records if record.deleted_at is None and (
+        record.id == candidate.id or (record.status == "ready" and record.security_status == "clean")
+    )]
+    if not clean:
+        raise ValueError("No accessible clean document version remains")
+    winner = max(clean, key=lambda record: record.version)
+    if sum(record.version == winner.version for record in clean) != 1:
+        raise ValueError("Document lineage contains conflicting version numbers")
+    old_current = [record.id for record in records if record.is_latest and record.id != winner.id]
+    await session.execute(update(VaultFileRow).where(
+        VaultFileRow.id.in_(ids), VaultFileRow.tenant_id == candidate.tenant_id,
+    ).values(is_latest=(VaultFileRow.id == winner.id)).execution_options(synchronize_session="fetch"))
+    for previous_id in old_current:
+        from cyrenza.collections import carry_collection_replacement
+
+        await carry_collection_replacement(session=session, previous_file_id=previous_id,
+                                          replacement_file_id=winner.id)
+        await invalidate_replaced_vault_evidence(
+            session, previous_file_id=previous_id, replacement_file_id=winner.id,
+            replacement_hash=winner.content_hash,
+        )
+
+
 async def store_and_ingest(
     filename: str,
     content_bytes: bytes,
@@ -864,6 +1187,7 @@ async def store_and_ingest(
     *,
     provenance_source: str | None = None,
     firm_knowledge_class: str | None = None,
+    source_lineage: str | None = None,
 ) -> str:
     """Store a file in Vault and trigger background RAG ingestion.
 
@@ -888,16 +1212,35 @@ async def store_and_ingest(
     values on the PendingIngestionRow metadata + threads them into
     ``ingest_document`` when the background task picks the file up.
 
+    ``source_lineage`` is an internal native-capture identity, resolved by an
+    authorized host binding rather than inferred from a filename. It reuses
+    this same quarantine and version chain without pretending to be a source
+    connector. Callers must authorize that identity before invoking intake.
+
     Returns the file_id.
     """
     from sqlalchemy import select
 
     from cyrenza.config import get_settings
-    from cyrenza.models import PendingIngestionRow, VaultFileRow, VaultFolderRow
+    from cyrenza.models import VaultFileRow, VaultFolderRow
     from cyrenza.security.file_validation import validate_file_content
+    from cyrenza.security.purge_lock import require_account_write_access
     from cyrenza.vault.safename import UnsafeFilenameError, sanitize_filename
-    from cyrenza.vault.storage import _detect_content_type, upload_bytes
+    from cyrenza.vault.storage import _detect_content_type, ensure_upload_ingestion, upload_bytes
 
+    if source_lineage is not None:
+        if (
+            not isinstance(source_lineage, str)
+            or not source_lineage.strip()
+            or len(source_lineage) > 200
+            or source_lineage != source_lineage.strip()
+            or any(ord(character) < 32 for character in source_lineage)
+        ):
+            raise ValueError("Native source lineage must be a nonempty bounded identity")
+        if any(value is not None for value in (source_connector, source_connector_id, source_reference)):
+            raise ValueError("Native source lineage cannot impersonate a source connector")
+
+    await require_account_write_access(session, user_id, tenant_id=tenant_id)
     # B1: sanitise filename before interpolation into the storage path.
     try:
         filename = sanitize_filename(filename)
@@ -917,6 +1260,23 @@ async def store_and_ingest(
     content_type = _detect_content_type(content_bytes, doc_type)
 
     content_hash = hashlib.sha256(content_bytes).hexdigest()
+    versioned_source = source_lineage is not None or bool(source_connector_id and source_reference)
+    if versioned_source and session.get_bind().dialect.name == "postgresql":
+        from sqlalchemy import text
+
+        # Serialize source-version reservation, including the first insert
+        # where there is no file row to lock yet. This uses the existing DB;
+        # no extra queue, source store or user-facing workflow is introduced.
+        source_key = json.dumps([
+            "native_vault_source", tenant_id, workspace_id, user_id, source_lineage,
+        ] if source_lineage is not None else [
+            "connector_vault_source", tenant_id, workspace_id,
+            source_connector_id, source_reference,
+        ])
+        lock_key = int.from_bytes(
+            hashlib.sha256(source_key.encode()).digest()[:8], "big", signed=True,
+        )
+        await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": lock_key})
     resolved_folder_id: str | None = None
     if folder:
         folder_row = await session.get(VaultFolderRow, folder)
@@ -938,29 +1298,37 @@ async def store_and_ingest(
             )).id
 
     previous_version: VaultFileRow | None = None
-    if source_connector_id and source_reference:
-        candidates = list((await session.scalars(
+    if versioned_source:
+        source_conditions = [
+            VaultFileRow.metadata_["source_lineage"].as_string() == source_lineage,
+            VaultFileRow.owner_id == user_id,
+        ] if source_lineage is not None else [
+            VaultFileRow.metadata_["source_connector_id"].as_string() == source_connector_id,
+            VaultFileRow.metadata_["source_reference"].as_string() == source_reference,
+        ]
+        previous_version = await session.scalar(
             select(VaultFileRow).where(
                 VaultFileRow.tenant_id == tenant_id,
                 VaultFileRow.workspace_id == workspace_id,
-                VaultFileRow.is_latest.is_(True),
                 VaultFileRow.deleted_at.is_(None),
-            )
-        )).all())
-        previous_version = next((
-            row for row in candidates
-            if (row.metadata_ or {}).get("source_connector_id")
-            == source_connector_id
-            and (row.metadata_ or {}).get("source_reference")
-            == source_reference
-        ), None)
-        if previous_version and previous_version.content_hash == content_hash:
+                *source_conditions,
+            ).order_by(
+                VaultFileRow.version.desc(), VaultFileRow.created_at.desc(), VaultFileRow.id,
+            ).limit(1).with_for_update().execution_options(populate_existing=True)
+        )
+        if (
+            previous_version and previous_version.content_hash == content_hash
+            and previous_version.status in {"ready", "quarantined", "rejected"}
+        ):
+            if previous_version.status=="quarantined":
+                await ensure_upload_ingestion(session,previous_version.id)
             logger.info(
-                "connector_source_unchanged",
+                "native_source_unchanged" if source_lineage is not None else "connector_source_unchanged",
                 connector_id=source_connector_id,
                 source_reference=source_reference,
                 file_id=previous_version.id,
             )
+            await session.commit()  # Release the reservation lock on the unchanged-source path.
             return previous_version.id
 
     file_id = str(uuid.uuid4())
@@ -969,6 +1337,8 @@ async def store_and_ingest(
     )
 
     metadata = {}
+    if source_lineage is not None:
+        metadata["source_lineage"] = source_lineage
     if source_connector:
         metadata["source_connector"] = source_connector
     if source_connector_id:
@@ -1018,8 +1388,12 @@ async def store_and_ingest(
     if _resolved_class:
         metadata["firm_knowledge_class"] = _resolved_class
 
-    # B2: DB insert (status='pending') → storage write → flip 'ready'.
-    file_row = VaultFileRow(
+    # Reserve the identity before storage; retries keep the same object key.
+    reuse_failed_upload = bool(
+        previous_version and previous_version.content_hash == content_hash
+        and previous_version.status in {"pending", "failed"}
+    )
+    file_row = previous_version if reuse_failed_upload else VaultFileRow(
         id=file_id,
         tenant_id=tenant_id,
         workspace_id=workspace_id,
@@ -1045,10 +1419,26 @@ async def store_and_ingest(
         parent_file_id=previous_version.id if previous_version else None,
         is_latest=previous_version is None,
     )
+    assert file_row is not None
+    if reuse_failed_upload:
+        file_id, storage_path = file_row.id, file_row.storage_path
+        selected_backend = file_row.storage_backend or selected_backend
+        file_row.status = "pending"
+        file_row.security_status = "pending"
+        file_row.indexing_error = None
     session.add(file_row)
     await session.commit()
 
     try:
+        await require_account_write_access(session, user_id, tenant_id=tenant_id)
+        # Two retries may target the same pending reservation. Only one writes
+        # its bytes; the next observes the completed quarantine handoff.
+        await session.refresh(file_row, with_for_update=True)
+        if file_row.status in {"ready", "quarantined", "rejected"}:
+            if file_row.status=="quarantined":
+                await ensure_upload_ingestion(session,file_row.id)
+            await session.commit()
+            return file_row.id
         await upload_bytes(
             content_bytes, storage_path, backend=selected_backend,
         )
@@ -1061,18 +1451,10 @@ async def store_and_ingest(
     file_row.status = "quarantined"
     file_row.security_status = "pending"
     file_row.indexing_status = "quarantined"
-    await session.commit()
 
-    pending = PendingIngestionRow(
-        file_id=file_id,
-        tenant_id=tenant_id,
-        workspace_id=workspace_id,
-        storage_path=storage_path,
-        filename=filename,
-        document_type=doc_type,
-        status="pending",
-    )
-    session.add(pending)
+    # Quarantine status and its ingestion receipt commit together. A crash
+    # before this commit leaves the pending reservation available for retry.
+    pending = await ensure_upload_ingestion(session,file_id)
     await session.commit()
 
     from cyrenza.observability.task_manager import spawn as _spawn_task
@@ -1089,17 +1471,17 @@ async def requeue_stuck_ingestions(
     stale_after_minutes: int = 30,
     batch_cap: int = 50,
 ) -> int:
-    """Periodic re-drain — called from the vault reconciler's 15-minute
-    sweep. Re-fires the rows the spawn-based pipeline has provably lost:
+    """Re-fire due rows only after their worker lease is reclaimable.
 
       * ``retrying`` whose ``next_retry_at`` has elapsed — the failure
         paths set the backoff and return; no live worker re-enters on
         its own (the pre-2026-06-12 "next-tick pickup" never existed).
-      * ``pending`` / ``processing`` older than ``stale_after_minutes``
-        — their spawned worker died with the process.
+      * ``pending`` rows older than ``stale_after_minutes``.
+      * ``processing`` rows whose renewable lease expired.
 
-    Fresh rows are never touched, so a legitimately-running worker is
-    not raced (``_ingest_vault_file_inner`` has no per-row claim).
+    A processing row with an active lease is never scheduled. Legacy
+    processing rows without a lease are reset to pending only after the old
+    staleness threshold. The atomic claim still decides which worker runs.
     Dead-letter and attempt-exhausted rows stay manual, same as the
     boot-time drain. ``batch_cap`` bounds the spawn burst after a long
     outage; the next sweep picks up the remainder. Returns the count
@@ -1135,15 +1517,28 @@ async def requeue_stuck_ingestions(
                 retry_at = _aware(row.next_retry_at)
                 if retry_at is None or retry_at <= now:
                     ready.append(row)
-            else:
-                # pending: never started; processing: worker died mid-flight.
+            elif row.status == "pending":
                 anchor = _aware(row.started_at) or _aware(row.created_at)
                 if anchor is not None and anchor <= stale_cutoff:
                     ready.append(row)
+            else:
+                lease_expires = _aware(row.lease_expires_at)
+                if lease_expires is not None and lease_expires <= now:
+                    ready.append(row)
+                elif lease_expires is None:
+                    # One-time recovery for rows created before leased workers.
+                    anchor = _aware(row.heartbeat_at) or _aware(
+                        row.started_at
+                    ) or _aware(row.updated_at)
+                    if anchor is not None and anchor <= stale_cutoff:
+                        row.status = "pending"
+                        ready.append(row)
 
         ready = ready[:batch_cap]
         if not ready:
             return 0
+
+        await session.commit()
 
         logger.info(
             "ingestion_requeue_stuck",

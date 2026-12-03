@@ -182,10 +182,10 @@ PROFESSIONAL_WORK_STATUSES = (
     "cancelled",
 )
 
-# These are bounded CRE instructions, not workflow templates. Cyrenza has two
-# working surfaces: Assistant and Tabular. Analysis, diligence and document
-# production remain backend capabilities composed through the Assistant; they
-# are not separate applications.
+# These are bounded CRE instructions, not workflow templates. The Assistant is
+# the continuous interaction. Tabular, analysis, diligence and document
+# production are result forms or backend capabilities, never separate
+# applications the professional must operate.
 PROFESSIONAL_ASSIGNMENT_SURFACES = {
     "deal_screening": "assistant",
     "rent_roll_review": "tabular",

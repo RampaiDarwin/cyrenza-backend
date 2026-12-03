@@ -37,14 +37,16 @@ from cyrenza.cre.tables import (
 )
 from cyrenza.cre.tabular import (
     attach_review_context_source,
+    bind_run_instruction,
     build_tabular_output_context,
     compose_review_rows,
-    execute_run,
-    fail_run,
     promote_cell,
+    question_requirement,
     record_activity,
+    schedule_tabular_run,
     utcnow,
     validate_column_definition,
+    validate_run_cell_selection,
 )
 from cyrenza.models import (
     DealDiligenceIssueRow,
@@ -569,6 +571,7 @@ class TabularTool(BaseTool):
                             TabularColumnRow.tabular_id == created_review.id,
                         )
                         .order_by(TabularColumnRow.position)
+                        .execution_options(populate_existing=True)
                     )
                 ).all()
             )
@@ -699,6 +702,7 @@ class TabularTool(BaseTool):
                         )
                         .order_by(TabularSubjectRow.position)
                         .limit(500)
+                        .execution_options(populate_existing=True)
                     )
                 ).all()
             )
@@ -707,13 +711,16 @@ class TabularTool(BaseTool):
                     await ctx.db.scalars(
                         select(TabularCellRow).where(
                             TabularCellRow.tabular_id == review.id,
-                        )
+                        ).execution_options(populate_existing=True)
                     )
                 ).all()
             )
             return ToolResult.success(
                 {
                     "tabular_id": review.id,
+                    "title": review.title,
+                    "status": review.status,
+                    "total_rows": await ctx.db.scalar(select(func.count()).select_from(TabularSubjectRow).where(TabularSubjectRow.tabular_id == review.id)),
                     "columns": [_column_payload(row) for row in columns],
                     "rows": [_row_payload(row) for row in rows],
                     "cells": [_cell_payload(row) for row in cells],
@@ -1487,53 +1494,19 @@ class TabularTool(BaseTool):
                     total_cells=len(executable) * len(selected_rows),
                     created_by_user_id=ctx.user_id,
                 )
+                selected_cells = await validate_run_cell_selection(ctx.db, run, args.get('cell_ids'))
+                if selected_cells is not None:
+                    run.total_cells = len(selected_cells)
                 ctx.db.add(run)
+                await ctx.db.flush()
+                await bind_run_instruction(ctx.db, run, ctx.user_instruction or "", cell_ids=selected_cells)
                 await ctx.db.commit()
+            if run.status == "queued":
+                schedule_tabular_run(run.id, run.tenant_id)
             await ctx.emit_progress(
-                phase="tabular_execution",
+                phase="tabular_queued",
                 percent=0,
-                message=f"Running {review.title}",
-            )
-
-            async def stream_run_event(
-                event_type: str,
-                payload: dict[str, Any],
-            ) -> None:
-                total = max(1, int(payload.get("total_cells") or run.total_cells or 1))
-                processed = int(payload.get("completed_cells") or 0) + int(payload.get("failed_cells") or 0)
-                percent = 100.0 if event_type == "run_completed" else (processed / total) * 100
-                messages = {
-                    "run_started": f"Preparing {total} cells",
-                    "cell_completed": f"Established {processed} of {total} cells",
-                    "cell_failed": f"Processed {processed} of {total} cells; an exception needs attention",
-                    "run_cancelled": "Tabular execution cancelled",
-                    "run_completed": f"{processed} of {total} cells processed",
-                }
-                await ctx.emit_progress(
-                    phase=f"tabular_{event_type}",
-                    percent=percent,
-                    message=messages.get(event_type, f"Processing {review.title}"),
-                )
-
-            try:
-                run = await execute_run(
-                    ctx.db,
-                    run.id,
-                    event_callback=stream_run_event,
-                )
-            # rationale: Assistant tool execution is a provider boundary; convert any
-            # unexpected adapter failure into a durable failed run and typed ToolResult.
-            except Exception as exc:
-                await ctx.db.rollback()
-                await fail_run(ctx.db, run.id, exc)
-                return ToolResult.error(
-                    f"Tabular run failed: {exc}",
-                    code=ErrorCode.INTERNAL,
-                )
-            await ctx.emit_progress(
-                phase="tabular_execution",
-                percent=100,
-                message=f"{run.completed_cells} cells completed",
+                message=f"{review.title} is being established",
             )
             authority_work = await ctx.db.get(ProfessionalWorkRow, review.professional_work_id)
             columns = list(
@@ -1826,6 +1799,7 @@ class TabularTool(BaseTool):
                         select(TabularColumnRow)
                         .where(TabularColumnRow.tabular_id == review.id)
                         .order_by(TabularColumnRow.position)
+                    .execution_options(populate_existing=True)
                     )
                 ).all()
             )
@@ -1835,6 +1809,7 @@ class TabularTool(BaseTool):
                         select(TabularSubjectRow)
                         .where(TabularSubjectRow.tabular_id == review.id)
                         .order_by(TabularSubjectRow.position)
+                    .execution_options(populate_existing=True)
                     )
                 ).all()
             )
@@ -2280,7 +2255,8 @@ class TabularTool(BaseTool):
                 ).all()
             )
             grid_cells = list(
-                (await ctx.db.scalars(select(TabularCellRow).where(TabularCellRow.tabular_id == review.id))).all()
+                (await ctx.db.scalars(select(TabularCellRow).where(TabularCellRow.tabular_id == review.id)
+                                     .execution_options(populate_existing=True))).all()
             )
             return ToolResult.success(
                 {
@@ -2322,8 +2298,14 @@ class TabularTool(BaseTool):
             run_rows = list(
                 (await ctx.db.scalars(select(TabularSubjectRow).where(TabularSubjectRow.tabular_id == review.id))).all()
             )
-            executable = [column.id for column in run_columns if column.mode != "manual"]
-            if not executable or not run_rows:
+            selected_columns = set(args.get("column_ids") or [column.id for column in run_columns])
+            selected_rows = set(args.get("row_ids") or [row.id for row in run_rows])
+            if (not selected_columns <= {column.id for column in run_columns}
+                    or not selected_rows <= {row.id for row in run_rows}):
+                return ToolResult.error("Run targets must belong to this table.", code=ErrorCode.VALIDATION)
+            executable = [column.id for column in run_columns
+                          if column.id in selected_columns and column.mode != "manual"]
+            if not executable or not selected_rows:
                 return ToolResult.error("The schedule needs executable columns and rows.", code=ErrorCode.VALIDATION)
             key = str(args.get("idempotency_key") or uuid.uuid4())
             run = await ctx.db.scalar(
@@ -2340,59 +2322,25 @@ class TabularTool(BaseTool):
                     tabular_id=review.id,
                     idempotency_key=key,
                     target_column_ids=executable,
-                    target_row_ids=[row.id for row in run_rows],
-                    total_cells=len(executable) * len(run_rows),
+                    target_row_ids=[row.id for row in run_rows if row.id in selected_rows],
+                    total_cells=len(executable) * len(selected_rows),
                     created_by_user_id=ctx.user_id,
                 )
+                selected_cells = await validate_run_cell_selection(ctx.db, run, args.get('cell_ids'))
+                if selected_cells is not None:
+                    run.total_cells = len(selected_cells)
                 ctx.db.add(run)
+                await ctx.db.flush()
+                await bind_run_instruction(ctx.db, run, ctx.user_instruction or "", cell_ids=selected_cells)
                 await ctx.db.commit()
-            await ctx.emit_progress(
-                phase="tabular_execution",
-                percent=0,
-                message=f"Running {review.title}",
-            )
-
             if run is None:
                 return ToolResult.error("Tabular run could not be created.", code=ErrorCode.INTERNAL)
-            run_row = run
-
-            async def stream_run_event(
-                event_type: str,
-                payload: dict[str, Any],
-            ) -> None:
-                total = max(1, int(payload.get("total_cells") or run_row.total_cells or 1))
-                processed = int(payload.get("completed_cells") or 0) + int(payload.get("failed_cells") or 0)
-                percent = 100.0 if event_type == "run_completed" else (processed / total) * 100
-                messages = {
-                    "run_started": f"Preparing {total} cells",
-                    "cell_completed": f"Established {processed} of {total} cells",
-                    "cell_failed": (f"Processed {processed} of {total} cells; an exception needs attention"),
-                    "run_cancelled": "Tabular execution cancelled",
-                    "run_completed": f"{processed} of {total} cells processed",
-                }
-                await ctx.emit_progress(
-                    phase=f"tabular_{event_type}",
-                    percent=percent,
-                    message=messages.get(event_type, f"Processing {review.title}"),
-                )
-
-            try:
-                run = await execute_run(
-                    ctx.db,
-                    run.id,
-                    event_callback=stream_run_event,
-                )
-            # rationale: Tabular execution crosses model, storage and parser
-            # adapters; convert any unexpected adapter failure into durable
-            # failed-run state and a typed assistant result.
-            except Exception as exc:
-                await ctx.db.rollback()
-                await fail_run(ctx.db, run.id, exc)
-                return ToolResult.error(f"Schedule run failed: {exc}", code=ErrorCode.INTERNAL)
+            if run.status == "queued":
+                schedule_tabular_run(run.id, run.tenant_id)
             await ctx.emit_progress(
-                phase="tabular_execution",
-                percent=100,
-                message=f"{run.completed_cells} cells completed",
+                phase="tabular_queued",
+                percent=0,
+                message=f"{review.title} is being established",
             )
             return ToolResult.success(
                 {
@@ -3255,7 +3203,10 @@ def _column_payload(row: TabularColumnRow) -> dict[str, Any]:
         "data_type": row.data_type,
         "position": row.position,
         "instruction": row.instruction,
+        "required": question_requirement(row),
         "dependency_column_ids": row.dependency_column_ids or [],
+        "format": row.format_config or {},
+        "calculation": row.calculation or {},
     }
 
 
@@ -3268,27 +3219,28 @@ def _tabular_presentation(
     cells: list[Any],
 ) -> dict[str, Any]:
     """Small durable Assistant projection; the canonical grid stays server-owned."""
-    normalized_columns = []
-    for column in columns[:12]:
+    from cyrenza.cre.tabular_terms import format_tabular_value
+
+    subject_key = "__subject"
+    normalized_columns = [{"key": subject_key, "label": str(review.row_subject_type or "Subject").replace("_", " ").capitalize()}]
+    for column in columns[:11]:
         key = str(column.get("key") if isinstance(column, dict) else column.key)
         label = str(column.get("label") if isinstance(column, dict) else column.label)
-        normalized_columns.append({"key": key, "label": label})
-    if not normalized_columns:
-        normalized_columns = [{"key": "subject", "label": "Subject"}]
+        data_type = str(column.get("data_type", "text") if isinstance(column, dict) else column.data_type)
+        normalized_columns.append({"key": key, "label": label, **({"align": "right"} if data_type in {"number", "currency", "money", "percent", "percentage", "ratio", "dscr", "integer", "decimal"} else {})})
     cell_by_position = {
-        (str(cell.row_id), str(cell.column_id)): (cell.display_value if cell.display_value is not None else cell.value)
+        (str(cell.row_id), str(cell.column_id)): cell
         for cell in cells
     }
     normalized_rows = []
     for row in rows[:50]:
-        values: dict[str, Any]
-        if len(normalized_columns) == 1 and normalized_columns[0]["key"] == "subject":
-            values = {"subject": str(row.label)}
-        else:
-            values = {}
-            for column, projected in zip(columns[:12], normalized_columns, strict=False):
-                column_id = str(column.get("id") if isinstance(column, dict) else column.id)
-                values[projected["key"]] = cell_by_position.get((str(row.id), column_id))
+        values: dict[str, Any] = {subject_key: str(row.label)}
+        for column, projected in zip(columns[:11], normalized_columns[1:], strict=False):
+            column_id = str(column.get("id") if isinstance(column, dict) else column.id)
+            cell = cell_by_position.get((str(row.id), column_id))
+            kind = column.get("data_type", "text") if isinstance(column, dict) else column.data_type
+            config = column.get("format_config", {}) if isinstance(column, dict) else column.format_config
+            values[projected["key"]] = format_tabular_value(cell.value, kind, config) if cell and cell.value is not None else (cell.display_value if cell else None)
         normalized_rows.append({"id": str(row.id), "values": values})
     return {
         "kind": "schedule",

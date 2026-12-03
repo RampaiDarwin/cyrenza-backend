@@ -224,6 +224,8 @@ async def test_inline_title_treats_user_instruction_as_bounded_source_text(
     observed: dict = {}
 
     class TitleProvider:
+        name = "test"
+
         def stream(self, **kwargs):
             observed.update(kwargs)
 
@@ -235,7 +237,7 @@ async def test_inline_title_treats_user_instruction_as_bounded_source_text(
 
             return events()
 
-    model = SimpleNamespace(provider="test", model_id="title-model")
+    model = SimpleNamespace(provider="test", model_id="title-model", context_window=4096, max_output_tokens=100)
     monkeypatch.setattr("cyrenza.llm.providers.get_provider", lambda _name: TitleProvider())
     monkeypatch.setattr("cyrenza.llm.registry.get_model", lambda _name: model)
     monkeypatch.setattr("cyrenza.llm.registry.get_fallback_models", lambda _name: [])

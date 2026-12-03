@@ -366,14 +366,11 @@ async def review_artifact(
 
     Chooses the reviewer tier per artifact type.
 
-    ``prior_firm_artifacts_summary`` (optional, added 2026-04 with the
-    Verification-Before-Denial guardrail) is a pre-formatted summary of
-    firm-generated artifacts on the same deal / property / topic. The
-    reviewer uses it to perform the SELF-CONTRADICTION check (issue code
-    ``prior_firm_work_contradiction``). Absence = N/A; the caller is the
-    artifact synthesis pipeline which retrieves matching firm-generated
-    artifacts via :mod:`cyrenza.knowledge.retrieval` before invoking the
-    reviewer."""
+    ``prior_firm_artifacts_summary`` is optional authorized comparison
+    material for the contradiction check. It is not retrieved here, and its
+    presence does not grant publication or institutional authority. Absence
+    means the prior-work comparison is unavailable, not that no prior work
+    exists."""
     if not (artifact_text or "").strip():
         return ReviewerVerdict(passed=True, parse_failed=False)
 

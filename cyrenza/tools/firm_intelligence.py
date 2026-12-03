@@ -46,7 +46,7 @@ CANONICAL_FAMILIES = {
 _FIRM_QUALIFIER_BAD = re.compile(r"[^A-Za-z0-9_\- ]+")
 
 
-class FirmIntelligenceTool(BaseTool):
+class _FirmIntelligenceOperations(BaseTool):
     """Use structured firm judgment, outcomes, and executable CRE policy."""
 
     @property
@@ -857,4 +857,115 @@ def _build_firm_marker(
     return f"[FIRM:{aid}:{qualifier}]"
 
 
-__all__ = ["FirmIntelligenceTool"]
+class FirmIntelligenceTool(BaseTool):
+    """Retrieve or apply the firm's governed institutional knowledge."""
+
+    _operations = _FirmIntelligenceOperations()
+
+    @property
+    def name(self) -> str:
+        return "firm_intelligence"
+
+    @property
+    def description(self) -> str:
+        return (
+            "Use the firm's governed Standards, published precedent and approved "
+            "Performance Learning for the current professional instruction. Search or "
+            "open the institutional record, compare precedent to the active Deal, apply "
+            "active Standards, or request—but never decide—a policy exception."
+        )
+
+    @property
+    def parameters(self) -> dict[str, Any]:
+        return {
+            "type": "object",
+            "properties": {
+                "instruction": {"type": "string", "minLength": 1},
+                "query": {"type": "string"},
+                "family": {
+                    "type": "string",
+                    "enum": ["standards", "precedent", "performance"],
+                },
+                "record_id": {"type": "string"},
+                "compare_to_active_deal": {"type": "boolean"},
+                "apply_to_active_deal": {"type": "boolean"},
+                "basis": {
+                    "type": "object",
+                    "properties": {
+                        "underwriting_run_id": {"type": "string"},
+                        "decision_package_id": {"type": "string"},
+                        "deliverable_version_id": {"type": "string"},
+                    },
+                    "additionalProperties": False,
+                },
+                "exception_request": {
+                    "type": "object",
+                    "properties": {
+                        "policy_evaluation_id": {"type": "string"},
+                        "policy_rule_id": {"type": "string"},
+                        "rationale": {"type": "string"},
+                    },
+                    "required": [
+                        "policy_evaluation_id",
+                        "policy_rule_id",
+                        "rationale",
+                    ],
+                    "additionalProperties": False,
+                },
+                "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+            },
+            "required": ["instruction"],
+            "additionalProperties": False,
+        }
+
+    def authorization_requirement(self, args: dict[str, Any]):
+        if args.get("apply_to_active_deal") or args.get("exception_request"):
+            return ToolAuthorizationRequirement("editor", "review")
+        return ToolAuthorizationRequirement("viewer", "read")
+
+    async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+        if args.get("exception_request"):
+            request = dict(args["exception_request"])
+            return await self._operations.safe_execute(
+                {"action": "request_policy_exception", **request},
+                ctx,
+            )
+        if args.get("apply_to_active_deal"):
+            return await self._operations.safe_execute(
+                {"action": "evaluate_policy", **dict(args.get("basis") or {})},
+                ctx,
+            )
+        if args.get("compare_to_active_deal"):
+            return await self._operations.safe_execute(
+                {"action": "comparables", "limit": int(args.get("limit") or 10)},
+                ctx,
+            )
+        if args.get("record_id"):
+            record_kind = {
+                "standards": "standard",
+                "precedent": "precedent",
+                "performance": "performance",
+            }.get(str(args.get("family") or ""), "")
+            return await self._operations.safe_execute(
+                {
+                    "action": "get",
+                    "record_id": str(args["record_id"]),
+                    **({"record_kind": record_kind} if record_kind else {}),
+                },
+                ctx,
+            )
+        return await self._operations.safe_execute(
+            {
+                "action": "search",
+                "query": str(args.get("query") or args["instruction"]),
+                **({"family": args["family"]} if args.get("family") else {}),
+                "limit": int(args.get("limit") or 25),
+            },
+            ctx,
+        )
+
+
+FirmIntelligenceOperations = _FirmIntelligenceOperations
+
+
+__all__ = ["FirmIntelligenceOperations", "FirmIntelligenceTool"]

@@ -1,8 +1,8 @@
 """Fail-closed checks for a Cyrenza engineering workstation.
 
-The doctor is deliberately read-only. It verifies the repository, toolchain,
-database identity contract and sibling frontend contract without installing,
-starting, migrating or deleting anything.
+The doctor is deliberately read-only. It checks the repository, toolchain and
+database identity contract without installing, starting or migrating anything.
+The full workstation check also verifies the sibling frontend.
 """
 
 from __future__ import annotations
@@ -14,6 +14,9 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from alembic.script import ScriptDirectory
+from alembic.script.revision import RevisionError
+from alembic.util import CommandError
 from dotenv import dotenv_values
 from sqlalchemy.engine import make_url
 
@@ -103,20 +106,41 @@ def _jwt_secret_contract(environment: dict[str, str | None]) -> Check:
     )
 
 
-def collect_checks(frontend: Path = DEFAULT_FRONTEND) -> list[Check]:
+def _migration_contract(directory: Path) -> Check:
+    try:
+        scripts = ScriptDirectory(str(directory))
+        bases = scripts.get_bases()
+        heads = scripts.get_heads()
+        valid = (
+            bases == ["001"]
+            and len(heads) == 1
+            and Path(scripts.get_revision("001").path).name == "001_cre_baseline.py"
+        )
+    except (CommandError, RevisionError, ImportError, KeyError, OSError, SyntaxError) as error:
+        return Check("Alembic revision chain", False, f"cannot load revisions: {error}")
+    if not valid:
+        return Check(
+            "Alembic revision chain", False,
+            f"expected the frozen 001 baseline and one head; found bases {bases}, heads {heads}",
+        )
+    return Check("Alembic revision chain", True, f"frozen baseline 001, head {heads[0]}")
+
+
+def collect_checks(frontend: Path = DEFAULT_FRONTEND, *, backend_only: bool = False) -> list[Check]:
     checks: list[Check] = []
     checks.append(Check(
         "Python",
         sys.version_info >= (3, 12),
         sys.version.split()[0] + " (3.12+ required for the canonical toolchain)",
     ))
-    for command, args, required in (
+    commands = [
         ("uv", ("--version",), True),
         ("psql", ("--version",), True),
-        ("docker", ("--version",), True),
-        ("node", ("--version",), True),
-        ("pnpm", ("--version",), True),
-    ):
+        ("docker", ("--version",), not backend_only),
+    ]
+    if not backend_only:
+        commands.extend([("node", ("--version",), True), ("pnpm", ("--version",), True)])
+    for command, args, required in commands:
         ok, detail = _command_version(command, *args)
         checks.append(Check(command, ok, detail, required=required))
 
@@ -137,12 +161,9 @@ def collect_checks(frontend: Path = DEFAULT_FRONTEND) -> list[Check]:
             auth_provider,
         ))
 
-    baseline_files = sorted((ROOT / "alembic" / "versions").glob("*.py"))
-    checks.append(Check(
-        "database baseline",
-        [path.name for path in baseline_files] == ["001_cre_baseline.py"],
-        ", ".join(path.name for path in baseline_files) or "missing",
-    ))
+    checks.append(_migration_contract(ROOT / "alembic"))
+    if backend_only:
+        return checks
 
     checks.append(Check(
         "frontend sibling",
@@ -169,8 +190,9 @@ def collect_checks(frontend: Path = DEFAULT_FRONTEND) -> list[Check]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--frontend", type=Path, default=DEFAULT_FRONTEND)
+    parser.add_argument("--backend-only", action="store_true", help="Skip the sibling workspace and frontend toolchain checks")
     args = parser.parse_args()
-    checks = collect_checks(args.frontend.resolve())
+    checks = collect_checks(args.frontend.resolve(), backend_only=args.backend_only)
     for check in checks:
         marker = "PASS" if check.ok else ("FAIL" if check.required else "WARN")
         print(f"[{marker}] {check.name}: {check.detail}")
@@ -178,7 +200,8 @@ def main() -> int:
     if failures:
         print(f"\nDevelopment doctor failed: {len(failures)} required check(s).")
         return 1
-    print("\nDevelopment workstation contract is satisfied.")
+    scope = "Backend" if args.backend_only else "Development"
+    print(f"\n{scope} workstation contract is satisfied.")
     return 0
 
 

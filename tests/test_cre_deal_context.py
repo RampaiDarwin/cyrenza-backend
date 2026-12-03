@@ -13,6 +13,9 @@ from cyrenza.models import (
     ProfessionalWorkContext,
     ProfessionalWorkRow,
     PropertyRow,
+    UserRow,
+    VaultFileRow,
+    WorkspaceMemberRow,
 )
 
 
@@ -80,9 +83,9 @@ async def test_deal_context_exposes_current_cre_state(
 
     assert payload["deal"]["stage"] == "due_diligence"
     assert payload["property"]["asset_class"] == "retail"
-    assert payload["documents"]["by_kind"] == {"rent_roll": 1}
-    assert payload["documents"]["awaiting_review"] == 1
-    assert payload["open_reconciliation_variances"][0]["materiality"] == "material"
+    assert payload["evidence"]["by_kind"] == {"rent_roll": 1}
+    assert payload["evidence"]["processing_count"] == 0
+    assert payload["material_attention"]["open_variances"][0]["materiality"] == "material"
 
 
 @pytest.mark.asyncio
@@ -151,8 +154,93 @@ async def test_deal_context_carries_bounded_professional_work_focus(test_client)
             professional_context=focus,
         )
 
-    assert payload["professional_work"][0]["professional_work_id"] == authority_work.id
-    assert payload["current_professional_context"]["surface"] == "tabular"
+    assert "professional_work" not in payload
+    assert "current_focus" not in payload
     assert manifest["firm"]["firm_id"] == deal.tenant_id
     assert manifest["deal"]["deal_id"] == deal.id
-    assert manifest["professional_work"]["title"] == authority_work.title
+    assert "professional_work" not in manifest
+    assert manifest["surface"]["name"] == "tabular"
+
+
+@pytest.mark.asyncio
+async def test_deal_context_does_not_disclose_restricted_file_metadata(test_client):
+    from cyrenza.models import WorkspaceRow
+
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        workspace = await session.get(WorkspaceRow, "test-ws-001")
+        workspace.is_personal = False
+        deal = DealRow(
+            id="restricted-context-deal",
+            tenant_id="test-tenant-456",
+            workspace_id="test-ws-001",
+            name="Restricted Matter",
+            deal_type="acquisition",
+            created_by_user_id="test-user-123",
+        )
+        other_user = UserRow(
+            id="restricted-context-owner",
+            tenant_id=deal.tenant_id,
+            email="restricted-context-owner@example.com",
+            username="restricted-context-owner",
+        )
+        viewer = UserRow(
+            id="restricted-context-viewer",
+            tenant_id=deal.tenant_id,
+            email="restricted-context-viewer@example.com",
+            username="restricted-context-viewer",
+        )
+        membership = WorkspaceMemberRow(
+            tenant_id=deal.tenant_id,
+            workspace_id=deal.workspace_id,
+            user_id=viewer.id,
+            role="viewer",
+        )
+        file = VaultFileRow(
+            id="restricted-context-file",
+            tenant_id=deal.tenant_id,
+            workspace_id=deal.workspace_id,
+            filename="Secret lender proposal.pdf",
+            document_type="pdf",
+            size_bytes=100,
+            storage_path="restricted.pdf",
+            storage_backend="local",
+            content_hash="f" * 64,
+            status="ready",
+            security_status="clean",
+            indexing_status="indexed",
+            owner_id=other_user.id,
+            access_level="restricted",
+            allowed_users=[other_user.id],
+            is_latest=True,
+        )
+        document = DealDocumentRow(
+            id="restricted-context-document",
+            tenant_id=deal.tenant_id,
+            workspace_id=deal.workspace_id,
+            deal_id=deal.id,
+            vault_file_id=file.id,
+            document_kind="lender_term_sheet",
+            extraction_status="completed",
+        )
+        session.add_all([deal, other_user, viewer, membership, file, document])
+        await session.flush()
+
+        text = await build_deal_context(
+            session,
+            tenant_id=deal.tenant_id,
+            workspace_id=deal.workspace_id,
+            deal_id=deal.id,
+            user_id=viewer.id,
+            query="What evidence supports this Deal?",
+        )
+        payload = json.loads(text.splitlines()[-1])
+
+    assert payload["evidence"] == {
+        "count": 0,
+        "by_kind": {},
+        "processing_count": 0,
+        "documents": [],
+    }
+    assert "Secret lender proposal" not in text
+    assert "lender_term_sheet" not in text

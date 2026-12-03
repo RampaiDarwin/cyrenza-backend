@@ -42,7 +42,7 @@ try:
     )
 
     # R8 — rounds-per-turn histogram. The agentic loop caps at
-    # MAX_TOOL_ROUNDS=25, but real traffic rarely needs more than
+    # MAX_TOOL_ROUNDS=8, but real traffic should rarely need more than
     # a handful. Observing the natural exit point (no more tools
     # called) gives the p99 we need before lowering the cap.
     PIPELINE_ROUNDS = Histogram(
@@ -164,76 +164,6 @@ try:
         "cyrenza_circuit_breaker_state",
         "Circuit breaker state (0=closed, 1=open, 2=half-open)",
         ["name"],
-        registry=_REGISTRY,
-    )
-
-    # --- Agent routing ---
-    # Main decision telemetry
-    ROUTING_DECISIONS_TOTAL = Counter(
-        "cyrenza_routing_decisions_total",
-        "Routing decisions by source, confidence tier, and industry",
-        ["source", "confidence_tier", "industry"],
-        registry=_REGISTRY,
-    )
-
-    ROUTING_LATENCY = Histogram(
-        "cyrenza_routing_latency_seconds",
-        "Time to resolve an agent",
-        ["source"],
-        buckets=[0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5],
-        registry=_REGISTRY,
-    )
-
-    ROUTING_CONFIDENCE = Histogram(
-        "cyrenza_routing_confidence",
-        "Raw cosine similarity distribution (for calibration)",
-        ["source"],
-        buckets=[0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
-        registry=_REGISTRY,
-    )
-
-    # Health / degradation signals
-    ROUTING_EMBEDDINGS_READY = Gauge(
-        "cyrenza_routing_embeddings_ready",
-        "1 if agent embedding matrix is loaded and ready, 0 otherwise",
-        registry=_REGISTRY,
-    )
-
-    ROUTING_FALLBACKS_TOTAL = Counter(
-        "cyrenza_routing_fallbacks_total",
-        "Routing fallbacks by reason",
-        # embedding_down | llm_down | llm_timeout | llm_rate_limited |
-        # llm_membership_reject | llm_parse_error | low_confidence |
-        # no_candidates | empty_message
-        ["reason"],
-        registry=_REGISTRY,
-    )
-
-    ROUTING_MISCONFIG_TOTAL = Counter(
-        "cyrenza_routing_misconfig_total",
-        "Tenant has no enabled agents -- misconfiguration",
-        ["tenant_id"],
-        registry=_REGISTRY,
-    )
-
-    # Cache + cost signals
-    ROUTING_EMBEDDING_CACHE_TOTAL = Counter(
-        "cyrenza_routing_embedding_cache_total",
-        "Query embedding cache hits/misses",
-        ["result"],  # hit | miss
-        registry=_REGISTRY,
-    )
-
-    ROUTING_LLM_CALLS_TOTAL = Counter(
-        "cyrenza_routing_llm_calls_total",
-        "LLM tiebreak invocations by outcome",
-        ["outcome"],  # accepted | rejected_membership | rejected_parse | timeout | rate_limited | circuit_open
-        registry=_REGISTRY,
-    )
-
-    ROUTING_AMBIGUOUS_TOTAL = Counter(
-        "cyrenza_routing_ambiguous_total",
-        "Queries whose top candidates were within the tight margin",
         registry=_REGISTRY,
     )
 
@@ -402,24 +332,8 @@ try:
     )
 
     # ---------------------------------------------------------------
-    # Tranche 8 metrics — Firm Knowledge Moat.
+    # Explicit correction memory.
     # ---------------------------------------------------------------
-    FIRM_KNOWLEDGE_ARTIFACTS_INDEXED_TOTAL = Counter(
-        "cyrenza_firm_knowledge_artifacts_indexed_total",
-        "Artifacts auto-indexed into the tenant's firm-knowledge RAG "
-        "corpus. Quality label reflects user interaction (high / "
-        "medium / low).",
-        ["tenant_id", "quality"],
-        registry=_REGISTRY,
-    )
-    FIRM_KNOWLEDGE_RETRIEVAL_HITS_TOTAL = Counter(
-        "cyrenza_firm_knowledge_retrieval_hits_total",
-        "RAG queries that surfaced at least one firm-generated chunk. "
-        "``boost_applied`` is True whenever the boost multiplier was "
-        "applied to any returned hit.",
-        ["tenant_id", "boost_applied"],
-        registry=_REGISTRY,
-    )
     CORRECTION_MEMORIES_SAVED_TOTAL = Counter(
         "cyrenza_correction_memories_saved_total",
         "User correction memories persisted by the Loop C pipeline. "
@@ -538,29 +452,6 @@ try:
         "hit its rolling-24h LLM-spend limit (Phase A5). Every tick "
         "here is a runaway-loop defence activating.",
         ["tenant_id"],
-        registry=_REGISTRY,
-    )
-    # Phase A3 — pre-turn intent classifier + forced tool_choice.
-    INTENT_CLASSIFICATION_TOTAL = Counter(
-        "cyrenza_intent_classified_total",
-        "Pre-turn intent classifications by resolved intent and "
-        "source (regex_shortcircuit | classifier | fallback).",
-        ["intent", "source"],
-        registry=_REGISTRY,
-    )
-    INTENT_CLASSIFIER_LATENCY = Histogram(
-        "cyrenza_intent_classifier_latency_seconds",
-        "Wall-clock latency of the pre-turn intent classifier.",
-        buckets=[0.005, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0],
-        registry=_REGISTRY,
-    )
-    TOOL_CHOICE_FORCED_TOTAL = Counter(
-        "cyrenza_tool_choice_forced_total",
-        "Times the pipeline set a non-auto tool_choice. ``reason`` "
-        "is ``required_tools`` (tool_choice=any on round 1) or "
-        "``artifact_expected`` (forced create_artifact on final "
-        "round).",
-        ["reason"],
         registry=_REGISTRY,
     )
     # Phase A1 — SSE stream accumulation + reconnect.
@@ -695,12 +586,6 @@ try:
     # ---------------------------------------------------------------
     # Phase 6 — context compilation instrumentation.
     # ---------------------------------------------------------------
-    CONTEXT_CACHE_HITS_TOTAL = Counter(
-        "cyrenza_context_cache_hits_total",
-        "Times a compile_context call short-circuited on a Redis "
-        "request-hash cache hit. 30s TTL; miss-only when disabled.",
-        registry=_REGISTRY,
-    )
     CONTEXT_DEGRADED_TOTAL = Counter(
         "cyrenza_context_degraded_total",
         "compile_context calls that returned a degraded result. "
@@ -890,17 +775,6 @@ try:
         "Web search calls rejected by per-tenant rate limits. "
         "``reason`` values: tenant_rpm | tenant_daily.",
         ["reason"],
-        registry=_REGISTRY,
-    )
-
-    # B10. Firm-knowledge auto-ingest outcome. Durable queue
-    # lifecycle. SLO: success / (success + dlq) >= 99%.
-    # ``outcome`` values: enqueued | success | retry | dlq.
-    ARTIFACT_FIRM_KNOWLEDGE_INGEST_OUTCOME_TOTAL = Counter(
-        "cyrenza_artifact_firm_knowledge_ingest_outcome_total",
-        "Firm-knowledge ingest lifecycle outcomes (Remediation B10 "
-        "durable queue). success/dlq ratio is the SLO.",
-        ["outcome"],
         registry=_REGISTRY,
     )
 
@@ -1096,7 +970,7 @@ try:
 
     # --- LLM Routing v2 (Phase 0) ---
     # One emission per ``executor.execute`` call — LLM provider/model
-    # selection, not agent routing (see ROUTING_DECISIONS_TOTAL above).
+    # selection, not Assistant capability selection.
     # Metric name is scoped to the ``llm`` namespace to keep the two
     # routing surfaces disambiguated in Grafana.
     #
@@ -1106,7 +980,6 @@ try:
     # outcome. ``primary_provider`` and ``active_provider`` are bounded
     # by the provider universe (anthropic / openai / google). No tenant
     # label here — per-tenant series would blow cardinality; tenant
-    # attribution lives on the ``routing_decision`` structured log.
     LLM_ROUTING_DECISIONS = Counter(
         "cyrenza_llm_routing_decisions_total",
         "LLM-routing-v2 executor emissions: one per model-stream attempt "
@@ -1281,12 +1154,6 @@ def record_tool_round_parallelism_ratio(ratio: float) -> None:
     """Phase 5 — parallel-dispatch efficiency for multi-tool rounds."""
     if _METRICS_AVAILABLE and ratio > 0:
         TOOL_ROUND_PARALLELISM_RATIO.observe(min(ratio, 1.0))
-
-
-def record_context_cache_hit() -> None:
-    """Phase 6 — compile_context short-circuited on Redis cache hit."""
-    if _METRICS_AVAILABLE:
-        CONTEXT_CACHE_HITS_TOTAL.inc()
 
 
 def record_context_degraded(*, reason: str) -> None:
@@ -1527,75 +1394,6 @@ def observe_llm_routing_latency_ms(outcome: str, latency_ms: float) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Agent routing recorders
-# ---------------------------------------------------------------------------
-
-def record_routing_decision(
-    source: str,
-    confidence: float,
-    industry: str,
-    latency_seconds: float,
-) -> None:
-    """Record a routing decision.
-
-    `source` should be one of: explicit, continuation, embedding, llm,
-    workspace_default, fallback.
-
-    Confidence tier is derived from raw cosine: high >= 0.65, medium >= 0.45,
-    low otherwise. Explicit / continuation decisions always report 'high'.
-    """
-    if not _METRICS_AVAILABLE:
-        return
-    if source in ("explicit", "continuation"):
-        tier = "high"
-    elif confidence >= 0.65:
-        tier = "high"
-    elif confidence >= 0.45:
-        tier = "medium"
-    else:
-        tier = "low"
-    ROUTING_DECISIONS_TOTAL.labels(
-        source=source, confidence_tier=tier, industry=industry,
-    ).inc()
-    ROUTING_LATENCY.labels(source=source).observe(latency_seconds)
-    ROUTING_CONFIDENCE.labels(source=source).observe(confidence)
-
-
-def record_routing_fallback(reason: str) -> None:
-    if _METRICS_AVAILABLE:
-        ROUTING_FALLBACKS_TOTAL.labels(reason=reason).inc()
-
-
-def record_routing_misconfig(tenant_id: str) -> None:
-    if _METRICS_AVAILABLE:
-        from cyrenza.observability.cardinality import tenant_label
-        ROUTING_MISCONFIG_TOTAL.labels(
-            tenant_id=tenant_label(tenant_id or "unknown"),
-        ).inc()
-
-
-def record_routing_embedding_cache(hit: bool) -> None:
-    if _METRICS_AVAILABLE:
-        ROUTING_EMBEDDING_CACHE_TOTAL.labels(result="hit" if hit else "miss").inc()
-
-
-def record_routing_llm_outcome(outcome: str) -> None:
-    """outcome: accepted | rejected_membership | rejected_parse | timeout | rate_limited | circuit_open"""
-    if _METRICS_AVAILABLE:
-        ROUTING_LLM_CALLS_TOTAL.labels(outcome=outcome).inc()
-
-
-def record_routing_ambiguous() -> None:
-    if _METRICS_AVAILABLE:
-        ROUTING_AMBIGUOUS_TOTAL.inc()
-
-
-def set_routing_embeddings_ready(ready: bool) -> None:
-    if _METRICS_AVAILABLE:
-        ROUTING_EMBEDDINGS_READY.set(1 if ready else 0)
-
-
-# ---------------------------------------------------------------------------
 # Tranche 6 — tool / artifact / routing recorders
 # ---------------------------------------------------------------------------
 
@@ -1780,32 +1578,8 @@ def record_signed_url_issued(*, tenant_id: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Tranche 8 recorders — Firm Knowledge Moat.
+# Explicit correction memory.
 # ---------------------------------------------------------------------------
-
-def record_firm_knowledge_artifact_indexed(
-    *, tenant_id: str, quality: str,
-) -> None:
-    """Loop A — Tranche 8. Fired when an artifact is auto-indexed
-    into the tenant's firm-knowledge corpus."""
-    if _METRICS_AVAILABLE:
-        FIRM_KNOWLEDGE_ARTIFACTS_INDEXED_TOTAL.labels(
-            tenant_id=tenant_label(tenant_id),
-            quality=(quality or "high")[:20],
-        ).inc()
-
-
-def record_firm_knowledge_retrieval_hit(
-    *, tenant_id: str, boost_applied: bool,
-) -> None:
-    """Loop A — Tranche 8. Fired once per firm-knowledge retrieval that
-    surfaced at least one firm-generated hit."""
-    if _METRICS_AVAILABLE:
-        FIRM_KNOWLEDGE_RETRIEVAL_HITS_TOTAL.labels(
-            tenant_id=tenant_label(tenant_id),
-            boost_applied="true" if boost_applied else "false",
-        ).inc()
-
 
 def record_correction_memory_saved(
     *, tenant_id: str, scope: str,
@@ -1939,27 +1713,6 @@ def record_tenant_spend_blocked(*, tenant_id: str) -> None:
     if _METRICS_AVAILABLE:
         TENANT_SPEND_BLOCKED_TOTAL.labels(
             tenant_id=tenant_label(tenant_id),
-        ).inc()
-
-
-def record_intent_classification(
-    *, intent: str, source: str, latency_seconds: float,
-) -> None:
-    """Phase A3 — one tick + one latency observation per intent call."""
-    if _METRICS_AVAILABLE:
-        INTENT_CLASSIFICATION_TOTAL.labels(
-            intent=(intent or "unknown")[:32],
-            source=(source or "unknown")[:32],
-        ).inc()
-        INTENT_CLASSIFIER_LATENCY.observe(max(0.0, latency_seconds))
-
-
-def record_tool_choice_forced(*, reason: str) -> None:
-    """Phase A3 — tick the counter when the pipeline imposes a
-    non-auto tool_choice on a round."""
-    if _METRICS_AVAILABLE:
-        TOOL_CHOICE_FORCED_TOTAL.labels(
-            reason=(reason or "unknown")[:32],
         ).inc()
 
 
@@ -2142,15 +1895,6 @@ def record_web_search_rate_limit_block(*, reason: str) -> None:
     if _METRICS_AVAILABLE:
         WEB_SEARCH_RATE_LIMIT_BLOCK_TOTAL.labels(
             reason=(reason or "unknown")[:32],
-        ).inc()
-
-
-def record_artifact_firm_knowledge_ingest_outcome(*, outcome: str) -> None:
-    """B10 — durable queue lifecycle tick.
-    ``outcome``: enqueued | success | retry | dlq."""
-    if _METRICS_AVAILABLE:
-        ARTIFACT_FIRM_KNOWLEDGE_INGEST_OUTCOME_TOTAL.labels(
-            outcome=(outcome or "unknown")[:16],
         ).inc()
 
 

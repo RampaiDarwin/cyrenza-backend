@@ -6,10 +6,19 @@ instruction, the relevant evidence, approved assumptions, and the required
 output. The system produces source-connected, reviewable work; the client's
 professionals retain institutional judgment and final authority.
 
-The product has four user-facing sections: Home, Deals, Vault, and Firm
-Intelligence. This repository owns the FastAPI service, CRE production system,
-document and evidence processing, assistant tools, persistence, and security
-contracts beneath those sections. It remains one service and one process.
+The Assistant is the continuous experience. New instruction and Firm
+Intelligence are ordinary destinations; Collections is a sidebar heading with
+named folders and their conversations, not a register page. A new instruction
+retains the selected Collection while starting a fresh conversation. Tables and
+documents remain Assistant results. Deals are optional commercial context and
+Vault is the internal durable evidence system, not a required filing product.
+The [product constitution](docs/product/cyrenza_product_constitution.md) governs
+this repository's FastAPI service, CRE methods, context, documents, persistence
+and security. It remains one service and one process.
+
+For a backend-only checkout, start with the
+[backend handover guide](docs/engineering/backend_handover.md) for the code map,
+local verification, and the infrastructure each check requires.
 
 ## Local development
 
@@ -30,8 +39,8 @@ locally on port 5433, start the optional container:
 make postgres-up
 ```
 
-The schema has one intentionally non-backward-compatible CRE baseline. The
-following command deletes and rebuilds **only** the named local development
+The schema applies its frozen CRE baseline followed by additive revisions.
+The following command deletes and rebuilds **only** the named local development
 database, applies the five database-role contract, migrates it, and seeds the
 approved pending development identity:
 
@@ -81,16 +90,24 @@ make test
 make ci
 ```
 
-With the local service running, the two executable product checks are:
+With the local service running, verify the Assistant transport with:
 
 ```bash
 uv run python scripts/verify_local_assistant_stream.py
-uv run python scripts/cre_acquisition_walk.py
 ```
 
-The first proves conversation naming, the SSE wire, persistence, state recovery,
-and replay. The second proves the controlled CRE document-to-Decision path and
-canonical Firm Intelligence composition.
+This checks conversation naming, the SSE wire, persistence, state recovery
+and replay. It creates controlled conversation records, so do not run it on
+an account that must remain empty. Controlled document-to-Decision proof runs
+in isolated tests instead:
+
+```bash
+uv run pytest tests/test_cre_transaction_e2e.py
+```
+
+The old shared-workspace walkthrough and showcase seeders are removed. They
+must not be used to repopulate the founder's development account or treated as
+proof that Deal-scoped collaboration is implemented.
 
 Real PostgreSQL, Redis, Weaviate, Vault-infrastructure, provider, and browser
 tests have explicit infrastructure or credential requirements. See

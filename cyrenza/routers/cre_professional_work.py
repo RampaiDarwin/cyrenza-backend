@@ -20,16 +20,7 @@ from cyrenza.cre.professional_work import (
     resolve_deal_work_projection,
     unlink_property_from_deal,
 )
-from cyrenza.cre.taxonomy import (
-    PROFESSIONAL_ASSIGNMENT_SURFACES,
-    PROFESSIONAL_WORK_STATUSES,
-    PROFESSIONAL_WORK_SUBJECT_TYPES,
-)
 from cyrenza.cre.work_authority import (
-    WORK_AUTHORITY_STATUSES,
-    WORK_ECONOMICS_EVENT_TYPES,
-    WORK_EXCEPTION_RESPONSIBILITIES,
-    WORK_SUBJECT_TYPES,
     WorkAuthorityConflictError,
     WorkAuthorityNotFoundError,
     WorkEvidenceAccessError,
@@ -656,17 +647,6 @@ class ProfessionalWorkRevisionResponse(BaseModel):
     created_at: datetime
 
 
-class ProfessionalWorkContractResponse(BaseModel):
-    assignment_types: dict[str, str]
-    subject_types: list[str]
-    statuses: list[str]
-    authority_subject_types: list[str]
-    authority_statuses: list[str]
-    economics_event_types: list[str]
-    exception_responsibilities: list[str]
-    component_types: list[str]
-    type_axes: dict[str, str]
-    deal_composition: dict[str, Any]
 
 
 class DealPropertyLinkCreate(_StrictModel):
@@ -1002,41 +982,6 @@ async def list_authoritative_professional_work(
     }
 
 
-@internal_router.get(
-    "/professional-work/contract",
-    response_model=ProfessionalWorkContractResponse,
-)
-async def get_professional_work_contract(
-    auth: AuthContext = Depends(get_current_user),
-) -> dict[str, Any]:
-    return {
-        "assignment_types": dict(PROFESSIONAL_ASSIGNMENT_SURFACES),
-        "subject_types": list(PROFESSIONAL_WORK_SUBJECT_TYPES),
-        "statuses": list(PROFESSIONAL_WORK_STATUSES),
-        "authority_subject_types": list(WORK_SUBJECT_TYPES),
-        "authority_statuses": list(WORK_AUTHORITY_STATUSES),
-        "economics_event_types": sorted(WORK_ECONOMICS_EVENT_TYPES),
-        "exception_responsibilities": list(WORK_EXCEPTION_RESPONSIBILITIES),
-        "component_types": ["tabular", "analysis_run", "diligence_issue", "deliverable"],
-        "type_axes": {
-            "deal.deal_type": "The CRE transaction or capital matter.",
-            "professional_work.assignment_type": "The bounded professional instruction being performed.",
-            "professional_work.subject_type": "What the instruction concerns.",
-            "decision_package.decision_gate_type": "The human authority gate being decided.",
-        },
-        "deal_composition": {
-            "landing": "deal_position_and_professional_work",
-            "secondary_destinations": ["deal_room", "decisions"],
-            "work_routes": {
-                "tabular": "saved_tabular_review",
-                "analysis": "deterministic_deal_analysis",
-                "diligence": "diligence_issue_review",
-                "deliverable": "professional_output_and_acceptance",
-            },
-            "standalone_analysis_tab": False,
-            "standalone_tabular_tab": False,
-        },
-    }
 
 
 @internal_router.post(

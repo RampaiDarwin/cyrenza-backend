@@ -83,7 +83,7 @@ async def test_local_firm_invite_creates_personal_workspace_without_shared_acces
 
 
 @pytest.mark.asyncio
-async def test_local_firm_invite_applies_only_explicit_shared_workspace_access(
+async def test_firm_invitation_cannot_provision_any_shared_workspace_access(
     test_client,
     monkeypatch,
 ):
@@ -121,10 +121,6 @@ async def test_local_firm_invite_applies_only_explicit_shared_workspace_access(
                 invited_by="test-user-123",
                 token="assigned-member-invitation-token",
                 status="pending",
-                workspace_assignments=[{
-                    "workspace_id": "assigned-shared-workspace",
-                    "role": "editor",
-                }],
                 expires_at=datetime.now(UTC) + timedelta(days=1),
             ),
         ])
@@ -158,8 +154,7 @@ async def test_local_firm_invite_applies_only_explicit_shared_workspace_access(
             WorkspaceMemberRow.workspace_id == "assigned-shared-workspace",
             WorkspaceMemberRow.user_id == user.id,
         ))
-        assert assigned is not None
-        assert assigned.role == "editor"
+        assert assigned is None
         unassigned = await session.scalar(select(WorkspaceMemberRow).where(
             WorkspaceMemberRow.workspace_id == "unassigned-shared-workspace",
             WorkspaceMemberRow.user_id == user.id,

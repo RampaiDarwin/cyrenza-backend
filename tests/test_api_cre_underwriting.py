@@ -31,12 +31,10 @@ async def test_refinance_uses_its_own_deterministic_engine(
     )
     assert created.status_code == 201, created.text
     deal_id = created.json()["deal"]["deal_id"]
-    assert created.json()["capabilities"]["can_run_underwriting"] is True
-    assert created.json()["capabilities"]["underwriting_engine"] == "refinance"
-    assert created.json()["capabilities"]["underwriting_unavailable_reason"] is None
+    assert created.json()["capabilities"]["can_attach_files"] is True
 
     response = await test_client.post(
-        f"/v1/deals/{deal_id}/underwriting/runs",
+        f"/v1/deals/{deal_id}/analysis/runs",
         headers=auth_headers(),
         json={
             "cap_rate": "0.08",
@@ -301,7 +299,7 @@ async def test_non_acquisition_engines_persist_complete_source_linked_runs(
 
     monkeypatch.setattr("cyrenza.vault.storage.store_artifact", _store)
     response = await test_client.post(
-        f"/v1/deals/{deal_id}/underwriting/runs",
+        f"/v1/deals/{deal_id}/analysis/runs",
         headers=auth_headers(),
         json=request_body,
     )
@@ -330,7 +328,7 @@ async def test_non_acquisition_engines_persist_complete_source_linked_runs(
     assert expected_depth_sheet in workbook.sheetnames
 
     schema = await test_client.get(
-        f"/v1/deals/{deal_id}/underwriting/input-schema",
+        f"/v1/deals/{deal_id}/analysis/input-schema",
         headers=auth_headers(),
     )
     assert schema.status_code == 200, schema.text
@@ -438,7 +436,7 @@ async def test_development_engine_uses_construction_budget_and_persists_model(
 
     monkeypatch.setattr("cyrenza.vault.storage.store_artifact", _store)
     response = await test_client.post(
-        f"/v1/deals/{deal_id}/underwriting/runs",
+        f"/v1/deals/{deal_id}/analysis/runs",
         headers=auth_headers(),
         json={
             "land_cost": 10_000_000,
@@ -484,7 +482,7 @@ async def test_verified_deal_runs_scenarios_and_persists_live_model(
 
     monkeypatch.setattr("cyrenza.vault.storage.store_artifact", _store)
     response = await test_client.post(
-        f"/v1/deals/{deal_id}/underwriting/runs",
+        f"/v1/deals/{deal_id}/analysis/runs",
         headers=auth_headers(),
         json={"cap_rate": "0.08", "annual_rate": "0.09"},
     )
@@ -531,7 +529,7 @@ async def test_verified_deal_runs_scenarios_and_persists_live_model(
 
     run_id = payload["run"]["run_id"]
     detail = await test_client.get(
-        f"/v1/deals/{deal_id}/underwriting/runs/{run_id}",
+        f"/v1/deals/{deal_id}/analysis/runs/{run_id}",
         headers=auth_headers(),
     )
     assert detail.status_code == 200
@@ -603,7 +601,7 @@ async def test_underwriting_readiness_failure_is_persisted(test_client) -> None:
         await session.commit()
 
     response = await test_client.post(
-        "/v1/deals/deal-not-ready/underwriting/runs",
+        "/v1/deals/deal-not-ready/analysis/runs",
         headers=auth_headers(),
         json={"cap_rate": "0.08", "annual_rate": "0.09"},
     )
@@ -626,7 +624,7 @@ async def test_material_variance_requires_recorded_override(
 ) -> None:
     deal_id = await _seed_underwriting_deal(test_client, material_variance=True)
     response = await test_client.post(
-        f"/v1/deals/{deal_id}/underwriting/runs",
+        f"/v1/deals/{deal_id}/analysis/runs",
         headers=auth_headers(),
         json={"cap_rate": "0.08", "annual_rate": "0.09"},
     )
@@ -639,7 +637,7 @@ async def test_material_variance_requires_recorded_override(
         AsyncMock(return_value=("artifacts/test/model.xlsx", "https://signed/model.xlsx")),
     )
     response = await test_client.post(
-        f"/v1/deals/{deal_id}/underwriting/runs",
+        f"/v1/deals/{deal_id}/analysis/runs",
         headers=auth_headers(),
         json={
             "cap_rate": "0.08",
@@ -669,7 +667,7 @@ async def test_extracted_document_with_empty_table_is_not_ready(test_client) -> 
         await session.commit()
 
     response = await test_client.post(
-        f"/v1/deals/{deal_id}/underwriting/runs",
+        f"/v1/deals/{deal_id}/analysis/runs",
         headers=auth_headers(),
         json={"cap_rate": "0.08", "annual_rate": "0.09"},
     )
@@ -702,7 +700,7 @@ async def test_system_invalid_normalized_rows_block_underwriting(test_client) ->
         await session.commit()
 
     response = await test_client.post(
-        f"/v1/deals/{deal_id}/underwriting/runs",
+        f"/v1/deals/{deal_id}/analysis/runs",
         headers=auth_headers(),
         json={"cap_rate": "0.08", "annual_rate": "0.09"},
     )
@@ -748,7 +746,7 @@ async def test_system_validated_rows_do_not_require_manual_approval(
         AsyncMock(return_value=("artifacts/test/model.xlsx", "https://signed/model.xlsx")),
     )
     response = await test_client.post(
-        f"/v1/deals/{deal_id}/underwriting/runs",
+        f"/v1/deals/{deal_id}/analysis/runs",
         headers=auth_headers(),
         json={"cap_rate": "0.08", "annual_rate": "0.09"},
     )
@@ -779,7 +777,7 @@ async def test_human_rejection_overrides_system_validation(test_client) -> None:
         await session.commit()
 
     response = await test_client.post(
-        f"/v1/deals/{deal_id}/underwriting/runs",
+        f"/v1/deals/{deal_id}/analysis/runs",
         headers=auth_headers(),
         json={"cap_rate": "0.08", "annual_rate": "0.09"},
     )
@@ -797,7 +795,7 @@ async def test_source_assumption_overrides_require_and_record_reason(
 ) -> None:
     deal_id = await _seed_underwriting_deal(test_client)
     rejected = await test_client.post(
-        f"/v1/deals/{deal_id}/underwriting/runs",
+        f"/v1/deals/{deal_id}/analysis/runs",
         headers=auth_headers(),
         json={
             "cap_rate": "0.08",
@@ -813,7 +811,7 @@ async def test_source_assumption_overrides_require_and_record_reason(
         AsyncMock(return_value=("artifacts/test/model.xlsx", "https://signed/model.xlsx")),
     )
     response = await test_client.post(
-        f"/v1/deals/{deal_id}/underwriting/runs",
+        f"/v1/deals/{deal_id}/analysis/runs",
         headers=auth_headers(),
         json={
             "cap_rate": "0.08",
@@ -849,7 +847,7 @@ async def test_underwriting_models_costs_io_and_rate_stress_and_locks_review(
         storage,
     )
     response = await test_client.post(
-        f"/v1/deals/{deal_id}/underwriting/runs",
+        f"/v1/deals/{deal_id}/analysis/runs",
         headers=auth_headers(),
         json={
             "cap_rate": "0.08",
@@ -885,7 +883,7 @@ async def test_underwriting_models_costs_io_and_rate_stress_and_locks_review(
 
     run_id = payload["run"]["run_id"]
     review = await test_client.post(
-        f"/v1/deals/{deal_id}/underwriting/runs/{run_id}/review",
+        f"/v1/deals/{deal_id}/analysis/runs/{run_id}/review",
         headers=auth_headers(),
         json={"review_status": "approved", "note": "Approved for IC circulation."},
     )
@@ -901,7 +899,7 @@ async def test_underwriting_models_costs_io_and_rate_stress_and_locks_review(
     refreshed = load_workbook(io.BytesIO(storage.call_args.kwargs["content"]))
     assert refreshed["Review"]["B3"].value == "approved"
     repeated = await test_client.post(
-        f"/v1/deals/{deal_id}/underwriting/runs/{run_id}/review",
+        f"/v1/deals/{deal_id}/analysis/runs/{run_id}/review",
         headers=auth_headers(),
         json={"review_status": "rejected", "note": "Changed after prior approval."},
     )
@@ -928,12 +926,12 @@ async def test_signed_not_commenced_lease_requires_explicit_stabilized_treatment
         AsyncMock(return_value=("artifacts/test/model.xlsx", "https://signed/model.xlsx")),
     )
     current = await test_client.post(
-        f"/v1/deals/{deal_id}/underwriting/runs",
+        f"/v1/deals/{deal_id}/analysis/runs",
         headers=auth_headers(),
         json={"cap_rate": "0.08", "annual_rate": "0.09"},
     )
     stabilized = await test_client.post(
-        f"/v1/deals/{deal_id}/underwriting/runs",
+        f"/v1/deals/{deal_id}/analysis/runs",
         headers=auth_headers(),
         json={
             "cap_rate": "0.08",

@@ -19,6 +19,8 @@ from cyrenza.models import (
     ExtractedFieldSourceRow,
     ProfessionalWorkRow,
 )
+from cyrenza.security.deal_access import require_deal_actor
+from cyrenza.security.derived_access import require_analysis_evidence_access
 
 MONEY_QUANTUM = Decimal("0.01")
 METHODS = frozenset({"direct_capitalization", "discounted_cash_flow", "comparables"})
@@ -44,6 +46,8 @@ async def review_governed_valuation(
 ) -> DealValuationRunRow:
     """Apply authenticated professional judgment to a completed valuation."""
 
+    auth = await require_deal_actor(session=session, deal=deal, user_id=user_id)
+    await require_analysis_evidence_access(run=run, auth=auth, session=session)
     if run.deal_id != deal.id or run.tenant_id != deal.tenant_id:
         raise ValuationInputError("Valuation run does not belong to the active Deal")
     if run.status != "completed":
@@ -83,6 +87,7 @@ async def execute_governed_valuation(
     requested: dict[str, Any],
     available_market_evidence: dict[str, dict[str, Any]],
 ) -> ValuationExecution:
+    auth = await require_deal_actor(session=session, deal=deal, user_id=user_id)
     if work.tenant_id != deal.tenant_id or work.deal_context_id != deal.id:
         raise ValuationInputError("Professional work does not belong to the active Deal")
     if work.status in {"completed", "cancelled"}:
@@ -238,6 +243,12 @@ async def execute_governed_valuation(
         "market_reference_ids": market_refs,
         "valuation_date": valuation_date.isoformat(),
     }
+    from types import SimpleNamespace
+
+    await require_analysis_evidence_access(run=SimpleNamespace(
+        tenant_id=deal.tenant_id, workspace_id=deal.workspace_id, deal_id=deal.id,
+        professional_work_id=work.id, source_snapshot=source_snapshot, market_evidence=market_evidence,
+    ), auth=auth, session=session)
     assumptions = {
         key: requested.get(key)
         for key in (

@@ -44,6 +44,26 @@ async def _project(frames: list[bytes]) -> list[tuple[str, dict]]:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('legacy_error', [
+    {'stack': 'PRIVATE STACK', 'output': 'PRIVATE TOOL OUTPUT'}, ['PRIVATE LOG'], 500,
+])
+async def test_invalid_error_records_never_become_public_prose_on_live_or_reload(legacy_error):
+    from types import SimpleNamespace
+
+    from cyrenza.pipeline.presentation import project_assistant_row_metadata
+
+    restored = project_assistant_row_metadata(SimpleNamespace(metadata_={'error': legacy_error}, stop_reason='error'))
+    assert restored['error'] == 'This response could not be completed.'
+    assert 'PRIVATE' not in json.dumps(restored)
+    frame = ('event: stream_error\nid: error-1\ndata: ' + json.dumps({
+        'stream_id': 'error-stream', 'error_message': legacy_error, 'recoverable': False,
+    }) + '\n\n').encode()
+    live, = await _project([frame])
+    assert live[1]['error_message'] == 'The response was interrupted.'
+    assert 'PRIVATE' not in json.dumps(live)
+
+
+@pytest.mark.asyncio
 async def test_public_stream_contains_only_product_events() -> None:
     stream_id = "stream-1"
     frames = [
@@ -171,9 +191,6 @@ async def test_public_stream_contains_only_product_events() -> None:
     assert set(event_types) <= PUBLIC_EVENT_TYPES
     assert event_types == [
         "message_start",
-        "activity",
-        "activity",
-        "activity",
         "result",
         "text_delta",
         "citation",
@@ -209,9 +226,7 @@ async def test_public_stream_contains_only_product_events() -> None:
         "conversation_id": "conversation-1",
     }
     assert projected[-1][1]["stop_reason"] == "end_turn"
-    activity_ids = {payload["activity_id"] for event_type, payload in projected if event_type == "activity"}
-    assert len(activity_ids) == 1
-    assert next(iter(activity_ids)).startswith("activity-")
+    assert not any(event_type == "activity" for event_type, _ in projected)
     live_result = next(payload for kind, payload in projected if kind == "result")
     restored_result = project_assistant_results(
         [
@@ -296,8 +311,27 @@ def test_document_result_exposes_product_actions_not_internal_material_state() -
         }
     )
     assert document is not None
-    assert document["actions"] == ["save_to_vault", "connect_to_deal"]
+    assert document["actions"] == []
+    assert normalize_assistant_document({**document, 'actions': ['save_to_vault', 'connect_to_deal']})['actions'] == []
     assert "material_state" not in document
+    assert normalize_assistant_document(document) == document
+
+
+def test_old_saved_document_receipt_restores_without_inventing_or_rewriting_a_result() -> None:
+    receipt = {"artifact_id": "old-output", "title": "Comparison", "format": "docx",
+        "filename": "comparison.docx", "download_url": "/v1/artifacts/old-output/download",
+        "size_bytes": 1200, "material_state": "authoritative_professional_work"}
+    call = {"name": "professional_production", "result_is_error": False, "result_content": json.dumps(receipt)}
+    restored = project_assistant_results([call])
+    assert len(restored) == 1
+    assert restored[0]["document"] == normalize_assistant_document(receipt)
+    assert "artifact" not in call
+    assert project_assistant_results([{**call, "result_is_error": True}]) == []
+    assert project_assistant_results([{**call, "name": "vault_evidence"}]) == []
+    assert project_assistant_results([{**call, "result_content": "File saved: comparison.docx"}]) == []
+    assert project_assistant_results([{**call, "result_content": "[" * 2000 + "]" * 2000}]) == []
+    assert project_assistant_results([{**call, "result_content": json.dumps({**receipt,
+        "download_url": "https://untrusted.example/file.docx"})}]) == []
 
 
 @pytest.mark.asyncio

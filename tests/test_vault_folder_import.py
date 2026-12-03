@@ -113,3 +113,67 @@ async def test_folder_import_rejects_changed_or_unsafe_manifest(test_client):
     )
     assert unsafe.status_code == 400
     assert "Unsafe relative path" in unsafe.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_partial_folder_import_retry_keeps_each_reserved_file(test_client,monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from cyrenza.models import PendingIngestionRow
+
+    upload=AsyncMock(side_effect=[None,RuntimeError("controlled second upload failure")])
+    monkeypatch.setattr("cyrenza.vault.storage._store_local_file",upload)
+    monkeypatch.setattr("cyrenza.observability.task_manager.spawn",lambda name,coro:coro.close())
+    headers={**auth_headers(),"Idempotency-Key":"controlled-partial-folder"}
+    first=await test_client.post("/v1/vault/upload/folder?workspace_id=test-ws-001",
+        headers=headers,data={"manifest":_manifest()},files=_folder_files())
+    assert first.status_code==200, first.text
+    assert first.json()["status"]=="partial"
+    factory=test_client._transport.app.state.session_factory_test
+    async with factory() as db:
+        before={row.filename:row.id for row in (await db.scalars(select(VaultFileRow))).all()}
+        assert len(before)==2
+    upload.side_effect=None
+    repeated=await test_client.post("/v1/vault/upload/folder?workspace_id=test-ws-001",
+        headers=headers,data={"manifest":_manifest()},files=_folder_files())
+    assert repeated.status_code==200,repeated.text
+    assert repeated.json()["status"]=="completed"
+    async with factory() as db:
+        after={row.filename:row.id for row in (await db.scalars(select(VaultFileRow))).all()}
+        assert after==before
+        assert await db.scalar(select(func.count()).select_from(PendingIngestionRow))==2
+    assert upload.await_count==3
+
+
+@pytest.mark.asyncio
+async def test_failure_after_storage_commit_still_has_one_processing_receipt(test_client,monkeypatch):
+    from cyrenza.models import PendingIngestionRow
+    from cyrenza.vault import storage
+
+    original=storage.store_staged_file
+    fail=True
+    async def stored_then_failed(**kwargs):
+        result=await original(**kwargs)
+        if fail:
+            raise RuntimeError("controlled lost response after storage commit")
+        return result
+    monkeypatch.setattr(storage,"store_staged_file",stored_then_failed)
+    monkeypatch.setattr("cyrenza.observability.task_manager.spawn",lambda name,coro:coro.close())
+    headers={**auth_headers(),"Idempotency-Key":"controlled-post-storage-loss"}
+    first=await test_client.post("/v1/vault/upload/folder?workspace_id=test-ws-001",
+        headers=headers,data={"manifest":_manifest()},files=_folder_files())
+    assert first.status_code==200,first.text
+    assert first.json()["status"]=="failed"
+    factory=test_client._transport.app.state.session_factory_test
+    async with factory() as db:
+        ids=set((await db.scalars(select(VaultFileRow.id))).all())
+        assert len(ids)==2
+        assert await db.scalar(select(func.count()).select_from(PendingIngestionRow))==2
+    fail=False
+    repeated=await test_client.post("/v1/vault/upload/folder?workspace_id=test-ws-001",
+        headers=headers,data={"manifest":_manifest()},files=_folder_files())
+    assert repeated.status_code==200,repeated.text
+    assert repeated.json()["status"]=="completed"
+    async with factory() as db:
+        assert set((await db.scalars(select(VaultFileRow.id))).all())==ids
+        assert await db.scalar(select(func.count()).select_from(PendingIngestionRow))==2

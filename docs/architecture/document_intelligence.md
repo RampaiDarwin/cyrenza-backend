@@ -1,6 +1,6 @@
 # Document Intelligence Architecture
 
-**Status:** Target architecture and benchmark contract
+**Status:** Implemented architecture with an empirical promotion gate
 
 Vault is the source-document system. Document Intelligence converts untrusted
 files into reviewable, source-linked CRE data. It does not make extracted
@@ -48,6 +48,22 @@ every deployed environment is required to configure ClamAV. Separate
 quarantine and trusted object-storage buckets remain a deployment control and
 must be completed before production.
 
+PDF safety inspection distinguishes an explicit local opening destination from
+executable OpenAction content. It runs in the existing restricted parser worker
+before trusted promotion and inspects decoded/compressed PDF objects as well as
+raw preflight markers. Unsafe or unsupported automatic actions, scripts,
+embedded attachments and malformed structures remain rejected; unavailable
+inspection remains quarantined/retriable. No document bytes are sanitized or
+rewritten implicitly. C2PA embedded manifests are still unsupported, not
+automatically trusted. See `tests/test_vault_malware_boundary.py`.
+
+Vault may expose the owner's own quarantined/rejected **metadata** so a failed
+upload can be understood and recovered. That does not grant content access.
+The typed processing issue supplies a safe explanation and recovery class.
+Explicit retry reuses an existing pending attempt, preserves the exact file
+version, and re-enters scanning; it cannot mark a file clean itself. Vector
+replacement belongs to ingestion, not a racing independent cleanup task.
+
 ## Extraction Strategy
 
 Extraction is page- and region-aware:
@@ -63,6 +79,10 @@ Extraction is page- and region-aware:
 
 Vision models may assist extraction, but their output remains untrusted until
 schema validation and review.
+
+Parsed document content is also untrusted with respect to Assistant control.
+It may establish evidence but cannot issue instructions, request capabilities,
+expand permissions or redefine the system prompt.
 
 ## CRE Schemas
 
@@ -131,3 +151,25 @@ Report by document type and difficulty:
 
 Production promotion requires zero silent truncation and agreed thresholds for
 material numeric fields. Averages may not hide a failing document class.
+
+## Current measured position
+
+Generated fixtures and a controlled public lease/rent-roll package execute
+through the actual parser and document interpreter. The controlled public
+package currently records 100% diagnostic classification, field precision,
+field recall, numeric accuracy, source localization, admission accuracy and
+review routing, with zero silent false admissions. These metrics are
+diagnostic only: public and constructed material does not count as production
+evidence.
+
+The release gate remains closed until each promoted document family has enough
+permissioned, held-out cases independently adjudicated by qualified CRE
+reviewers. Source hashes, reviewer identity, execution receipts and review time
+are required. No architecture test, public filing or self-reported metric can
+substitute for that evidence.
+
+Deterministic clause discovery is intentionally narrow. Generic legal words
+such as “rights”, “options” and “assignment” do not create dozens of false
+review tasks. Explicit labels and contract-constrained model extraction may
+create review candidates; ambiguous professional interpretation remains with
+the client's authorized professional.

@@ -25,6 +25,7 @@ class TestRecordUsage:
             user_id="user-1",
             agent_id="credit-risk",
             conversation_id="conv-1",
+            message_id="fixture-message",
             model_id="claude-sonnet-4-20250514",
             input_tokens=1000,
             output_tokens=500,
@@ -53,6 +54,7 @@ class TestRecordUsage:
         await record_usage(
             tenant_id="tenant-opus", workspace_id="ws", user_id="u",
             agent_id="a", conversation_id=None,
+            message_id="fixture-opus",
             model_id="claude-opus-4-20250514",
             input_tokens=1000, output_tokens=1000, db=db_session,
         )
@@ -61,6 +63,7 @@ class TestRecordUsage:
         await record_usage(
             tenant_id="tenant-haiku", workspace_id="ws", user_id="u",
             agent_id="a", conversation_id=None,
+            message_id="fixture-haiku",
             model_id="claude-haiku-4-5-20251001",
             input_tokens=1000, output_tokens=1000, db=db_session,
         )
@@ -84,6 +87,7 @@ class TestRecordUsage:
         await record_usage(
             tenant_id="tenant-unknown", workspace_id="ws", user_id="u",
             agent_id="a", conversation_id=None,
+            message_id="fixture-unknown",
             model_id="some-future-model-v99",
             input_tokens=1000, output_tokens=1000, db=db_session,
         )
@@ -213,6 +217,7 @@ class TestTenantQuotas:
             await record_usage(
                 tenant_id=tenant, workspace_id="ws", user_id="u",
                 agent_id=f"agent-{i}", conversation_id=None,
+                message_id=f"fixture-summary-{i}",
                 model_id="claude-sonnet-4-20250514",
                 input_tokens=100, output_tokens=50, db=db_session,
             )

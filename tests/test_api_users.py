@@ -121,13 +121,12 @@ class TestChangePassword:
             "/v1/users/me/change-password",
             headers=auth_headers(),
             json={
-                "current_password": "CyrenzaDev2026!",
+                "current_password": "TestPass123!",
                 "new_password": "NewSecurePass456!",
             },
         )
-        # This might fail because the test user password is "TestPass123!"
-        # from the test_client fixture, not "CyrenzaDev2026!"
-        assert resp.status_code in (200, 401)
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["sessions_revoked"] is True
 
     @pytest.mark.asyncio
     async def test_change_password_wrong_current(self, test_client):

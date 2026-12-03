@@ -43,6 +43,7 @@ from cyrenza.models import (
     PropertyRow,
     RentRollEntryRow,
 )
+from cyrenza.vault.storage import artifact_storage_receipt
 
 SUPPORTED_TRANSACTION_ENGINES = frozenset({
     "refinance", "debt_placement", "development", "lease_transaction",
@@ -67,6 +68,14 @@ async def execute_transaction_underwriting(
     native_sources = await _native_source_snapshot(session, deal)
     source_snapshot.update(native_sources)
     readiness = await _readiness(session, deal, documents, requested)
+    from cyrenza.cre.work_authority import work_completion_standard
+    from cyrenza.models import ProfessionalWorkRow
+
+    authority_work = await session.get(ProfessionalWorkRow,professional_work_id)
+    if authority_work is not None and work_completion_standard(authority_work)=="professionally_complete":
+        depth=readiness["professional_depth"]
+        readiness["checks"].extend({**check,"blocking":True} for check in depth["checks"])
+        readiness["ready"]=readiness["ready"] and depth["ready"]
     run = DealUnderwritingRunRow(
         tenant_id=deal.tenant_id,
         workspace_id=deal.workspace_id,
@@ -101,6 +110,8 @@ async def execute_transaction_underwriting(
     run.assumptions = _json_numbers(assumptions)
     run.metrics = scenarios[0].metrics
     run.warnings = list(readiness["warnings"])
+    if not readiness["professional_depth"]["ready"]:
+        run.warnings.append("Calculations are a bounded preliminary result; required professional evidence remains incomplete.")
     session.add_all(scenarios)
     await session.flush()
     try:
@@ -411,11 +422,12 @@ async def _derive_assumptions(session, deal, documents, requested):
             OperatingStatementLineRow.deal_document_id == statement.id,
             admissible_row_clause(OperatingStatementLineRow),
         ))).all())
+        noi_rows = [row for row in rows if row.normalized_category == "net_operating_income"]
         noi = sum(
             float(row.normalized_amount if row.normalized_amount is not None else row.amount)
-            for row in rows if row.normalized_category == "net_operating_income"
+            for row in noi_rows
         )
-        if not noi:
+        if not noi_rows:
             income = sum(
                 float(row.normalized_amount if row.normalized_amount is not None else row.amount)
                 for row in rows if row.normalized_category in {
@@ -423,7 +435,7 @@ async def _derive_assumptions(session, deal, documents, requested):
                 }
             )
             rent_document = documents.get("rent_roll")
-            if rent_document:
+            if rent_document and not any(row.normalized_category == "rental_income" for row in rows):
                 rent_rows = list((await session.scalars(select(RentRollEntryRow).where(
                     RentRollEntryRow.tenant_id == deal.tenant_id,
                     RentRollEntryRow.deal_id == deal.id,
@@ -895,6 +907,7 @@ async def _persist_workbook(session, *, deal, run, scenarios):
         review_status="not_reviewed",
         metadata_={
             "underwriting_run_id": run.id,
+            "storage_receipt": artifact_storage_receipt(),
             "engine": deal.deal_type,
             "deterministic": True,
             "source_snapshot": run.source_snapshot,

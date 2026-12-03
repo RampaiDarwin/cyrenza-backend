@@ -20,7 +20,7 @@ REQUIRED_CONTROLS = frozenset({
     "SEC-019-penetration-test",
 })
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
-_COMMIT = re.compile(r"^[0-9a-f]{7,64}$")
+_COMMIT = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 
 
 @dataclass(frozen=True)
@@ -102,12 +102,9 @@ def verify_customer_data_release(
     normalized_expected = expected_commit.strip().lower()
     if not _COMMIT.fullmatch(commit_sha) or not _COMMIT.fullmatch(normalized_expected):
         raise ValueError(
-            "commit SHA values must be 7-64 lowercase hexadecimal characters"
+            "commit SHA values must be full 40- or 64-character hexadecimal digests"
         )
-    if not (
-        normalized_expected.startswith(commit_sha)
-        or commit_sha.startswith(normalized_expected)
-    ):
+    if normalized_expected != commit_sha:
         raise ValueError("release manifest does not match the promoted commit")
     if environment != expected_environment:
         raise ValueError("release manifest does not match the promoted environment")
@@ -160,6 +157,8 @@ def verify_customer_data_release(
             raise ValueError(f"{control_id} evidence has expired")
         _verify_evidence_file(record, manifest_root=manifest_path.parent)
 
+    from cyrenza.security.release_signatures import verify_release_signature
+    verify_release_signature(payload)
     return ReleaseEvidenceResult(
         release_id=release_id,
         commit_sha=commit_sha,

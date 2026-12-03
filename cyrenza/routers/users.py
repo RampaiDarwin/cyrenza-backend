@@ -4,20 +4,30 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import delete, select
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
-from cyrenza.app_utils import log_activity
 from cyrenza.config import get_settings
 
 router = APIRouter(tags=["users"])
 
 
 class UserProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     username: str | None = None
     profile: dict[str, Any] | None = None
     preferences: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def validate_partial_updates(self):
+        for key in ("profile", "preferences"):
+            if key in self.model_fields_set and getattr(self, key) is None:
+                raise ValueError(f"Omit {key} rather than setting it to null")
+        if self.preferences is not None and "professional" in self.preferences:
+            ProfessionalPreferences.model_validate(self.preferences["professional"])
+        return self
 
 
 class UserProfileResponse(BaseModel):
@@ -25,7 +35,7 @@ class UserProfileResponse(BaseModel):
     tenant_id: str
     email: str
     username: str | None = None
-    status: Literal["pending", "active", "suspended", "deactivated"]
+    status: Literal["pending", "active", "suspended", "deactivated", "deletion_pending"]
     role: Literal["user", "admin", "owner", "super_admin"]
     profile: dict[str, Any]
     preferences: dict[str, Any]
@@ -79,15 +89,26 @@ def _user_profile_response(user) -> dict[str, Any]:
     }
 
 
+async def _current_user_record(session, auth, *, write=False):
+    from cyrenza.models import UserRow
+
+    query = select(UserRow).where(UserRow.id == auth.user_id, UserRow.tenant_id == auth.tenant_id)
+    if write:
+        query = query.with_for_update()
+    user = await session.scalar(query.execution_options(populate_existing=True))
+    if user is None:
+        raise HTTPException(404, "User not found")
+    if write and (user.status != "active" or user.deletion_started_at is not None):
+        raise HTTPException(403, "This account cannot change settings")
+    return user
+
+
 @router.get("/users/me", response_model=UserProfileResponse)
 async def get_current_user_profile(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    from cyrenza.models import UserRow
-    user = await session.get(UserRow, auth.user_id)
-    if not user:
-        raise HTTPException(404, "User not found")
+    user = await _current_user_record(session, auth)
     return _user_profile_response(user)
 
 
@@ -97,10 +118,7 @@ async def update_current_user(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    from cyrenza.models import UserRow
-    user = await session.get(UserRow, auth.user_id)
-    if not user:
-        raise HTTPException(404, "User not found")
+    user = await _current_user_record(session, auth, write=True)
 
     allowed = {"username", "profile", "preferences"}
     updates = body.model_dump(exclude_unset=True)
@@ -145,11 +163,7 @@ async def get_professional_preferences(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    from cyrenza.models import UserRow
-
-    user = await session.get(UserRow, auth.user_id)
-    if not user:
-        raise HTTPException(404, "User not found")
+    user = await _current_user_record(session, auth)
     return ProfessionalPreferences.model_validate(
         (user.preferences or {}).get("professional") or {},
     ).model_dump(mode="json")
@@ -164,11 +178,7 @@ async def update_professional_preferences(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    from cyrenza.models import UserRow
-
-    user = await session.get(UserRow, auth.user_id)
-    if not user:
-        raise HTTPException(404, "User not found")
+    user = await _current_user_record(session, auth, write=True)
     preferences = dict(user.preferences or {})
     preferences["professional"] = body.model_dump(mode="json")
     user.preferences = preferences
@@ -184,11 +194,7 @@ async def reset_professional_preferences(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    from cyrenza.models import UserRow
-
-    user = await session.get(UserRow, auth.user_id)
-    if not user:
-        raise HTTPException(404, "User not found")
+    user = await _current_user_record(session, auth, write=True)
     preferences = dict(user.preferences or {})
     preferences.pop("professional", None)
     user.preferences = preferences
@@ -209,105 +215,32 @@ async def change_password(
         )
     import bcrypt
 
-    from cyrenza.models import UserRow
     body = await request.json()
     current_password = body.get("current_password", "")
     new_password = body.get("new_password", "")
 
+    if not isinstance(current_password, str) or not isinstance(new_password, str):
+        raise HTTPException(400, "Passwords must be text")
     if not current_password or not new_password:
         raise HTTPException(400, "Current and new passwords are required")
     if len(new_password) < 8:
         raise HTTPException(400, "New password must be at least 8 characters")
+    if len(current_password.encode()) > 72 or len(new_password.encode()) > 72:
+        raise HTTPException(400, "Passwords cannot exceed 72 UTF-8 bytes")
 
-    user = await session.get(UserRow, auth.user_id)
-    if not user:
-        raise HTTPException(404, "User not found")
+    user = await _current_user_record(session, auth, write=True)
 
     if not bcrypt.checkpw(current_password.encode(), user.password_hash.encode()):
         raise HTTPException(401, "Current password is incorrect")
 
-    user.password_hash = bcrypt.hashpw(new_password.encode(), bcrypt.gensalt()).decode()
-    await session.commit()
-    # Revoke all existing sessions on password change (remediation Phase 0.1) —
-    # the user re-authenticates with the new password. Best-effort: the password
-    # is already changed; a Redis hiccup must not fail the request.
+    # Revoke before committing the password. If revocation fails, keep the
+    # old password and report failure, not a false sessions_revoked success.
     from cyrenza.auth.middleware import revoke_all_sessions
     try:
         await revoke_all_sessions(auth.user_id)
-    # rationale: kill-switch marker is best-effort; password change already committed
-    except Exception:
-        pass
-    return {"status": "password_changed", "sessions_revoked": True}
-
-
-@router.post("/users/me/delete-account")
-async def delete_own_account(
-    request: Request,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    if get_settings().auth_provider == "auth0":
-        raise HTTPException(
-            409,
-            "Account deactivation must be completed by your firm administrator",
-        )
-    import bcrypt
-
-    from cyrenza.models import UserRow, WorkspaceMemberRow, WorkspaceRow
-    from cyrenza.workspaces.lifecycle import (
-        archive_personal_workspace,
-        reassign_owned_shared_workspaces,
-    )
-    body = await request.json()
-    password = body.get("password", "")
-
-    if not password:
-        raise HTTPException(400, "Password confirmation required")
-
-    user = await session.get(UserRow, auth.user_id)
-    if not user:
-        raise HTTPException(404, "User not found")
-    if user.role == "owner":
-        raise HTTPException(400, "Organization owner cannot self-delete. Transfer ownership first.")
-    if not bcrypt.checkpw(password.encode(), user.password_hash.encode()):
-        raise HTTPException(401, "Password is incorrect")
-
-    user.status = "deactivated"
-    from cyrenza.security.api_key_lifecycle import revoke_user_api_keys
-
-    await revoke_user_api_keys(
-        session,
-        tenant_id=auth.tenant_id,
-        user_id=user.id,
-        revoked_by_user_id=user.id,
-    )
-    firm_owner = await session.scalar(select(UserRow).where(
-        UserRow.tenant_id == auth.tenant_id,
-        UserRow.role == "owner",
-        UserRow.status == "active",
-    ).limit(1))
-    if firm_owner is None:
-        raise HTTPException(409, "Firm owner is required before deactivating the account")
-    await reassign_owned_shared_workspaces(
-        session,
-        tenant_id=auth.tenant_id,
-        previous_owner_id=user.id,
-        new_owner_id=firm_owner.id,
-    )
-    await archive_personal_workspace(
-        session,
-        tenant_id=auth.tenant_id,
-        user_id=user.id,
-    )
-    tenant_ws = select(WorkspaceRow.id).where(WorkspaceRow.tenant_id == auth.tenant_id)
-    await session.execute(
-        delete(WorkspaceMemberRow).where(
-            WorkspaceMemberRow.tenant_id == auth.tenant_id,
-            WorkspaceMemberRow.user_id == user.id,
-            WorkspaceMemberRow.workspace_id.in_(tenant_ws),
-        )
-    )
+    # rationale: session revocation is a required part of password change.
+    except Exception as exc:
+        raise HTTPException(503, "Password was not changed because session revocation is unavailable") from exc
+    user.password_hash = bcrypt.hashpw(new_password.encode(), bcrypt.gensalt()).decode()
     await session.commit()
-
-    await log_activity(auth, "user.self_deleted", "user", auth.user_id, db=session)
-    return {"status": "account_deactivated"}
+    return {"status": "password_changed", "sessions_revoked": True}

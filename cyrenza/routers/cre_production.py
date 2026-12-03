@@ -50,6 +50,7 @@ from cyrenza.models import (
     UserRole,
 )
 from cyrenza.security.deal_access import require_deal_access
+from cyrenza.security.derived_access import require_deliverable_evidence_access
 
 router = APIRouter(tags=["cre-production"])
 
@@ -581,15 +582,24 @@ async def list_production_deliverables(
             ProductionDeliverableVersionRow.deliverable_id == DealProductionDeliverableRow.id,
             HumanReviewSessionRow.reviewer_user_id == reviewer_user_id,
         ).correlate(DealProductionDeliverableRow).exists())
-    total = int(await session.scalar(
-        select(func.count()).select_from(query.order_by(None).subquery()),
-    ) or 0)
-    rows = list(
-        (await session.scalars(
-            query.order_by(DealProductionDeliverableRow.updated_at.desc())
-            .offset(offset).limit(limit)
-        )).all()
-    )
+    rows = []
+    total = scanned = 0
+    catalog = query.order_by(DealProductionDeliverableRow.updated_at.desc(), DealProductionDeliverableRow.id)
+    while True:
+        batch = list((await session.scalars(catalog.offset(scanned).limit(200))).all())
+        if not batch:
+            break
+        for candidate in batch:
+            try:
+                await require_deliverable_evidence_access(deliverable=candidate, auth=auth, session=session)
+            except HTTPException as exc:
+                if exc.status_code not in {403, 404}:
+                    raise
+            else:
+                if offset <= total < offset + limit:
+                    rows.append(candidate)
+                total += 1
+        scanned += len(batch)
     work_ids = await _deliverable_work_ids(session, [row.id for row in rows])
     positions = await _deliverable_list_positions(session, [row.id for row in rows])
     return {
@@ -1070,6 +1080,7 @@ async def _load_deliverable(deliverable_id, deal, auth, session):
     row = await session.get(DealProductionDeliverableRow, deliverable_id)
     if row is None or row.tenant_id != auth.tenant_id or row.deal_id != deal.id:
         raise HTTPException(404, "Production deliverable not found")
+    await require_deliverable_evidence_access(deliverable=row, auth=auth, session=session)
     return row
 
 

@@ -3,6 +3,7 @@
 import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, StrictBool
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
@@ -17,14 +18,51 @@ from cyrenza.models import (
     MessageRole,
 )
 from cyrenza.pipeline.presentation import (
-    project_assistant_message_metadata,
     project_assistant_results,
+    project_assistant_row_metadata,
 )
 from cyrenza.security.citation_handle import (
     to_wire_citation as _to_wire_citation,
 )
+from cyrenza.security.derived_access import require_conversation_evidence_access
 
 router = APIRouter(tags=["conversations"])
+
+
+class ConversationPinUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    is_pinned: StrictBool
+
+
+class ConversationPinState(BaseModel):
+    conversation_id: str
+    is_pinned: bool
+
+
+async def _visible_table_ids(conversations, auth, session) -> dict[str, str | None]:
+    """Project only authorized table identity, never selection or raw metadata."""
+    from cyrenza.security.tabular_access import require_tabular_access
+
+    checked: dict[tuple[str, str], str | None] = {}
+    identities: dict[str, str | None] = {}
+    for conversation in conversations:
+        raw = (conversation.metadata_ or {}).get("active_tabular_context")
+        table_id = raw.get("tabular_id") if isinstance(raw, dict) else None
+        if not isinstance(table_id, str) or not 1 <= len(table_id) <= 36:
+            identities[conversation.id] = None
+            continue
+        key = (conversation.workspace_id, table_id)
+        if key not in checked:
+            checked[key] = None
+            try:
+                access = await require_tabular_access(tabular_id=table_id, auth=auth, session=session)
+                if access.review.workspace_id == conversation.workspace_id:
+                    checked[key] = table_id
+            except HTTPException as exc:
+                if exc.status_code not in {403, 404, 409}:
+                    raise
+        identities[conversation.id] = checked[key]
+    return identities
 
 
 def _project_citations(
@@ -72,6 +110,12 @@ async def _owned_conversation_or_404(
         session,
         min_role="viewer",
     )
+    await require_conversation_evidence_access(conversation=conversation, auth=auth, session=session)
+    if conversation.collection_id:
+        from cyrenza.collections import require_collection
+
+        await require_collection(conversation.collection_id, auth=auth, session=session,
+                                 workspace_id=conversation.workspace_id)
     return conversation
 
 
@@ -81,6 +125,10 @@ async def list_conversations(
     workspace_id: str = Query(...),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    include_archived: bool = Query(False),
+    tabular_id: str | None = Query(None, min_length=1, max_length=36),
+    deal_id: str | None = Query(None, min_length=1, max_length=36),
+    collection_id: str | None = Query(None, min_length=1, max_length=36),
     session=Depends(get_session),
 ):
     from sqlalchemy import func, select
@@ -89,6 +137,17 @@ async def list_conversations(
 
     # Workspace membership enforcement (read-only).
     await require_workspace_member(workspace_id, auth, session, min_role="viewer")
+    if collection_id:
+        from cyrenza.collections import require_collection
+
+        await require_collection(collection_id, auth=auth, session=session, workspace_id=workspace_id)
+
+    if tabular_id is not None:
+        from cyrenza.security.tabular_access import require_tabular_access
+
+        access = await require_tabular_access(tabular_id=tabular_id, auth=auth, session=session)
+        if access.review.workspace_id != workspace_id:
+            raise HTTPException(404, "Tabular result not found")
 
     stmt = (
         select(ConversationRow)
@@ -96,14 +155,43 @@ async def list_conversations(
             ConversationRow.tenant_id == auth.tenant_id,
             ConversationRow.workspace_id == workspace_id,
             ConversationRow.user_id == auth.user_id,
-            ConversationRow.status == ConversationStatus.ACTIVE.value,
+            ConversationRow.status.in_([ConversationStatus.ACTIVE.value, ConversationStatus.ARCHIVED.value]),
         )
-        .order_by(ConversationRow.updated_at.desc())
-        .offset(offset)
-        .limit(limit)
+        .order_by(
+            func.coalesce(ConversationRow.metadata_["is_pinned"].as_boolean(), False).desc(),
+            ConversationRow.updated_at.desc(),
+        )
     )
-    result = await session.execute(stmt)
-    rows = result.scalars().all()
+    if not include_archived:
+        stmt = stmt.where(ConversationRow.status == ConversationStatus.ACTIVE.value)
+    if tabular_id is not None:
+        stmt = stmt.where(ConversationRow.metadata_["active_tabular_context"]["tabular_id"].as_string() == tabular_id)
+    if deal_id is not None:
+        stmt = stmt.where(ConversationRow.deal_id == deal_id)
+    if collection_id is not None:
+        stmt = stmt.where(ConversationRow.collection_id == collection_id)
+    rows: list[ConversationRow] = []
+    checked: set[tuple[str, str]] = set()
+    scanned = 0
+    visible = 0
+    while len(rows) < limit:
+        candidates = (await session.scalars(stmt.offset(scanned).limit(200))).all()
+        for candidate in candidates:
+            try:
+                await require_conversation_evidence_access(conversation=candidate, auth=auth, session=session, checked=checked)
+            except HTTPException as exc:
+                if exc.status_code != 404:
+                    raise
+                continue
+            if visible >= offset:
+                rows.append(candidate)
+            visible += 1
+            if len(rows) == limit:
+                break
+        if len(candidates) < 200:
+            break
+        scanned += len(candidates)
+    visible_tables = await _visible_table_ids(rows, auth, session)
     public_message_counts: dict[str, int] = {}
     if rows:
         count_result = await session.execute(
@@ -126,6 +214,10 @@ async def list_conversations(
             conversation_id=r.id,
             title=r.title,
             deal_id=r.deal_id,
+            collection_id=r.collection_id,
+            tabular_id=visible_tables.get(r.id),
+            is_pinned=(r.metadata_ or {}).get("is_pinned") is True,
+            is_archived=r.status == ConversationStatus.ARCHIVED.value,
             message_count=public_message_counts.get(r.id, 0),
             created_at=r.created_at,
             updated_at=r.updated_at,
@@ -138,6 +230,7 @@ async def list_conversations(
     "/conversations/{conversation_id}",
     response_model=ConversationDetail,
     response_model_exclude_none=True,
+    response_model_exclude_unset=True,
 )
 async def get_conversation(
     conversation_id: str,
@@ -219,7 +312,7 @@ async def get_conversation(
             citations=_project_citations(m.citations, tenant_id=m.tenant_id),
             metadata=(
                 AssistantMessageMetadataOut.model_validate(projected_metadata)
-                if (projected_metadata := project_assistant_message_metadata(m.metadata_))
+                if (projected_metadata := project_assistant_row_metadata(m))
                 else None
             ),
             created_at=m.created_at,
@@ -255,7 +348,44 @@ async def get_conversation(
         created_at=conv.created_at,
         updated_at=conv.updated_at,
         deal_id=conv.deal_id,
+        collection_id=conv.collection_id,
+        tabular_id=(await _visible_table_ids([conv], auth, session)).get(conv.id),
+        is_pinned=(conv.metadata_ or {}).get("is_pinned") is True,
+        is_archived=conv.status == ConversationStatus.ARCHIVED.value,
     )
+
+
+@router.put("/conversations/{conversation_id}/pin", response_model=ConversationPinState)
+async def pin_conversation(
+    conversation_id: str,
+    body: ConversationPinUpdate,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Persist an owner's navigation preference without exposing raw metadata."""
+    from cyrenza.workspaces.queries import persist_conversation_pin
+
+    conv = await _owned_conversation_or_404(conversation_id, auth, session)
+    await require_workspace_member(conv.workspace_id, auth, session, min_role="editor")
+    await session.refresh(conv, with_for_update=True)
+    # Pinning is navigation, not a new professional-work update. Preserve the
+    # activity timestamp and other authorized conversation context.
+    await persist_conversation_pin(session, conv, is_pinned=body.is_pinned)
+    await session.commit()
+    return ConversationPinState(conversation_id=conv.id, is_pinned=body.is_pinned)
+
+
+@router.post("/conversations/{conversation_id}/restore", status_code=204)
+async def restore_conversation(
+    conversation_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Undo a retained archive; never grant access to another person's work."""
+    conv = await _owned_conversation_or_404(conversation_id, auth, session)
+    await require_workspace_member(conv.workspace_id, auth, session, min_role="editor")
+    conv.status = ConversationStatus.ACTIVE.value
+    await session.commit()
 
 
 @router.delete("/conversations/{conversation_id}", status_code=204)

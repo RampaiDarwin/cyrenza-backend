@@ -293,6 +293,20 @@ class TestAccumulator:
         assert meta["status"] == "interrupted"
 
     @pytest.mark.asyncio
+    async def test_new_conversation_identity_is_bound_before_recovery(self):
+        redis = FakeRedisStreams()
+        async for _ in accumulate_stream(
+            _mock_pipeline([
+                ("message_start", '{"message":{"conversation_id":"new-conversation"}}'),
+                ("message_stop", '{}'),
+            ]), stream_id="new-conversation-stream", redis=redis,
+            tenant_id="t-1", user_id="u-1", conversation_id=None,
+        ):
+            pass
+        meta = await fetch_stream_meta(redis, stream_id="new-conversation-stream")
+        assert meta["conversation_id"] == "new-conversation"
+
+    @pytest.mark.asyncio
     async def test_fails_open_when_xadd_raises(self):
         """Redis outage mid-stream must NOT break client delivery."""
         redis = FakeRedisStreams()
@@ -340,6 +354,23 @@ class TestAccumulator:
 # ---------------------------------------------------------------------------
 # Resume read helpers
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_old_saved_activity_narration_is_not_replayed():
+    from cyrenza.routers.chat import _resume_generator
+
+    redis = FakeRedisStreams()
+    for kind, payload in [
+        ("activity", '{"label":"Producing the document"}'),
+        ("text_delta", '{"text":"The Assistant explanation."}'),
+        ("message_stop", '{}'),
+    ]:
+        await redis.xadd(stream_key("old-narration"), {"event_type": kind, "data": payload})
+    data = b"".join([frame async for frame in _resume_generator(redis=redis, stream_id="old-narration",
+        meta={"status": "completed"}, last_event_id=None)])
+    assert b"activity" not in data and b"Producing the document" not in data
+    assert b"The Assistant explanation." in data and b"message_stop" in data
 
 
 class TestReadHelpers:

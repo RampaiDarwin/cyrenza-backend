@@ -8,7 +8,8 @@ def test_voice_is_conclusion_first_and_undecorated() -> None:
     assert "precise, calm and economical" in VOICE_BLOCK
     assert "NEVER emit markup, badges, scores or status tags" in VOICE_BLOCK
     assert "Name the exact uncertainty or evidence gap" in VOICE_BLOCK
-    assert "Flags line containing 0–5 open matters" in VOICE_BLOCK
+    assert "Do not add a mandatory Flags line" in VOICE_BLOCK
+    assert "only when it affects the requested work" in VOICE_BLOCK
 
 
 def test_voice_contract_is_always_present_without_plan_modes() -> None:

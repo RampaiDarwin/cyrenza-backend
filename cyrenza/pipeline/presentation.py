@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from typing import Any
 
 _TABLE_KINDS = {"collection", "comparison", "schedule"}
@@ -170,11 +171,8 @@ def normalize_assistant_document(value: Any) -> dict[str, Any] | None:
     artifact_type = _identifier(value.get("artifact_type"))[:80]
     if artifact_type:
         document["artifact_type"] = artifact_type
-    material_state = _identifier(value.get("material_state"))
-    if material_state == "conversation_working_material":
-        document["actions"] = ["save_to_vault", "connect_to_deal"]
-    elif material_state == "vault_material":
-        document["actions"] = ["connect_to_deal"]
+    # Ordinary documents are already durable and findable in their conversation
+    # and Collection. Do not resurrect manual Vault/Deal filing on reprojection.
     return document
 
 
@@ -206,6 +204,16 @@ def project_assistant_results(value: Any) -> list[dict[str, Any]]:
                     }
                 )
         document = normalize_assistant_document(item.get("artifact"))
+        if document is None and item.get("name") == "professional_production" and item.get("result_is_error") is False:
+            # Some saved turns predate the document projection. Read the exact
+            # successful private receipt, never infer a file from prose or
+            # mutate the historical message. Read-path authorization still
+            # covers every receipt reference before this projection is used.
+            try:
+                result = json.loads(item.get("result_content") or "{}")
+            except (TypeError, ValueError, RecursionError):
+                result = None
+            document = normalize_assistant_document(result)
         if document:
             result_id = str(document["artifact_id"])
             if result_id not in seen:
@@ -226,15 +234,26 @@ def project_assistant_message_metadata(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         return {}
     projected: dict[str, Any] = {}
+    duration = value.get("duration_ms")
+    if isinstance(duration, int) and not isinstance(duration, bool) and duration >= 0:
+        projected["duration_ms"] = duration
+    notes = value.get("work_notes")
+    if isinstance(notes, list):
+        projected["work_notes"] = [note[:4000] for note in notes[:8] if isinstance(note, str) and note.strip()]
     stop_reason = _text(value.get("stop_reason") or value.get("finish_reason"), 40)
     if stop_reason:
         projected["stop_reason"] = stop_reason
-    for key in ("partial", "recoverable"):
+    for key in ("partial", "recoverable", "stale"):
         if isinstance(value.get(key), bool):
             projected[key] = value[key]
-    error = _text(value.get("error"), 500)
+    raw_error = value.get('error')
+    error = (_text(raw_error, 500) if isinstance(raw_error, str) else
+             'This response could not be completed.' if raw_error is not None else '')
     if error:
         projected["error"] = error
+    stale_reason = _text(value.get("stale_reason"), 500)
+    if stale_reason:
+        projected["stale_reason"] = stale_reason
     warnings = value.get("safety_warnings")
     if isinstance(warnings, list):
         projected["safety_warnings"] = [
@@ -247,6 +266,17 @@ def project_assistant_message_metadata(value: Any) -> dict[str, Any]:
             if isinstance(item, dict) and item.get("message")
         ]
     return projected
+
+
+def project_assistant_row_metadata(row: Any) -> dict[str, Any]:
+    """Restore terminal state even for older rows without public metadata."""
+    source = dict(getattr(row, "metadata_", None) or {})
+    stop_reason = getattr(row, "stop_reason", None)
+    if stop_reason in {"error", "timeout", "interrupted", "cancelled"}:
+        source.update({"stop_reason": stop_reason, "partial": True,
+            "error": source.get("error") or
+            "The response did not finish. Any saved result remains available to inspect."})
+    return project_assistant_message_metadata(source)
 
 
 def _text(value: Any, cap: int) -> str:
@@ -349,5 +379,6 @@ __all__ = [
     "normalize_assistant_presentation",
     "public_assistant_result_id",
     "project_assistant_message_metadata",
+    "project_assistant_row_metadata",
     "project_assistant_results",
 ]

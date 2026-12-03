@@ -14,11 +14,11 @@ codebase to figure out what to do.
 | Incident | Runbook | First Indicator |
 |---|---|---|
 | Local engineering gates | [`local_ci.md`](./local_ci.md) | A local or pull-request gate fails |
+| Controlled mail pilot setup | [`email_pilot_setup.md`](./email_pilot_setup.md) | Gmail/Microsoft app configuration or explicit test authorization is needed |
 | PostgreSQL recovery verification | [`postgresql_recovery_drill.md`](./postgresql_recovery_drill.md) | Scheduled exercise or release recovery gate |
 | Customer-data release authorization | [`customer_data_release_authorization.md`](./customer_data_release_authorization.md) | Production startup or deployment promotion |
 | Reviewer outage / drift | [`reviewer-outage.md`](./reviewer-outage.md) | `cyrenza_artifact_reviewer_failure_class_total` rate spikes; `review_status='not_reviewed'` rate climbs |
 | Embedding service outage | [`embedding-outage.md`](./embedding-outage.md) | `cyrenza_embedding_call_total{outcome=error}` rate spikes; pending-ingestion queue depth climbs; vault search hit rate drops |
-| Routing fallback storm | [`routing-fallback-storm.md`](./routing-fallback-storm.md) | `cyrenza_routing_decision_total{source=fallback}` rate spikes; customer complaints about wrong agent |
 
 ## How to use
 

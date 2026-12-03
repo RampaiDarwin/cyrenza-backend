@@ -199,6 +199,130 @@ async def _seed_direct_authorization_boundary(test_client) -> None:
 
 
 @pytest.mark.asyncio
+async def test_vault_search_without_deal_focus_cannot_reveal_walled_evidence(test_client, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    await _seed_direct_authorization_boundary(test_client)
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as db:
+        db.add(WorkspaceRow(id="other-search-space", tenant_id=TENANT_ID, name="Other private files",
+            slug="other-search-space", owner_id=OTHER_USER_ID, is_personal=True))
+        await db.flush()
+        db.add(VaultFileRow(id="other-space-search-file", tenant_id=TENANT_ID, workspace_id="other-search-space",
+            owner_id=OTHER_USER_ID, filename="shared-other-space.pdf", document_type="pdf", size_bytes=1,
+            storage_path="controlled", status="ready", security_status="clean", is_indexed=True))
+        await db.commit()
+    monkeypatch.setattr("cyrenza.tools.vault.hybrid_search._semantic_should_skip", lambda: True)
+    response = await test_client.get("/v1/vault/search", headers=auth_headers(user_id=OWNER_ID),
+        params={"workspace_id": WORKSPACE_ID, "q": "shared"})
+    assert response.status_code == 200, response.text
+    assert SHARED_FILE_ID not in response.text
+    assert "shared-across-deals.pdf" not in response.text
+    assert "other-space-search-file" not in response.text and "shared-other-space.pdf" not in response.text
+    monkeypatch.setattr("cyrenza.tools.vault.hybrid_search._semantic_should_skip", lambda: False)
+    returned = AsyncMock(return_value=[{"source_id": SHARED_FILE_ID, "source_name": "Restricted file",
+        "content": "Must never be returned", "score": 0.99, "chunk_id": "private-chunk"}])
+    monkeypatch.setattr("cyrenza.rag.query.semantic_search", returned)
+    semantic = await test_client.get("/v1/vault/search", headers=auth_headers(user_id=OWNER_ID),
+        params={"workspace_id": WORKSPACE_ID, "q": "terms", "semantic_only": True})
+    assert semantic.status_code == 200, semantic.text
+    assert "Must never be returned" not in semantic.text and SHARED_FILE_ID not in semantic.text
+
+
+@pytest.mark.asyncio
+async def test_saved_analysis_cannot_disclose_evidence_after_revocation(test_client):
+    from cyrenza.models import (
+        DealDecisionPackageRow,
+        DealProductionDeliverableRow,
+        DealUnderwritingRunRow,
+        ProductionDeliverableVersionRow,
+        ProfessionalWorkRow,
+    )
+
+    await _seed_direct_authorization_boundary(test_client)
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        session.add(ProfessionalWorkRow(id="protected-analysis-work", tenant_id=TENANT_ID,
+            workspace_id=WORKSPACE_ID, deal_context_id=VISIBLE_DEAL_ID,
+            assignment_type="acquisition_analysis", title="Protected analysis", purpose="Controlled proof",
+            created_by_user_id=OWNER_ID))
+        await session.flush()
+        session.add(DealUnderwritingRunRow(id="protected-analysis", tenant_id=TENANT_ID,
+            workspace_id=WORKSPACE_ID, deal_id=VISIBLE_DEAL_ID, status="completed",
+            professional_work_id="protected-analysis-work",
+            source_snapshot={"operating_statement": {"vault_file_id": UNSCOPED_FILE_ID}},
+            metrics={"restricted_noi": 984321}, created_by_user_id=OTHER_USER_ID))
+        await session.flush()
+        session.add(DealDecisionPackageRow(id="protected-decision", tenant_id=TENANT_ID,
+            workspace_id=WORKSPACE_ID, deal_id=VISIBLE_DEAL_ID, underwriting_run_id="protected-analysis",
+            recommendation="approve", executive_summary="Restricted NOI is 984321", submitted_by_user_id=OWNER_ID))
+        session.add(DealProductionDeliverableRow(id="protected-deliverable", tenant_id=TENANT_ID,
+            workspace_id=WORKSPACE_ID, deal_id=VISIBLE_DEAL_ID, professional_work_id="protected-analysis-work",
+            deliverable_type="underwriting_memo", title="Private economics", created_by_user_id=OWNER_ID))
+        await session.flush()
+        session.add(ProductionDeliverableVersionRow(id="protected-deliverable-version", tenant_id=TENANT_ID,
+            workspace_id=WORKSPACE_ID, deliverable_id="protected-deliverable", version=1,
+            source_snapshot={"vault_file_id": UNSCOPED_FILE_ID}, output_snapshot={"noi": 984321},
+            created_by_user_id=OWNER_ID))
+        await session.commit()
+    headers = auth_headers(user_id=OWNER_ID)
+    path = f"/v1/deals/{VISIBLE_DEAL_ID}/analysis/runs/protected-analysis"
+    allowed = await test_client.get(path, headers=headers)
+    assert allowed.status_code == 200, allowed.text
+    decision_path = f"/v1/deals/{VISIBLE_DEAL_ID}/decision-packages/protected-decision"
+    decision_allowed = await test_client.get(decision_path, headers=headers)
+    assert decision_allowed.status_code == 200, decision_allowed.text
+    deliverable_path = f"/v1/deals/{VISIBLE_DEAL_ID}/production-deliverables/protected-deliverable"
+    output_allowed = await test_client.get(deliverable_path, headers=headers)
+    assert output_allowed.status_code == 200, output_allowed.text
+    async with factory() as session:
+        # The reader remains on the visible Deal, but its underlying evidence
+        # gains a protected relationship to the other side of the wall.
+        session.add(DealDocumentRow(tenant_id=TENANT_ID, workspace_id=WORKSPACE_ID,
+            deal_id=HIDDEN_DEAL_ID, vault_file_id=UNSCOPED_FILE_ID,
+            document_kind="operating_statement", linked_by_user_id=OTHER_USER_ID))
+        await session.commit()
+    denied = await test_client.get(path, headers=headers)
+    assert denied.status_code == 404, denied.text
+    assert "984321" not in denied.text and UNSCOPED_FILE_ID not in denied.text
+    listed = await test_client.get(f"/v1/deals/{VISIBLE_DEAL_ID}/analysis/runs", headers=headers)
+    assert listed.status_code == 200, listed.text
+    assert listed.json()["runs"] == [] and listed.json()["count"] == 0
+    reviewed = await test_client.post(path + "/review", headers=headers,
+        json={"review_status": "approved", "note": "Cannot review hidden evidence"})
+    assert reviewed.status_code == 404, reviewed.text
+    from unittest.mock import AsyncMock
+
+    from cyrenza.tools.base import ToolContext
+    from cyrenza.tools.deal_analysis import DealAnalysisTool
+
+    async with factory() as session:
+        ctx = ToolContext(tenant_id=TENANT_ID, user_id=OWNER_ID, workspace_id=WORKSPACE_ID,
+            tenant_role="admin", deal_id=VISIBLE_DEAL_ID, db=session, redis=AsyncMock(),
+            enforce_authorization=True)
+        result = await DealAnalysisTool().safe_execute({"action": "get_run", "run_id": "protected-analysis"}, ctx)
+        assert result.is_error and "984321" not in str(result)
+        listed_result = await DealAnalysisTool().safe_execute({"action": "list_runs"}, ctx)
+        assert not listed_result.is_error and listed_result.data["runs"] == []
+    new_run = await test_client.post(f"/v1/deals/{VISIBLE_DEAL_ID}/analysis/runs", headers=headers, json={})
+    assert new_run.status_code == 404, new_run.text
+    decision_denied = await test_client.get(decision_path, headers=headers)
+    assert decision_denied.status_code == 404, decision_denied.text
+    decision_list = await test_client.get(f"/v1/deals/{VISIBLE_DEAL_ID}/decision-packages", headers=headers)
+    assert decision_list.status_code == 200, decision_list.text
+    assert decision_list.json()["packages"] == [] and decision_list.json()["total"] == 0
+    assert "984321" not in decision_denied.text
+    output_denied = await test_client.get(deliverable_path, headers=headers)
+    assert output_denied.status_code == 404, output_denied.text
+    output_list = await test_client.get(f"/v1/deals/{VISIBLE_DEAL_ID}/production-deliverables", headers=headers)
+    assert output_list.status_code == 200, output_list.text
+    assert output_list.json()["deliverables"] == [] and output_list.json()["total"] == 0
+    retired = await test_client.get("/v1/professional-work/old-owner/analysis/runs/protected-analysis",
+        headers=headers)
+    assert retired.status_code == 404
+
+
+@pytest.mark.asyncio
 async def test_direct_vault_surfaces_hide_multi_deal_walled_file(test_client):
     await _seed_direct_authorization_boundary(test_client)
     headers = auth_headers(user_id=OWNER_ID)
@@ -293,6 +417,39 @@ async def test_known_confidential_file_id_cannot_be_attached_to_visible_deal(
     )
     assert response.status_code == 404
     assert "Vault file not found" in response.text
+
+
+@pytest.mark.asyncio
+async def test_establish_context_duplicate_check_never_identifies_a_walled_deal(test_client):
+    await _seed_direct_authorization_boundary(test_client)
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        hidden = await session.get(DealRow,HIDDEN_DEAL_ID)
+        name = hidden.name
+    response = await test_client.post("/v1/deals/context",
+        headers={**auth_headers(user_id=OWNER_ID),"Idempotency-Key":"controlled-context-wall"},
+        json={"workspace_id":WORKSPACE_ID,"name":name,"deal_type":"acquisition"})
+    assert response.status_code == 201, response.text
+    assert HIDDEN_DEAL_ID not in response.text
+
+
+@pytest.mark.asyncio
+async def test_uuid_label_cleanup_cannot_disclose_restricted_filename(test_client):
+    from types import SimpleNamespace
+
+    from cyrenza.pipeline.stream import _scrub_visible_file_ids
+
+    await _seed_direct_authorization_boundary(test_client)
+    factory=test_client._transport.app.state.session_factory_test
+    identifier="70d12561-2373-4ae6-9f2c-d6b144961bfb"
+    async with factory() as session:
+        session.add(VaultFileRow(id=identifier,tenant_id=TENANT_ID,workspace_id=WORKSPACE_ID,
+            filename="Restricted lender name.txt",document_type="txt",size_bytes=1,
+            storage_path="controlled",owner_id=OWNER_ID,access_level="confidential",status="ready"))
+        await session.commit()
+        text=await _scrub_visible_file_ids(f"Use {identifier}",TENANT_ID,session,
+            auth=SimpleNamespace(tenant_id=TENANT_ID,user_id=OTHER_USER_ID,role="user"))
+        assert "Restricted lender" not in text and identifier not in text
 
 
 @pytest.mark.asyncio

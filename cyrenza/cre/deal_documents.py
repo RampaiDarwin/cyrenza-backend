@@ -14,6 +14,9 @@ from cyrenza.cre.review_validation import (
 from cyrenza.cre.source_tables import SUPPORTED_CRE_TABLE_TYPES
 from cyrenza.cre.taxonomy import DOCUMENT_KINDS
 from cyrenza.models import (
+    ArtifactProvenanceRow,
+    ArtifactRow,
+    ConversationRow,
     DealDiligenceIssueRow,
     DealDocumentRelationshipRow,
     DealDocumentRow,
@@ -25,8 +28,13 @@ from cyrenza.models import (
     ExtractedFieldRow,
     ExtractedFieldSourceRow,
     LeaseRecordRow,
+    MessageRow,
     OperatingStatementLineRow,
     RentRollEntryRow,
+    TabularCellRow,
+    TabularCellSourceRow,
+    TabularSubjectSourceRow,
+    TabularTableRow,
     VaultFileRow,
 )
 
@@ -42,6 +50,227 @@ class DealDocumentTargetNotFoundError(LookupError):
 
 class DealDocumentConflictError(ValueError):
     pass
+
+
+async def invalidate_replaced_vault_evidence(
+    session,
+    *,
+    previous_file_id: str,
+    replacement_file_id: str,
+    replacement_hash: str | None,
+) -> dict[str, int]:
+    """Mark every derived result that depended on a replaced file as stale.
+
+    Accepted work is never rewritten. The immutable historical result remains,
+    while its currentness is revoked and downstream calculations are made
+    ineligible for acceptance until rerun against the replacement evidence.
+    """
+    documents = list((await session.scalars(
+        select(DealDocumentRow).where(
+            DealDocumentRow.vault_file_id == previous_file_id,
+        )
+    )).all())
+    source_file = await session.get(VaultFileRow, previous_file_id)
+    if not documents and source_file is None:
+        return {
+            "documents": 0,
+            "fields": 0,
+            "cells": 0,
+            "tables": 0,
+            "artifacts": 0,
+            "messages": 0,
+        }
+    document_ids = [row.id for row in documents]
+    for document in documents:
+        metadata = dict(document.metadata_ or {})
+        metadata["source_replaced"] = {
+            "replacement_file_id": replacement_file_id,
+            "replacement_hash": replacement_hash,
+            "invalidated_at": datetime.now(UTC).isoformat(),
+        }
+        document.metadata_ = metadata
+        document.review_status = "stale"
+
+    field_ids = list((await session.scalars(
+        select(ExtractedFieldSourceRow.extracted_field_id).where(
+            ExtractedFieldSourceRow.deal_document_id.in_(document_ids),
+        )
+    )).all())
+    field_count = 0
+    if field_ids:
+        result = await session.execute(
+            update(ExtractedFieldRow)
+            .where(
+                ExtractedFieldRow.id.in_(field_ids),
+                ExtractedFieldRow.is_current.is_(True),
+            )
+            .values(is_current=False)
+        )
+        field_count = int(getattr(result, "rowcount", 0) or 0)
+    await session.execute(
+        update(DocumentCandidateFactRow)
+        .where(
+            DocumentCandidateFactRow.deal_document_id.in_(document_ids),
+            DocumentCandidateFactRow.admission_status != "rejected",
+        )
+        .values(admission_status="stale")
+    )
+
+    direct_cells = list((await session.scalars(
+        select(TabularCellRow)
+        .join(TabularCellSourceRow, TabularCellSourceRow.cell_id == TabularCellRow.id)
+        .where(TabularCellSourceRow.deal_document_id.in_(document_ids))
+    )).all())
+    row_sources = list((await session.scalars(
+        select(TabularSubjectSourceRow).where(
+            TabularSubjectSourceRow.deal_document_id.in_(document_ids),
+        )
+    )).all())
+    affected_rows = {(source.tabular_id, source.row_id) for source in row_sources}
+    if source_file is not None:
+        from cyrenza.security.derived_access import evidence_references
+
+        candidates = (await session.scalars(select(TabularTableRow).where(
+            TabularTableRow.tenant_id == source_file.tenant_id,
+            TabularTableRow.workspace_id == source_file.workspace_id,
+        ))).all()
+        for table in candidates:
+            for source in table.context_sources or []:
+                if ("vault", previous_file_id) in set(evidence_references(source)):
+                    affected_rows.add((table.id, source.get("row_id")))
+    row_cells: list[TabularCellRow] = []
+    for tabular_id, row_id in affected_rows:
+        row_cells.extend(list((await session.scalars(
+            select(TabularCellRow).where(
+                TabularCellRow.tabular_id == tabular_id,
+                *([TabularCellRow.row_id == row_id] if row_id else []),
+            )
+        )).all()))
+    cells_by_id = {row.id: row for row in [*direct_cells, *row_cells]}
+    for cell in cells_by_id.values():
+        cell.is_stale = True
+        cell.execution_status = "stale"
+
+    from cyrenza.cre.tabular import mark_dependents_stale
+
+    for cell in cells_by_id.values():
+        await mark_dependents_stale(
+            session,
+            tabular_id=cell.tabular_id,
+            source_column_id=cell.column_id,
+            row_id=cell.row_id,
+        )
+
+    table_ids = {cell.tabular_id for cell in cells_by_id.values()}
+    tables = list((await session.scalars(
+        select(TabularTableRow).where(TabularTableRow.id.in_(table_ids))
+    )).all()) if table_ids else []
+    for table in tables:
+        if table.status == "accepted":
+            table.status = "needs_review"
+        # Preserve who accepted which prior basis and when. Currentness is
+        # revoked by the table/cell stale state; historical acceptance is not
+        # silently rewritten.
+        table.version += 1
+        table.updated_at = datetime.now(UTC)
+
+    artifact_ids = list((await session.scalars(
+        select(ArtifactProvenanceRow.artifact_id).where(
+            ArtifactProvenanceRow.source_file_id == previous_file_id,
+        )
+    )).all())
+    # Older outputs can retain an exact source/table receipt without the
+    # flattened provenance source_file_id. Currentness must follow that
+    # retained basis too, not only the presence of a sidecar field.
+    from cyrenza.security.derived_access import evidence_references
+
+    cursor = ""
+    tenant_id = source_file.tenant_id if source_file else documents[0].tenant_id
+    while True:
+        candidates = list((await session.scalars(select(ArtifactRow).where(
+            ArtifactRow.tenant_id == tenant_id, ArtifactRow.id > cursor,
+        ).order_by(ArtifactRow.id).limit(100))).all())
+        if not candidates:
+            break
+        for candidate in candidates:
+            references = set(evidence_references(candidate.metadata_ or {}))
+            if ("vault", previous_file_id) in references or any(("tabular", identifier) in references for identifier in table_ids):
+                artifact_ids.append(candidate.id)
+        cursor = candidates[-1].id
+    artifacts = list((await session.scalars(
+        select(ArtifactRow).where(ArtifactRow.id.in_(set(artifact_ids)))
+    )).all()) if artifact_ids else []
+    for artifact in artifacts:
+        metadata = dict(artifact.metadata_ or {})
+        stale_sources = list(metadata.get("stale_sources") or [])
+        stale_sources.append({
+            "source_file_id": previous_file_id,
+            "replacement_file_id": replacement_file_id,
+            "replacement_hash": replacement_hash,
+            "invalidated_at": datetime.now(UTC).isoformat(),
+        })
+        metadata["stale_sources"] = stale_sources[-100:]
+        metadata["is_stale"] = True
+        artifact.metadata_ = metadata
+        # The prior review remains an immutable historical fact. Consumers
+        # must inspect is_stale before presenting the artifact as current.
+
+    messages = list((await session.scalars(
+        select(MessageRow)
+        .join(ConversationRow, ConversationRow.id == MessageRow.conversation_id)
+        .where(
+            MessageRow.tenant_id == (source_file.tenant_id if source_file else documents[0].tenant_id),
+            ConversationRow.workspace_id == (source_file.workspace_id if source_file else documents[0].workspace_id),
+        )
+    )).all())
+    invalidated_messages = 0
+    for message in messages:
+        metadata = dict(message.metadata_ or {})
+        receipt = metadata.get("context_receipt")
+        if not isinstance(receipt, dict):
+            continue
+        source_items = [
+            *(receipt.get("items") or []),
+            *(receipt.get("resolved_during_turn") or []),
+        ]
+        direct_source_changed = any(
+            isinstance(item, dict)
+            and previous_file_id in {
+                str(item.get("source_id") or ""),
+                str(item.get("source_file_id") or ""),
+                str(item.get("document_id") or ""),
+            }
+            for item in source_items
+        )
+        from cyrenza.security.derived_access import evidence_references
+
+        derived_table_changed = any(
+            kind == "tabular" and identifier in table_ids
+            for kind, identifier in evidence_references([receipt, message.tool_calls])
+        )
+        if not direct_source_changed and not derived_table_changed:
+            continue
+        metadata["stale"] = True
+        metadata["stale_reason"] = (
+            "A source used for this result has a newer version."
+        )
+        metadata["source_replacement"] = {
+            "previous_file_id": previous_file_id,
+            "replacement_file_id": replacement_file_id,
+            "replacement_hash": replacement_hash,
+        }
+        message.metadata_ = metadata
+        invalidated_messages += 1
+
+    await session.flush()
+    return {
+        "documents": len(documents),
+        "fields": field_count,
+        "cells": len(cells_by_id),
+        "tables": len(tables),
+        "artifacts": len(artifacts),
+        "messages": invalidated_messages,
+    }
 
 
 async def validate_deal_document_target(

@@ -462,7 +462,7 @@ class VectorStore:
         if self._client is None:
             await self.connect()
             if self._client is None:
-                return []
+                raise VectorStoreUnavailable("Evidence search is unavailable")
 
         settings = get_settings()
         if alpha is None:
@@ -648,8 +648,8 @@ class VectorStore:
             return await asyncio.to_thread(_sync_search)
         # rationale: vector store best-effort; degraded retrieval is acceptable when alternate paths exist
         except Exception as e:
-            logger.error(f"Vector search failed: {e}")
-            return []
+            logger.error("vector_search_failed",error_type=type(e).__name__)
+            raise VectorStoreUnavailable("Evidence search did not complete") from e
 
     # -----------------------------------------------------------------
     # Parent expansion: search children, return parents for context
@@ -842,8 +842,10 @@ class VectorStore:
         child chunk pulling a parent from a different document.
         """
         _require_tenant_id(tenant_id, "_fetch_by_chunk_ids")
-        if self._client is None or not chunk_ids:
+        if not chunk_ids:
             return []
+        if self._client is None:
+            raise VectorStoreUnavailable("Source context retrieval is unavailable")
 
         def _sync():
             import weaviate.classes.query as wq
@@ -893,7 +895,8 @@ class VectorStore:
                     })
             # rationale: vector store best-effort; degraded retrieval is acceptable when alternate paths exist
             except Exception as e:
-                logger.warning(f"Parent chunk fetch failed: {e}")
+                logger.warning("parent_chunk_fetch_failed",error_type=type(e).__name__)
+                raise VectorStoreUnavailable("Source context retrieval did not complete") from e
 
             return results
 
@@ -904,32 +907,73 @@ class VectorStore:
     # -----------------------------------------------------------------
 
     async def delete_by_source(self, source_id: str, tenant_id: str) -> int:
-        """Delete all chunks for a given source document."""
+        """Remove source chunks, raising unless absence is established."""
+        import weaviate.classes.query as wq
+
         _require_tenant_id(tenant_id, "delete_by_source")
+        if not source_id:
+            raise ValueError("A source identity is required for vector deletion")
+        return await self._delete_matching_vectors(
+            COLLECTION_NAME, tenant_id,
+            wq.Filter.by_property("source_id").equal(source_id)
+            & wq.Filter.by_property("tenant_id").equal(tenant_id),
+        )
+
+    async def delete_user_memories(self, tenant_id: str, user_id: str) -> int:
+        """Delete only this user's searchable corrections in the named firm."""
+        import weaviate.classes.query as wq
+
+        _require_tenant_id(tenant_id, "delete_user_memories")
+        if not user_id:
+            raise ValueError("A user identity is required for memory deletion")
+        return await self._delete_matching_vectors(
+            MEMORY_COLLECTION, tenant_id,
+            wq.Filter.by_property("user_id").equal(user_id)
+            & wq.Filter.by_property("tenant_id").equal(tenant_id),
+        )
+
+    async def delete_memory(self, tenant_id: str, user_id: str, memory_id: str) -> int:
+        """Remove one expired correction, never the user's still-valid memories."""
+        import weaviate.classes.query as wq
+
+        _require_tenant_id(tenant_id, "delete_memory")
+        if not user_id or not memory_id:
+            raise ValueError("Memory deletion requires exact user and memory identities")
+        return await self._delete_matching_vectors(
+            MEMORY_COLLECTION, tenant_id,
+            wq.Filter.by_property("user_id").equal(user_id)
+            & wq.Filter.by_property("memory_id").equal(memory_id)
+            & wq.Filter.by_property("tenant_id").equal(tenant_id),
+        )
+
+    async def _delete_matching_vectors(self, collection_name: str, tenant_id: str, criteria: Any) -> int:
+        _require_tenant_id(tenant_id, "_delete_matching_vectors")
         if self._client is None:
-            return 0
+            raise VectorStoreUnavailable("Vector deletion requires an available store")
 
         def _sync_delete() -> int:
-            import weaviate.classes.query as wq
             collection = self._tenant_collection(
-                COLLECTION_NAME,
+                collection_name,
                 tenant_id,
                 create=False,
             )
             if collection is None:
                 return 0
-            result = collection.data.delete_many(
-                where=wq.Filter.by_property("source_id").equal(source_id)
-                & wq.Filter.by_property("tenant_id").equal(tenant_id)
-            )
-            return result.successful if hasattr(result, "successful") else 0
+            result = collection.data.delete_many(where=criteria)
+            if result.failed:
+                raise VectorStoreUnavailable("Vector deletion was partial")
+            remaining = collection.aggregate.over_all(filters=criteria, total_count=True).total_count
+            if remaining != 0:
+                raise VectorStoreUnavailable("Matching vectors remain; cleanup must retry")
+            return int(result.successful)
 
         try:
             return await asyncio.to_thread(_sync_delete)
-        # rationale: vector store best-effort; degraded retrieval is acceptable when alternate paths exist
+        # rationale: callers must retain their durable deletion record on any
+        # provider failure; zero is reserved for confirmed absence.
         except Exception as e:
-            logger.error(f"Failed to delete vectors: {e}")
-            return 0
+            logger.error("vector_deletion_failed", error_type=type(e).__name__)
+            raise VectorStoreUnavailable("Vector cleanup did not complete") from e
 
     async def list_source_ids(
         self,
@@ -950,7 +994,7 @@ class VectorStore:
         """
         _require_tenant_id(tenant_id, "list_source_ids")
         if self._client is None:
-            return set()
+            raise VectorStoreUnavailable("Evidence source inventory is unavailable")
 
         def _sync_list() -> set[str]:
             collection = self._tenant_collection(
@@ -986,131 +1030,9 @@ class VectorStore:
             return await asyncio.to_thread(_sync_list)
         # rationale: vector store best-effort; degraded retrieval is acceptable when alternate paths exist
         except Exception as e:
-            logger.warning(f"list_source_ids failed: {e}")
-            return set()
+            logger.warning("source_inventory_failed",error_type=type(e).__name__)
+            raise VectorStoreUnavailable("Evidence source inventory did not complete") from e
 
-    async def firm_knowledge_corpus_audit(
-        self,
-        tenant_id: str,
-        *,
-        firm_knowledge_class: str | None = None,
-        provenance_source: str | None = None,
-        limit: int = 50,
-    ) -> dict[str, Any]:
-        """Admin transparency over the firm-knowledge corpus (M4 Phase 1).
-
-        Returns server-side aggregate counts grouped by
-        ``firm_knowledge_class`` and ``provenance_source`` (cheap +
-        accurate — the headline "what's indexed" numbers), plus a
-        document-level sample page (deduped by ``source_id``) honouring
-        the optional class / provenance filter. Read-only; never mutates
-        the index.
-        """
-        _require_tenant_id(tenant_id, "firm_knowledge_corpus_audit")
-        _empty = {
-            "counts_by_class": {}, "counts_by_provenance": {},
-            "total": 0, "items": [], "truncated": False,
-        }
-        if self._client is None:
-            await self.connect()
-            if self._client is None:
-                return dict(_empty)
-
-        def _sync() -> dict[str, Any]:
-            import weaviate.classes.aggregate as wa
-            import weaviate.classes.query as wq
-
-            collection = self._tenant_collection(
-                COLLECTION_NAME,
-                tenant_id,
-                create=False,
-            )
-            if collection is None:
-                return dict(_empty)
-            base = wq.Filter.by_property("tenant_id").equal(tenant_id)
-
-            def _grouped(prop: str) -> dict[str, int]:
-                try:
-                    res = collection.aggregate.over_all(
-                        filters=base,
-                        group_by=wa.GroupByAggregate(prop=prop),
-                        total_count=True,
-                    )
-                    out: dict[str, int] = {}
-                    for g in res.groups:
-                        key = g.grouped_by.value if g.grouped_by else ""
-                        out[str(key) if key else "(unset)"] = int(
-                            g.total_count or 0
-                        )
-                    return out
-                # rationale: aggregate best-effort; an empty group map degrades the audit, not the request
-                except Exception as e:
-                    logger.warning(f"corpus_audit aggregate {prop} failed: {e}")
-                    return {}
-
-            counts_by_class = _grouped("firm_knowledge_class")
-            counts_by_provenance = _grouped("provenance_source")
-            total = sum(counts_by_class.values()) if counts_by_class else 0
-
-            # Document-level browse page. Apply optional filters, then
-            # dedup chunks → one row per source_id (over-fetch so the
-            # deduped page can still fill ``limit``).
-            filt = base
-            if firm_knowledge_class:
-                filt = filt & wq.Filter.by_property(
-                    "firm_knowledge_class"
-                ).equal(firm_knowledge_class)
-            if provenance_source:
-                filt = filt & wq.Filter.by_property(
-                    "provenance_source"
-                ).equal(provenance_source)
-
-            page = max(1, int(limit))
-            fetch_limit = page * 4
-            resp = collection.query.fetch_objects(
-                filters=filt,
-                limit=fetch_limit,
-                return_properties=[
-                    "source_id", "source_name", "firm_knowledge_class",
-                    "provenance_source", "domain", "content",
-                    "firm_knowledge_artifact_id",
-                ],
-            )
-            seen: dict[str, dict] = {}
-            for obj in resp.objects:
-                p = obj.properties or {}
-                sid = str(p.get("source_id") or "")
-                if not sid:
-                    continue
-                if sid in seen:
-                    seen[sid]["chunk_count"] += 1
-                    continue
-                content = p.get("content") or ""
-                seen[sid] = {
-                    "source_id": sid,
-                    "source_name": p.get("source_name") or "",
-                    "firm_knowledge_class": p.get("firm_knowledge_class") or "",
-                    "provenance_source": p.get("provenance_source") or "",
-                    "domain": p.get("domain") or "",
-                    "artifact_id": p.get("firm_knowledge_artifact_id") or "",
-                    "preview": content[:200],
-                    "chunk_count": 1,
-                }
-            items = list(seen.values())[:page]
-            return {
-                "counts_by_class": counts_by_class,
-                "counts_by_provenance": counts_by_provenance,
-                "total": total,
-                "items": items,
-                "truncated": len(resp.objects) >= fetch_limit,
-            }
-
-        try:
-            return await asyncio.to_thread(_sync)
-        # rationale: vector store best-effort; an empty audit is acceptable when Weaviate is degraded
-        except Exception as e:
-            logger.warning(f"firm_knowledge_corpus_audit failed: {e}")
-            return dict(_empty)
 
     # -----------------------------------------------------------------
     # Memory-specific operations (CyrenzaMemories collection)

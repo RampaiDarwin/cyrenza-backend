@@ -214,7 +214,7 @@ class TestH7PurgeBlobDeletion:
     def test_data_purge_deletes_blobs(self):
         from pathlib import Path
         src = Path("cyrenza/security/data_purge.py").read_text()
-        assert "delete_blob as _delete_blob" in src
+        assert "await delete_artifact_objects(db, a)" in src
         assert "gdpr_purge_artifact_blob_delete_failed" in src
         assert "gdpr_purge_vault_blob_delete_failed" in src
 
@@ -388,7 +388,7 @@ class TestVaultWiring:
         from cyrenza.vault.reconciler import ReconcilerReport
         report = ReconcilerReport()
         fields = report.as_log_fields()
-        assert "pending_rows_deleted" in fields
+        assert "pending_rows_failed" in fields
         assert "expired_locks_deleted" in fields
         assert "orphan_vector_sources_deleted" in fields
 

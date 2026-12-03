@@ -1,4 +1,4 @@
-"""Cyrenza routes through small CRE capability packs, never a visible workforce."""
+"""Cyrenza has one Assistant definition, never an internal workforce."""
 
 from pathlib import Path
 
@@ -6,7 +6,7 @@ import yaml
 
 from cyrenza.agents.registry import AgentRegistry
 from cyrenza.agents.spec import AgentSpec
-from cyrenza.assistant.contract import CRE_OPERATING_CONTRACT, SKILL_CAPABILITY_MAP
+from cyrenza.assistant.contract import CRE_OPERATING_CONTRACT
 from cyrenza.tools.registry import init_tool_registry
 
 ROOT = Path(__file__).parents[1]
@@ -18,15 +18,15 @@ def _documents() -> list[dict]:
     return [yaml.safe_load(path.read_text()) for path in sorted(CRE.glob("*.yaml"))]
 
 
-def test_exactly_eight_declared_cre_capability_packs_load() -> None:
+def test_exactly_one_assistant_definition_loads() -> None:
     documents = _documents()
-    assert {item["agent_id"] for item in documents} == set(SKILL_CAPABILITY_MAP)
+    assert [item["agent_id"] for item in documents] == ["assistant"]
     registry = AgentRegistry(str(DEFINITIONS))
     registry.load()
-    assert {item.agent_id for item in registry.list_all()} == set(SKILL_CAPABILITY_MAP)
+    assert [item.agent_id for item in registry.list_all()] == ["assistant"]
 
 
-def test_capability_packs_are_small_valid_and_not_personas() -> None:
+def test_assistant_definition_is_valid_and_not_a_persona() -> None:
     for document in _documents():
         AgentSpec.model_validate(document)
         assert document["industry"] == "commercial_real_estate"
@@ -34,11 +34,10 @@ def test_capability_packs_are_small_valid_and_not_personas() -> None:
         assert "persona" not in document
         assert "plan_mode_policy" not in document
         assert "few_shot_examples" not in document
-        assert len(document["system_prompt"]) < 1_600
-        assert len(document["tools"]) <= 7
+        assert len(document["system_prompt"]) < 3_000
 
 
-def test_every_capability_uses_only_authoritative_domain_tools() -> None:
+def test_assistant_uses_only_authoritative_domain_tools() -> None:
     registered = {tool.name for tool in init_tool_registry().list_all()}
     for document in _documents():
         assert set(document["tools"]) <= registered
@@ -53,6 +52,13 @@ def test_shared_contract_preserves_cre_depth_beneath_small_packs() -> None:
     }
     lower = CRE_OPERATING_CONTRACT.lower()
     assert all(term.lower() in lower for term in required)
+
+
+def test_assistant_instruction_requires_authoritative_action_when_context_is_missing() -> None:
+    prompt = " ".join(_documents()[0]["system_prompt"].split())
+    assert "Current or expressly researched facts require market_data" in prompt
+    assert "Vault content requires vault_evidence" in prompt
+    assert "call it and use its authoritative result" in prompt
 
 
 def test_no_runtime_agent_catalog_or_system_workforce_remains() -> None:

@@ -18,12 +18,30 @@ def _spec(**overrides: object) -> dict[str, object]:
 
 def test_prompt_is_cre_first_and_hides_backend_mechanics() -> None:
     prompt = build_system_prompt(_spec())
-    assert prompt.startswith("You are Cyrenza")
+    assert prompt.startswith("You are the Assistant within Cyrenza")
     assert "commercial real estate professional" in prompt
     assert "smallest authoritative domain action" in prompt
     assert "Do not expose skills, agents, tool arguments" in prompt
     assert "## DOMAIN ACTIONS" in prompt
     assert "## EVIDENCE MARKERS" in prompt
+
+
+def test_compiled_assistant_prompt_has_one_grounded_communication_standard():
+    from pathlib import Path
+
+    import yaml
+
+    definition = yaml.safe_load(Path("cyrenza/agents/definitions/commercial_real_estate/assistant.yaml").read_text())
+    prompt = build_system_prompt(definition)
+    assert "the platform streams concise progress" not in prompt
+    for phrase in (
+        "Routine questions do not need an announced plan",
+        "An intended action is not a completed action",
+        "Never claim to have read, calculated, verified, created or completed",
+        "material finding already supported by returned evidence",
+        "not a transcript of private deliberation",
+    ):
+        assert phrase in prompt
 
 
 def test_current_capability_and_purpose_are_bounded() -> None:
@@ -51,9 +69,8 @@ def test_vault_context_uses_names_and_never_exposes_ids() -> None:
 
 def test_workspace_and_firm_intelligence_are_contextual() -> None:
     prompt = build_system_prompt(
-        _spec(),
+        _spec(tools=["firm_intelligence"]),
         workspace_context={"name": "Cape CRE Fund", "industry": "commercial real estate"},
-        firm_knowledge_enabled=True,
     )
     assert "## WORKSPACE" in prompt
     assert "Cape CRE Fund · commercial real estate" in prompt
@@ -64,9 +81,21 @@ def test_workspace_and_firm_intelligence_are_contextual() -> None:
 def test_professional_production_is_governed_not_placeholder_artifact_creation() -> None:
     prompt = build_system_prompt(_spec(tools=["professional_production"]))
     assert "## PROFESSIONAL PRODUCTION" in prompt
-    assert "scope and acceptance requirements" in prompt
+    assert "instruction, title and format" in prompt
+    assert "The requested result saves automatically" in prompt
+    assert "no acceptance ceremony" in prompt
+    assert "scope and acceptance requirements" not in prompt
+    assert "never accepts or approves" in prompt
+    for obsolete_action in (".produce_working_material", ".create", ".produce"):
+        assert "professional_production" + obsolete_action not in prompt
     assert "Never create placeholder work products" in prompt
     assert "create_artifact" not in prompt
+
+
+def test_firm_knowledge_does_not_depend_on_retired_auto_index_settings() -> None:
+    prompt = build_system_prompt(_spec(tools=["firm_intelligence"]))
+    assert "## FIRM INTELLIGENCE" in prompt
+    assert "## FIRM INTELLIGENCE" not in build_system_prompt(_spec(tools=[]))
 
 
 def test_static_few_shot_examples_are_not_runtime_context() -> None:

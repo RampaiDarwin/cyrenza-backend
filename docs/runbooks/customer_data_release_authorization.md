@@ -19,6 +19,10 @@ linked to a file in the same evidence bundle whose SHA-256 digest matches the
 manifest. The overall manifest is also independently prepared/reviewed,
 unexpired, environment-bound and commit-bound. Missing, extra, expired,
 self-reviewed, path-escaping or modified evidence refuses authorization.
+The manifest must carry an Ed25519 signature from an operator-configured public
+key. A key embedded in the manifest is never trusted. Removing a configured key
+revokes its approvals at the next verification; no application signing secret
+or repository-provided production key exists.
 
 ## Runtime configuration
 
@@ -28,6 +32,7 @@ The production release mounts the read-only evidence bundle and supplies:
 ENVIRONMENT=production
 CUSTOMER_DATA_RELEASE_MANIFEST=/run/cyrenza/release-evidence/manifest.json
 RELEASE_COMMIT_SHA=<exact promoted git SHA>
+RELEASE_SIGNING_PUBLIC_KEYS_JSON={"approved-key-id":"base64-encoded-32-byte-Ed25519-public-key"}
 ```
 
 Before deployment, run the same application-owned verifier:
@@ -49,11 +54,16 @@ rule and is not a valid deployment configuration.
 ```json
 {
   "release_id": "release-YYYY-MM-DD.N",
-  "commit_sha": "full-or-unambiguous-git-sha",
+  "commit_sha": "full-40-or-64-character-git-sha",
   "environment": "production",
   "prepared_by": "release-owner",
   "reviewed_by": "independent-security-owner",
   "expires_at": "YYYY-MM-DDTHH:MM:SSZ",
+  "signature": {
+    "algorithm": "Ed25519",
+    "key_id": "approved-key-id",
+    "value": "base64-signature"
+  },
   "controls": [
     {
       "control_id": "SEC-017-postgresql-recovery",
@@ -72,3 +82,15 @@ All seven required controls must be present exactly once. The repository does
 not contain a pre-approved manifest because such a file would be false
 assurance; the bundle must be created from the actual hosted exercises and
 independent work.
+
+Signing uses the UTF-8 bytes returned by
+`cyrenza.security.release_signatures.release_signature_payload`: the fixed
+`cyrenza-release-approval-v1` domain prefix followed by deterministic JSON of
+every field except `signature` (sorted keys, compact separators, no NaN).
+Signing happens in the operator's protected release process, not the running
+application. The same verifier protects model-release manifests.
+
+Current instruction: hosted acceptance targets the **US**, but deployment and
+provisioning are **not authorized**. A cloud account/project, exact US region,
+approved provider contracts and independent evidence remain required before a
+real release can be considered. Local tests are not those approvals.

@@ -255,6 +255,31 @@ class TestCompactProjection:
             "preview": "Tenant has a year-three break right.",
         }]
 
+    def test_multi_file_query_reads_keep_the_same_citation_metadata(self):
+        source = {"file_id": "file-1", "filename": "Lease.pdf", "mode": "query_scoped",
+                  "chunks": [{"chunk_id": "lease-chunk", "page": 12, "text": "Lease terms."}]}
+        assert _compact_tool_result_for_turn_log("vault_evidence", {"files": [source]}) == [
+            {"chunk_id": "lease-chunk", "source_file_id": "file-1", "filename": "Lease.pdf",
+             "page": 12, "section_path": "", "preview": "Lease terms."}]
+
+    @pytest.mark.parametrize("state", ["current", "stale", "running", "rejected", "flagged"])
+    def test_current_table_citations_are_inspectable_without_stashing_a_grid(self, state):
+        data = {"tabular_id": "table-one", "execution": {"status": "completed"},
+                "cells": [{"execution_status": "running" if state == "running" else "completed",
+                           "is_stale": state == "stale", "flag": "check" if state == "flagged" else None,
+                           "review_status": "rejected" if state == "rejected" else "unreviewed",
+                           "value": "Private full cell value must not be copied",
+                           "provenance_sources": [{"filename": "Lease.pdf", "quoted_text": "Lease terms.",
+                               "source_locator": {"vault_file_id": "file-1", "vault_file_version": 2, "page": 12}}]}]}
+        out = _compact_tool_result_for_turn_log("tabular", data)
+        assert out[0] == {"tabular_id": "table-one"}
+        assert "Private full cell value" not in str(out)
+        if state == "current":
+            assert out[1] == {"chunk_id": "file-1", "source_file_id": "file-1",
+                "filename": "Lease.pdf", "page": 0, "section_path": "whole document", "preview": "Lease terms."}
+        else:
+            assert len(out) == 1
+
     def test_unknown_tool_returns_empty(self):
         out = _compact_tool_result_for_turn_log("removed_tool", {"result": 42})
         assert out == []

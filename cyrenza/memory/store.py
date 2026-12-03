@@ -59,6 +59,16 @@ async def store_correction(
     if not conversation_id:
         return None
 
+    from cyrenza.models import ConversationRow
+    from cyrenza.security.purge_lock import require_account_write_access
+
+    await require_account_write_access(db,user_id,tenant_id=tenant_id)
+    conversation = await db.get(ConversationRow,conversation_id)
+    if conversation is None or (
+        conversation.tenant_id,conversation.workspace_id,conversation.user_id
+    ) != (tenant_id,workspace_id,user_id):
+        raise PermissionError("A correction must belong to the users authorized conversation")
+
     from cyrenza.memory.entities import validate_entity_pair
 
     entity_type, entity_id = validate_entity_pair(entity_type, entity_id)

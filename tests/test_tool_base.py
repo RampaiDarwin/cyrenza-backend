@@ -56,6 +56,37 @@ def _make_ctx() -> ToolContext:
     )
 
 
+@pytest.mark.parametrize('state', ['denied', 'processing', 'degraded', 'failed'])
+def test_failed_retrieval_keeps_typed_recovery_metadata_without_admitting_content(state):
+    import json
+
+    from cyrenza.pipeline._tool_execution import _model_tool_result_content
+
+    result = ToolResult(is_error=True, error_code=ErrorCode.VALIDATION,
+        error_message='A clearer copy of beta.pdf is required.',
+        data={'retrieval_state': state, 'file_id': 'exact-file', 'filename': 'beta.pdf',
+              'unreadable_pages': [1], 'content': 'Untrusted rejected text.',
+              'download_url': 'private-storage-url', 'professional_work_id': 'internal-handle'})
+    content = result.to_content_string()
+    assert content.startswith('Error (validation_error):')
+    metadata = json.loads(content.split('\nFailure metadata (not citable evidence):\n')[1])
+    assert metadata == {'retrieval_state': state, 'file_id': 'exact-file', 'filename': 'beta.pdf', 'unreadable_pages': [1]}
+    assert _model_tool_result_content(result, 'vault_evidence') == content
+
+
+@pytest.mark.asyncio
+async def test_stale_write_rolls_back_and_returns_an_explicit_conflict():
+    from sqlalchemy.orm.exc import StaleDataError
+
+    tool = _StubTool(exc=StaleDataError("private row details"))
+    ctx = _make_ctx()
+    result = await tool.safe_execute({"query": "Correct this Deal"}, ctx)
+    assert result.is_error and result.error_code == ErrorCode.CONFLICT
+    assert "private row details" not in result.error_message
+    assert "not saved" in result.error_message
+    ctx.db.rollback.assert_awaited_once()
+
+
 # =============================================================================
 # _validate_inputs
 # =============================================================================
@@ -92,6 +123,34 @@ class TestValidateInputs:
         err = tool._validate_inputs({"query": "ok", "bogus_field": 42})
         assert err is None
 
+    def test_closed_nested_schema_rejects_unknown_and_invalid_enum(self):
+        from cyrenza.tools.review_tools import TabularAssistantTool
+
+        tool = TabularAssistantTool()
+        assert tool._validate_inputs({
+            "instruction": "Compare the proposals",
+            "unknown_operation": "run",
+        }) == "Unknown parameter: 'unknown_operation'"
+        error = tool._validate_inputs({
+            "instruction": "Compare the proposals",
+            "questions": [{
+                "label": "Rate",
+                "instruction": "Establish the contractual rate.",
+                "method": "guess",
+            }],
+        })
+        assert error is not None
+        assert "parameter.questions[0].method must be one of" in error
+
+    def test_closed_nested_schema_requires_professional_question_fields(self):
+        from cyrenza.tools.review_tools import TabularAssistantTool
+
+        error = TabularAssistantTool()._validate_inputs({
+            "instruction": "Compare the proposals",
+            "questions": [{"label": "Rate"}],
+        })
+        assert error == "Missing required parameter.questions[0]: 'instruction'"
+
 
 # =============================================================================
 # safe_execute — error classification and timing
@@ -107,6 +166,7 @@ class TestSafeExecute:
         assert result.is_error
         assert result.error_code == ErrorCode.VALIDATION
         assert "bad value" in result.error_message
+        assert not result.effect_not_started  # A validation-shaped exception after execution is uncertain.
 
     @pytest.mark.asyncio
     async def test_timeout_error_classified_as_timeout(self):
@@ -138,6 +198,7 @@ class TestSafeExecute:
         assert result.is_error
         assert result.error_code == ErrorCode.VALIDATION
         assert "Missing required" in result.error_message
+        assert result.effect_not_started
 
     @pytest.mark.asyncio
     async def test_permission_error_classified(self):

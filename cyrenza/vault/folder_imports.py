@@ -9,15 +9,14 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.models import (
     VaultFolderImportItemRow,
     VaultFolderImportRow,
-    VaultFolderRow,
 )
-from cyrenza.vault.folders import MAX_FOLDER_DEPTH, create_folder, get_folder_or_404
+from cyrenza.vault.folders import MAX_FOLDER_DEPTH, ensure_folder_path, get_folder_or_404
 
 MAX_IMPORT_PATH_LENGTH = 2000
 
@@ -91,6 +90,14 @@ async def get_or_create_folder_import(
     entries: list[dict[str, Any]],
 ) -> tuple[VaultFolderImportRow, list[VaultFolderImportItemRow], bool]:
     """Return the durable import for an idempotency key or create it."""
+    from cyrenza.models import WorkspaceRow
+    from cyrenza.security.purge_lock import require_account_write_access
+
+    await require_account_write_access(session,user_id,tenant_id=tenant_id)
+    if await session.scalar(select(WorkspaceRow.id).where(
+        WorkspaceRow.id==workspace_id, WorkspaceRow.tenant_id==tenant_id,
+    ).with_for_update()) is None:
+        raise HTTPException(404,"Workspace not found")
 
     existing = await session.scalar(select(VaultFolderImportRow).where(
         VaultFolderImportRow.tenant_id == tenant_id,
@@ -109,6 +116,7 @@ async def get_or_create_folder_import(
             .where(VaultFolderImportItemRow.import_id == existing.id)
             .order_by(VaultFolderImportItemRow.position)
         )).all())
+        await session.commit()
         return existing, items, False
 
     if root_folder_id:
@@ -153,26 +161,16 @@ async def resolve_import_destination(
 
     if len(directory_parts) >= MAX_FOLDER_DEPTH:
         raise HTTPException(400, f"Folder depth exceeds maximum allowed ({MAX_FOLDER_DEPTH})")
-    parent_id = root_folder_id
-    for name in directory_parts:
-        existing = await session.scalar(select(VaultFolderRow).where(
-            VaultFolderRow.tenant_id == tenant_id,
-            VaultFolderRow.workspace_id == workspace_id,
-            VaultFolderRow.parent_id == parent_id,
-            func.lower(VaultFolderRow.name) == name.lower(),
-            VaultFolderRow.deleted_at.is_(None),
-        ))
-        if existing is None:
-            existing = await create_folder(
-                name=name,
-                workspace_id=workspace_id,
-                tenant_id=tenant_id,
-                owner_id=owner_id,
-                parent_id=parent_id,
-                db=session,
-            )
-        parent_id = existing.id
-    return parent_id
+    if not directory_parts:
+        return root_folder_id
+    return (await ensure_folder_path(
+        path="/".join(directory_parts),
+        tenant_id=tenant_id,
+        workspace_id=workspace_id,
+        owner_id=owner_id,
+        root_folder_id=root_folder_id,
+        db=session,
+    )).id
 
 
 async def refresh_import_status(

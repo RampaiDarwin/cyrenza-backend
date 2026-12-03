@@ -44,6 +44,15 @@ def assert_production_secrets_configured(settings: Settings) -> None:
         return
 
     failures: list[str] = []
+    if settings.environment not in {"staging","production"}:
+        failures.append("ENVIRONMENT must be development, test, staging or production; unknown aliases are prohibited")
+
+    try:
+        from cyrenza.security.ai_egress import validate_ai_egress_configuration
+
+        validate_ai_egress_configuration(settings)
+    except ValueError as exc:
+        failures.append(str(exc))
 
     if settings.environment == "production":
         evidence_manifest = getattr(settings, "customer_data_release_manifest", "")

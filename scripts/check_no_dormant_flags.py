@@ -72,6 +72,16 @@ Category = Literal["kill_switch", "env_dependency", "cost_gate", "env_control"]
 # ---------------------------------------------------------------------------
 
 _ALLOWLIST: dict[str, tuple[Category, str]] = {
+    "email_channel_enabled": (
+        "env_dependency",
+        "Mail-client admission requires an installed authenticated host and "
+        "firm-approved OAuth connection; this work authorizes no live activation.",
+    ),
+    "email_delivery_enabled": (
+        "env_dependency",
+        "External mail writes require verified provider send grants and live "
+        "acceptance; existing read-only connections must never start sending by default.",
+    ),
     # --- Security gates (False IS the feature: fail-closed authz) -----
     "enable_impersonation": (
         "env_control",
@@ -103,11 +113,6 @@ _ALLOWLIST: dict[str, tuple[Category, str]] = {
         "env_dependency",
         "OpenTelemetry export requires OTLP endpoint config; off in dev.",
     ),
-    "routing_audit_redact_messages": (
-        "env_control",
-        "PII-redact audit logs; enabled per environment regulatory need.",
-    ),
-
     # --- Cost gates (real money per call) ------------------------------
     # ``artifact_synthesis_aggressive_retry`` was removed because it described a
     # third-retry Opus path but never wired to any code. The Phase 2a

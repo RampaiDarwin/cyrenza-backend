@@ -60,6 +60,12 @@ _STRICT_LABEL_KEYS = frozenset({
     "loan.account_number", "loan.borrower", "loan.lender",
     "property.parcel_id", "property.address", "property.name",
 })
+_PARTY_NAME_KEYS = frozenset({
+    "lease.tenant_name",
+    "lease.landlord",
+    "loan.borrower",
+    "loan.lender",
+})
 _PROFESSIONAL_JUDGMENT_FINDINGS = frozenset(
     {
         "authoritative_value_conflict",
@@ -85,6 +91,14 @@ _VERSION_SENSITIVE_KINDS = frozenset(
         "zoning_report",
     }
 )
+
+# A deterministic clause fallback is deliberately exceptional. Broad legal
+# concepts such as "critical rights", "options" or "assignment" occur across
+# hundreds of clauses; turning every lexical hit into a review candidate
+# merely transfers extraction noise to the professional. Explicit labels and
+# contract-constrained model extraction cover those fields. Financial covenant
+# abbreviations are narrow enough to recover deterministically when unlabeled.
+_DETERMINISTIC_REVIEW_CLAUSE_KEYS = frozenset({"loan.covenants"})
 
 
 @dataclass
@@ -732,7 +746,12 @@ def _extract_narrative_candidates(
             if spec.key in established_identity_keys:
                 continue
             matches = _find_labeled_values(text, spec)
-            if not matches and spec.data_type == "list" and spec.requires_professional_review:
+            if (
+                not matches
+                and spec.data_type == "list"
+                and spec.requires_professional_review
+                and spec.key in _DETERMINISTIC_REVIEW_CLAUSE_KEYS
+            ):
                 clause = _find_material_clause(text, spec)
                 matches = [clause] if clause else []
             for raw_value, quote in matches:
@@ -774,9 +793,25 @@ def _find_material_clause(
         normalized = _normalize(segment)
         if len(normalized.split()) < 3:
             continue
-        if any(alias in normalized for alias in aliases):
+        if any(_contains_normalized_phrase(normalized, alias) for alias in aliases):
             return segment, segment
     return None
+
+
+def _contains_normalized_phrase(text: str, phrase: str) -> bool:
+    """Match contract vocabulary as complete normalized tokens.
+
+    Substring matching made a concept such as exclusive match ordinary words
+    such as exclusively throughout a lease. Professional-review routing still
+    preserves genuine clauses without treating morphological fragments as the
+    requested legal concept.
+    """
+    if not text or not phrase:
+        return False
+    return re.search(
+        rf"(?:^|\s){re.escape(phrase)}(?:$|\s)",
+        text,
+    ) is not None
 
 
 def _find_labeled_value(
@@ -809,6 +844,14 @@ def _find_labeled_values(text: str, spec: EvidenceFieldSpec) -> list[tuple[str, 
             # whose value is just "1.25x". Preserve the complete clause.
             separator = r"(?:[:=\-]|\bis\b|\bof\b)\s*"
         prefix = r"^\s*" if spec.key in _STRICT_LABEL_KEYS else r"(?<!\w)"
+        if spec.requires_professional_review:
+            # Deterministic extraction may preserve an explicitly labelled
+            # review item, but it must not turn every occurrence of generic
+            # legal vocabulary into labour for the professional. Unlabelled
+            # clauses are handled by the narrow fallback above or by the
+            # contract-constrained model extractor.
+            prefix = r"^\s*"
+            separator = r"(?:[:=])\s*"
         pattern = re.compile(
             rf"{prefix}(?P<label>{label})[\"”]?\s*(?:\([^\n)]{{1,40}}\))?\s*"
             rf"{separator}(?P<value>{value_pattern})",
@@ -852,6 +895,11 @@ def _coerce_value(
     text = str(raw if raw is not None else "").strip()
     if not text:
         return None, None, None
+    if spec.key in _PARTY_NAME_KEYS:
+        # SEC exhibit tables commonly leave a delimiter comma after the legal
+        # entity name. Preserve punctuation within the name while removing
+        # only separator punctuation at the field boundary.
+        text = text.rstrip(" ,;")
     currency = _currency(text)
     if spec.data_type == "money":
         number = parse_number(text)
@@ -1070,6 +1118,7 @@ async def _extract_model_candidate_batch(
         tools=None,
         temperature=0.0,
         max_tokens=6000,
+        egress_purpose="document_interpretation",
     )
     parts: list[str] = []
     async for event in events:

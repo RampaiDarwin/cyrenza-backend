@@ -37,7 +37,7 @@ async def test_ungoverned_generic_firm_intelligence_surface_is_retired(
 
 
 @pytest.mark.asyncio
-async def test_firm_intelligence_is_cross_workspace_filterable_and_resolves_links(
+async def test_generic_outcomes_do_not_become_published_firm_intelligence(
     test_client,
 ) -> None:
     from cyrenza.models import (
@@ -162,24 +162,19 @@ async def test_firm_intelligence_is_cross_workspace_filterable_and_resolves_link
             "city": "Cape Town",
         },
     )
-    assert comparisons.status_code == 200, comparisons.text
-    comparison_payload = comparisons.json()
-    assert comparison_payload["total"] == 1
-    comparison = comparison_payload["comparisons"][0]
-    assert comparison["approved_metrics"]["net_operating_income"] == 10_000_000
-    assert comparison["actual_metrics"]["net_operating_income"] == 11_000_000
-    assert comparison["variance_percentages"]["net_operating_income"] == 0.1
-    assert comparison["references"]["deal"]["deal_id"] == deal.id
+    assert comparisons.status_code == 404
 
     comparison_detail = await test_client.get(
         f"/v1/firm-intelligence/outcome-comparisons/{outcome.id}",
         headers=auth_headers(),
     )
-    assert comparison_detail.status_code == 200, comparison_detail.text
-    assert comparison_detail.json() == comparison
+    assert comparison_detail.status_code == 404
 
     non_outcome_detail = await test_client.get(
         f"/v1/firm-intelligence/outcome-comparisons/{decision.id}",
         headers=auth_headers(),
     )
     assert non_outcome_detail.status_code == 404
+    published = await test_client.get("/v1/firm-intelligence/performance", headers=auth_headers())
+    assert published.status_code == 200
+    assert outcome.id not in published.text

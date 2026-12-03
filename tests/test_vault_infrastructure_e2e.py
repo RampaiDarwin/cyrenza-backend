@@ -85,6 +85,7 @@ async def test_live_upload_quarantine_scan_promote_ocr_and_download(
     from cyrenza.vault.parser_boundary import validate_linux_parser_sandbox
     from cyrenza.vault.storage import (
         _s3_client,
+        ensure_upload_ingestion,
         file_chunk_iterator,
         stage_upload,
         store_staged_file,
@@ -168,6 +169,8 @@ async def test_live_upload_quarantine_scan_promote_ocr_and_download(
         assert all(sandbox_controls.values())
     platform_stack = os.environ.get("CYRENZA_PLATFORM_STACK") == "1"
     if platform_stack:
+        if os.environ.get("CYRENZA_TEST_WEAVIATE_ALLOW_REBUILD") != "1":
+            pytest.fail("Vector recovery proof requires explicit permission to rebuild its isolated test collection")
         from cyrenza.rag.vector_store import close_vector_store
 
         await close_vector_store()
@@ -209,7 +212,7 @@ async def test_live_upload_quarantine_scan_promote_ocr_and_download(
     async with sessions() as session:
         session.add(TenantRow(id=tenant_id, name="Vault Infra Firm", slug=tenant_id))
         session.add(UserRow(
-            id=user_id, tenant_id=tenant_id, email=f"{user_id}@example.test",
+            id=user_id, tenant_id=tenant_id, email=f"{user_id}@example.test", status="active",
         ))
         await session.flush()
         session.add(WorkspaceRow(
@@ -238,16 +241,7 @@ async def test_live_upload_quarantine_scan_promote_ocr_and_download(
         assert row is not None
         assert row.status == "quarantined"
         assert row.storage_path.startswith("quarantine/")
-        pending = PendingIngestionRow(
-            file_id=row.id,
-            tenant_id=tenant_id,
-            workspace_id=workspace_id,
-            storage_path=row.storage_path,
-            filename=row.filename,
-            document_type=row.document_type,
-            status="pending",
-        )
-        session.add(pending)
+        pending = await ensure_upload_ingestion(session, file_id=row.id)
         await session.commit()
         pending_id = pending.id
 

@@ -298,7 +298,14 @@ async def _probe_embeddings(timeout: float = 5.0) -> dict:
             }
         else:
             start = _time.monotonic()
-            vec = await asyncio.wait_for(async_embed_text("health probe"), timeout=timeout)
+            vec = await asyncio.wait_for(
+                async_embed_text(
+                    "health probe",
+                    egress_purpose="readiness_probe",
+                    egress_data_class="operational_probe",
+                ),
+                timeout=timeout,
+            )
             health_result = {
                 "status": "up",
                 "dims": len(vec),
@@ -346,20 +353,10 @@ async def health(request: Request):
     # Back-compat: keep the old boolean key some dashboards / tests read.
     checks["llm_configured"] = checks["chat"]["configured"]
 
-    # Routing health (embedding matrix readiness)
-    try:
-        from cyrenza.agents.routing_pre_and_post import get_routing_health
-
-        checks["routing"] = get_routing_health()
-    # rationale: health probe best-effort; single-dependency failure degrades overall status, not the probe itself
-    except Exception as e:
-        checks["routing"] = {"mode": "unknown", "ready": False, "error": str(e)[:100]}
-
     pg_up = checks.get("postgres", {}).get("status") == "up"
     redis_up = checks.get("redis", {}).get("status") == "up"
     weaviate_up = checks.get("weaviate", {}).get("status") == "up"
     storage_up = checks.get("object_storage", {}).get("status") == "up"
-    routing_ready = checks.get("routing", {}).get("ready", False)
     embeddings_up = checks.get("embeddings", {}).get("status") == "up"
     chat_ok = checks["chat"]["configured"]
 
@@ -369,7 +366,7 @@ async def health(request: Request):
     # answers — "degraded", surfaced loudly in the body.
     if not pg_up or not chat_ok:
         status = "unhealthy"
-    elif embeddings_up and redis_up and weaviate_up and storage_up and routing_ready:
+    elif embeddings_up and redis_up and weaviate_up and storage_up:
         status = "healthy"
     else:
         status = "degraded"
@@ -383,7 +380,7 @@ async def health(request: Request):
             "specialization": CYRENZA_ASSISTANT.specialization,
             "contract_version": CYRENZA_ASSISTANT.version,
         },
-        "cre_skills_loaded": registry.skill_count,
+        "assistant_definitions_loaded": registry.count,
         "environment": settings.environment,
         "checks": checks,
     }

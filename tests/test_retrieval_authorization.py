@@ -145,3 +145,43 @@ async def test_assistant_rag_receives_only_authorized_source_ids(monkeypatch) ->
 
     semantic.assert_awaited_once()
     assert semantic.await_args.kwargs["source_ids"] == ["source-authorized"]
+
+
+@pytest.mark.asyncio
+async def test_assistant_discards_vector_hits_outside_authorized_scope(monkeypatch) -> None:
+    from cyrenza.pipeline import context
+
+    monkeypatch.setattr("cyrenza.vault.acl.authorized_vault_source_ids",
+                        AsyncMock(return_value=["source-authorized"]))
+    monkeypatch.setattr("cyrenza.rag.query.semantic_search", AsyncMock(return_value=[
+        {"source_id": "source-authorized", "chunk_id": "allowed-chunk", "content": "The rent is supported.", "score": 0.9},
+        {"source_id": "source-other", "chunk_id": "restricted-chunk", "content": "Restricted tenant figures.", "score": 0.99},
+        {"chunk_id": "unidentified-chunk", "content": "Unattributed figures.", "score": 0.9},
+    ]))
+
+    result = await context._fetch_rag_context("rent", "tenant", "workspace", "user", AsyncMock())
+    assert result.state is context.ContextProviderState.DEGRADED
+    assert [fragment.provenance.document_id for fragment in result.fragments] == ["source-authorized"]
+    assert "Restricted tenant figures" not in str(result.fragments)
+    assert "Unattributed figures" not in str(result.fragments)
+
+
+@pytest.mark.asyncio
+async def test_explicit_attachment_retrieval_also_discards_out_of_scope_hits(monkeypatch) -> None:
+    from cyrenza.pipeline import context
+
+    file = VaultFileRow(id="attached-source", filename="Budget.pdf", document_type="pdf",
+        size_bytes=100, version=1, content_hash="a" * 64, is_indexed=True, chunk_count=1,
+        indexing_status="indexed", is_latest=True)
+    monkeypatch.setattr("cyrenza.vault.acl.authorized_vault_files", AsyncMock(return_value=[file]))
+    monkeypatch.setattr("cyrenza.rag.query.semantic_search", AsyncMock(return_value=[
+        {"source_id": file.id, "chunk_id": "attached-chunk", "content": "Authorized budget input.", "score": 0.8},
+        {"source_id": "other-collection-source", "chunk_id": "restricted-chunk", "content": "Restricted budget input.", "score": 0.9},
+        {"source_id": ["bad-provider-id"], "content": "Unattributed provider content.", "score": 0.9},
+    ]))
+    result = await context._fetch_vault_documents([file.id], "tenant", "workspace", "user", AsyncMock(), "budget")
+    assert result.state is context.ContextProviderState.DEGRADED
+    chunks = [fragment for fragment in result.fragments if fragment.fragment_type is context.FragmentType.SOURCE]
+    assert [fragment.provenance.document_id for fragment in chunks] == [file.id]
+    assert "Restricted budget input" not in str(result.fragments)
+    assert "Unattributed provider content" not in str(result.fragments)

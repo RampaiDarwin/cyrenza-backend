@@ -1,16 +1,4 @@
-"""PR5.F1 — daily ActivityLogRow retention sweep.
-
-Two regressions:
-  * Non-immutable rows older than ``activity_log_retention_days`` are
-    deleted from ``activity_log``.
-  * ``immutable=true`` rows older than the cutoff are removed from
-    ``activity_log`` (and on PG would be moved to
-    ``activity_log_archive``; in this in-memory SQLite test the
-    archive table doesn't exist, so the helper logs that and skips
-    the archive insert — what matters is that the immutable row
-    gets DELETEd from the live table along with the rest).
-  * Rows newer than the cutoff are untouched regardless of immutability.
-"""
+"""Retention deletes old mutable activity and preserves immutable content."""
 
 from __future__ import annotations
 
@@ -73,15 +61,7 @@ async def test_purge_deletes_old_non_immutable_keeps_recent(isolated_db):
 
 
 @pytest.mark.asyncio
-async def test_purge_preserves_immutable_when_archive_table_missing(isolated_db):
-    """Fail-safe: on a backend without the activity_log_archive table
-    (e.g. this in-memory SQLite test) the archive INSERT raises and
-    we abort the immutable-delete step. Better to keep an old
-    immutable row than to lose the GDPR / compliance audit trail.
-
-    On production Postgres with migration 050 applied, the archive
-    INSERT succeeds and the live row is then deleted — covered by
-    the @real_db integration suite."""
+async def test_purge_archives_immutable_in_place_idempotently(isolated_db):
     isolated_db.add(_row(age_days=400, immutable=True, action="old_immutable"))
     isolated_db.add(_row(age_days=10, immutable=True, action="recent_immutable"))
     await isolated_db.commit()
@@ -95,9 +75,18 @@ async def test_purge_preserves_immutable_when_archive_table_missing(isolated_db)
     rows = (await isolated_db.execute(select(ActivityLogRow))).scalars().all()
     actions = sorted(r.action for r in rows)
     assert actions == ["old_immutable", "recent_immutable"], (
-        "Immutable rows must NOT be deleted when the archive table "
-        f"is missing. Got: {actions}"
+        f"Immutable rows must not be deleted. Got: {actions}"
     )
+    old = next(row for row in rows if row.action == "old_immutable")
+    recent = next(row for row in rows if row.action == "recent_immutable")
+    await isolated_db.refresh(old)
+    assert old.archived_at is not None and recent.archived_at is None
+    archived_at, created_at = old.archived_at, old.created_at
+    with patch("cyrenza.config.get_settings", new=lambda: _Settings):
+        await _purge_activity_logs(isolated_db)
+    await isolated_db.commit()
+    await isolated_db.refresh(old)
+    assert (old.archived_at, old.created_at) == (archived_at, created_at)
 
 
 @pytest.mark.asyncio

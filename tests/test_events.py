@@ -354,11 +354,11 @@ class TestToolResultEvent:
             "download_url": "/v1/artifacts/artifact-1/download",
             "size_bytes": 1024,
             "artifact_type": "cre_investment_memo",
-            "actions": ["save_to_vault", "connect_to_deal"],
+            "actions": [],
         }
         assert "output" not in evt.data
 
-    def test_professional_production_requires_explicit_material_state(self):
+    def test_professional_production_is_not_gated_by_internal_material_state(self):
         evt = tool_result_event(
             STREAM, "tu-6", "professional_production", {}, "private output",
             is_error=False, execution_time_ms=10,
@@ -371,7 +371,9 @@ class TestToolResultEvent:
                 "size_bytes": 1024,
             },
         )
-        assert "artifact" not in evt.data
+        assert evt.data["artifact"]["artifact_id"] == "artifact-1"
+        assert evt.data["artifact"]["actions"] == []
+        assert "material_state" not in evt.data["artifact"]
 
 
 class TestTokenBudgetWarning:

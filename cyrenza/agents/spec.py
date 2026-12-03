@@ -24,8 +24,6 @@ class AgentSpec(BaseModel):
     archetype: str = "hybrid"
     status: str = "active"
     tags: list[str] = Field(default_factory=list)
-    routing_profile: str = ""
-
     # Mission (brief, what the agent does)
     mission: str = ""
 

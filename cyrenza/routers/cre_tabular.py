@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
-import json
 import uuid
 from datetime import datetime
 from functools import cmp_to_key
@@ -195,6 +193,7 @@ class TabularSummary(_StrictModel):
     title: str
     purpose: str | None
     row_subject_type: str
+    subject_label: str = "Subject"
     instructions: str | None
     status: str
     version: int
@@ -539,10 +538,12 @@ class TabularBulkActionResponse(_StrictModel):
 class TabularScheduleAcceptance(_StrictModel):
     decision: Literal["accepted", "returned"]
     note: str = Field(..., min_length=3, max_length=4000)
+    expected_basis: str = Field(..., pattern=r"^[0-9a-f]{64}$")
 
 
 class TabularSchedulePosition(_StrictModel):
     tabular_id: str
+    basis_fingerprint: str
     status: str
     row_count: int
     cell_count: int
@@ -924,6 +925,7 @@ async def get_tabular(
 @router.patch(
     "/tabular/{tabular_id}",
     response_model=TabularSummary,
+    include_in_schema=False,
 )
 async def update_tabular(
     tabular_id: str,
@@ -982,6 +984,7 @@ async def update_tabular(
 @router.delete(
     "/tabular/{tabular_id}",
     status_code=204,
+    include_in_schema=False,
 )
 async def archive_tabular(
     tabular_id: str,
@@ -1015,6 +1018,7 @@ async def archive_tabular(
     "/tabular/{tabular_id}/columns",
     response_model=TabularColumnResponse,
     status_code=201,
+    include_in_schema=False,
 )
 async def add_tabular_column(
     tabular_id: str,
@@ -1046,6 +1050,7 @@ async def add_tabular_column(
 @router.patch(
     "/tabular/{tabular_id}/columns/{column_id}",
     response_model=TabularColumnResponse,
+    include_in_schema=False,
 )
 async def update_tabular_column(
     tabular_id: str,
@@ -1078,6 +1083,7 @@ async def update_tabular_column(
 @router.delete(
     "/tabular/{tabular_id}/columns/{column_id}",
     status_code=204,
+    include_in_schema=False,
 )
 async def delete_tabular_column(
     tabular_id: str,
@@ -1109,6 +1115,7 @@ async def delete_tabular_column(
     "/tabular/{tabular_id}/rows",
     response_model=TabularRowResponse,
     status_code=201,
+    include_in_schema=False,
 )
 async def add_tabular_subject(
     tabular_id: str,
@@ -1156,6 +1163,7 @@ async def add_tabular_subject(
 @router.patch(
     "/tabular/{tabular_id}/rows/{row_id}",
     response_model=TabularRowResponse,
+    include_in_schema=False,
 )
 async def update_tabular_subject(
     tabular_id: str,
@@ -1212,6 +1220,7 @@ async def update_tabular_subject(
 @router.delete(
     "/tabular/{tabular_id}/rows/{row_id}",
     status_code=204,
+    include_in_schema=False,
 )
 async def delete_tabular_subject(
     tabular_id: str,
@@ -1242,6 +1251,7 @@ async def delete_tabular_subject(
     "/tabular/{tabular_id}/rows/{row_id}/evidence",
     response_model=TabularEvidenceResponse,
     status_code=201,
+    include_in_schema=False,
 )
 async def add_tabular_subject_evidence(
     tabular_id: str,
@@ -1288,6 +1298,7 @@ async def add_tabular_subject_evidence(
 @router.delete(
     "/tabular/{tabular_id}/rows/{row_id}/evidence/{evidence_id}",
     status_code=204,
+    include_in_schema=False,
 )
 async def remove_tabular_evidence(
     tabular_id: str,
@@ -1326,6 +1337,7 @@ async def remove_tabular_evidence(
 @router.post(
     "/tabular/{tabular_id}/sync-evidence",
     response_model=list[TabularRowResponse],
+    include_in_schema=False,
 )
 async def sync_tabular_evidence(
     tabular_id: str,
@@ -1372,6 +1384,7 @@ async def sync_tabular_evidence(
 @router.post(
     "/tabular/{tabular_id}/changes",
     response_model=TabularChangeResponse,
+    include_in_schema=False,
 )
 async def apply_tabular_change(
     tabular_id: str,
@@ -1574,6 +1587,7 @@ async def apply_tabular_change(
 @router.patch(
     "/tabular/{tabular_id}/cells/{cell_id}",
     response_model=TabularCellResponse,
+    include_in_schema=False,
 )
 async def update_tabular_cell(
     tabular_id: str,
@@ -1691,6 +1705,50 @@ async def query_tabular_grid(
     )
 
 
+@router.get("/tabular/{tabular_id}/updates", response_class=Response,
+    responses={200: {"content": {"text/event-stream": {}}, "description": "Authorized live invalidations; initial/reconnected tabular_changed requires a grid refresh."}})
+async def live_tabular_updates(
+    tabular_id: str, request: Request,
+    auth: AuthContext = Depends(get_current_user), session=Depends(get_session),
+):
+    """Keep the same table current without exposing internal execution runs.
+
+    This is a coalescing invalidation stream, not a delta log. On every new
+    connection (including Last-Event-ID reconnect), refetch the current grid.
+    """
+    from contextlib import aclosing
+
+    from cyrenza.cre.tabular_live import TabularNotifications, table_change_frames
+    from cyrenza.db import get_session_factory
+    from cyrenza.security.derived_access import guard_stream_output
+
+    access = await require_tabular_access(tabular_id=tabular_id, auth=auth, session=session)
+    workspace_id = access.work.workspace_id
+    if not hasattr(request.app.state, "tabular_notifications"):
+        request.app.state.tabular_notifications = TabularNotifications(
+            session.get_bind().url.render_as_string(hide_password=False),
+        )
+    notifications = request.app.state.tabular_notifications
+    factory = getattr(request.app.state, "session_factory_test", None) or get_session_factory()
+    await session.rollback()  # Never hold a request read transaction open while waiting.
+    guarded = guard_stream_output(
+        table_change_frames(notifications, tenant_id=auth.tenant_id, tabular_id=tabular_id),
+        auth=auth, session_factory=factory, stream_id="", workspace_id=workspace_id,
+        references={("tabular", tabular_id)}, read_snapshot=False,
+        resource_path=f"/v1/tabular/{tabular_id}/updates",
+    )
+
+    async def frames():
+        async with aclosing(guarded):
+            async for frame in guarded:
+                # The shared guard terminates chat with message_stop. This is
+                # a table subscription, not a new Assistant message.
+                if not frame.startswith(b"event: message_stop"):
+                    yield frame
+
+    return SSEResponse(frames())
+
+
 @router.get(
     "/tabular/{tabular_id}/output-context",
     response_model=dict[str, Any],
@@ -1708,6 +1766,7 @@ async def get_tabular_output_context(
 @router.get(
     "/tabular/{tabular_id}/position",
     response_model=TabularSchedulePosition,
+    include_in_schema=False,
 )
 async def get_tabular_position(
     tabular_id: str,
@@ -1721,6 +1780,7 @@ async def get_tabular_position(
 @router.get(
     "/tabular/{tabular_id}/cells/{cell_id}/revisions",
     response_model=list[TabularCellRevisionResponse],
+    include_in_schema=False,
 )
 async def list_tabular_cell_revisions(
     tabular_id: str,
@@ -1857,6 +1917,7 @@ async def review_tabular_cells(
     "/tabular/{tabular_id}/comments",
     response_model=TabularCommentResponse,
     status_code=201,
+    include_in_schema=False,
 )
 async def create_tabular_comment(
     tabular_id: str,
@@ -1908,6 +1969,7 @@ async def create_tabular_comment(
 @router.get(
     "/tabular/{tabular_id}/comments",
     response_model=list[TabularCommentResponse],
+    include_in_schema=False,
 )
 async def list_tabular_comments(
     tabular_id: str,
@@ -1936,6 +1998,7 @@ async def list_tabular_comments(
 @router.post(
     "/tabular/{tabular_id}/comments/{comment_id}/resolve",
     response_model=TabularCommentResponse,
+    include_in_schema=False,
 )
 async def resolve_tabular_comment(
     tabular_id: str,
@@ -2071,32 +2134,13 @@ async def cancel_tabular_update(
     return _serialize_run(run)
 
 
-@router.get(
-    "/tabular/{tabular_id}/runs/{run_id}/events",
+
+
+@router.post(
+    "/tabular/{tabular_id}/acceptance",
+    response_model=TabularSchedulePosition,
     include_in_schema=False,
 )
-async def stream_tabular_updates(
-    tabular_id: str,
-    run_id: str,
-    request: Request,
-    after: int = Query(0, ge=0),
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    work, review = await _load_tabular(tabular_id, auth, session)
-    await require_workspace_member(work.workspace_id, auth, session, min_role="viewer")
-    run = await session.scalar(
-        select(TabularRunRow).where(
-            TabularRunRow.id == run_id,
-            TabularRunRow.tabular_id == review.id,
-        )
-    )
-    if run is None:
-        raise HTTPException(404, "Tabular update not found")
-    return _schedule_events(session, review=review, run=run, request=request, after=after)
-
-
-@router.post("/tabular/{tabular_id}/acceptance", response_model=TabularSchedulePosition)
 async def accept_tabular(
     tabular_id: str,
     body: TabularScheduleAcceptance,
@@ -2169,13 +2213,13 @@ def _cell_presentation(
 
 
 def _serialize_provenance_source(source: dict[str, Any]) -> dict[str, Any] | None:
-    source_type = str(source.get("source_type") or "").strip()
-    source_id = str(source.get("source_id") or source.get("deal_document_id") or source.get("source_key") or "").strip()
-    if not source_type or not source_id:
-        return None
     locator = dict(source.get("source_locator") or {})
     detail = dict(source.get("detail") or {})
     vault_file_id = source.get("vault_file_id") or locator.get("vault_file_id") or detail.get("file_id")
+    source_type = str(source.get("source_type") or ("vault_file" if vault_file_id else "")).strip()
+    source_id = str(source.get("source_id") or source.get("deal_document_id") or source.get("source_key") or vault_file_id or "").strip()
+    if not source_type or not source_id:
+        return None
     vault_file_version = (
         source.get("vault_file_version") or locator.get("vault_file_version") or detail.get("vault_file_version")
     )
@@ -2189,8 +2233,8 @@ def _serialize_provenance_source(source: dict[str, Any]) -> dict[str, Any] | Non
         "vault_file_id": str(vault_file_id) if vault_file_id else None,
         "vault_file_version": (int(vault_file_version) if vault_file_version is not None else None),
         "filename": source.get("filename") or label,
-        "page_number": source.get("page_number", locator.get("page")),
-        "sheet_name": source.get("sheet_name") or locator.get("sheet"),
+        "page_number": source.get("page_number") or locator.get("page_number") or locator.get("page"),
+        "sheet_name": source.get("sheet_name") or locator.get("sheet_name") or locator.get("sheet"),
         "table_name": source.get("table_name") or locator.get("table"),
         "row_label": source.get("row_label") or locator.get("row"),
         "column_label": source.get("column_label") or locator.get("column_label"),
@@ -2205,6 +2249,8 @@ def _serialize_provenance_source(source: dict[str, Any]) -> dict[str, Any] | Non
 def _merge_cell_sources(
     stored: list[dict[str, Any]],
     provenance: list[dict[str, Any]],
+    *,
+    admitted_filenames: dict[tuple[str, int], str] | None = None,
 ) -> list[dict[str, Any]]:
     merged: list[dict[str, Any]] = []
     seen: set[tuple[str, str, str]] = set()
@@ -2212,6 +2258,16 @@ def _merge_cell_sources(
         payload = _serialize_provenance_source(candidate)
         if payload is None:
             continue
+        # Professional-source receipts carry exact file/version coordinates,
+        # not presentation labels. Resolve names only from the admitted source
+        # rows already authorized by this table's access boundary. Never use a
+        # matching filename or the newest version as a substitute.
+        file_id, file_version = payload.get("vault_file_id"), payload.get("vault_file_version")
+        filename = (admitted_filenames or {}).get((file_id, file_version)) if (
+            isinstance(file_id, str) and isinstance(file_version, int)
+        ) else None
+        if filename:
+            payload["filename"] = payload["label"] = filename
         key = (
             payload["source_type"],
             payload["source_id"],
@@ -2485,6 +2541,10 @@ async def _tabular_grid(
         ).all()
     )
     cells_by_key = {(cell.row_id, cell.column_id): cell for cell in all_cells}
+    requested_columns = ({item.column_id for item in query.filters}
+                         | {item.column_id for item in query.sorts} | set(query.group_by_column_ids))
+    if requested_columns - {column.id for column in columns}:
+        raise HTTPException(422, "Every requested column must belong to this table")
 
     for item in query.filters:
         rows = [
@@ -2512,10 +2572,12 @@ async def _tabular_grid(
             _direction: int = direction,
             _column_id: str = column_id,
         ) -> int:
-            return _direction * _compare_grid_values(
-                _comparable_cell_value(cells_by_key.get((left_row.id, _column_id))),
-                _comparable_cell_value(cells_by_key.get((right_row.id, _column_id))),
-            )
+            left = _comparable_cell_value(cells_by_key.get((left_row.id, _column_id)))
+            right = _comparable_cell_value(cells_by_key.get((right_row.id, _column_id)))
+            # Missing values remain last in both directions; never imply zero.
+            if left is None or right is None:
+                return _compare_grid_values(left, right)
+            return _direction * _compare_grid_values(left, right)
 
         rows.sort(
             key=cmp_to_key(compare_rows)
@@ -2591,6 +2653,8 @@ async def _tabular_grid(
                     }
                 )
 
+    admitted_filenames = {(source["vault_file_id"], source["vault_file_version"]): source["filename"]
+                          for source in work_sources}
     serialized_rows = []
     for row in rows:
         payload = await _serialize_row(session, row)
@@ -2635,6 +2699,7 @@ async def _tabular_grid(
                 "sources": _merge_cell_sources(
                     evidence_by_cell.get(cell.id, []),
                     list(cell.provenance_sources or []),
+                    admitted_filenames=admitted_filenames,
                 ),
                 "provenance_sources": list(cell.provenance_sources or []),
             }
@@ -2679,6 +2744,7 @@ async def _tabular_activity(
             await session.scalars(
                 select(TabularRunEventRow).where(
                     TabularRunEventRow.tabular_id == review.id,
+                    TabularRunEventRow.event_type != "instruction_scope",
                 )
             )
         ).all()
@@ -2749,57 +2815,6 @@ async def _tabular_activity(
     }
 
 
-def _schedule_events(
-    session,
-    *,
-    review: TabularTableRow,
-    run: TabularRunRow,
-    request: Request,
-    after: int,
-) -> SSEResponse:
-    header_sequence = request.headers.get("last-event-id")
-    if header_sequence and header_sequence.isdigit():
-        after = max(after, int(header_sequence))
-
-    async def events():
-        sequence = after
-        ticks = 0
-        while True:
-            rows = list(
-                (
-                    await session.scalars(
-                        select(TabularRunEventRow)
-                        .where(
-                            TabularRunEventRow.run_id == run.id,
-                            TabularRunEventRow.sequence > sequence,
-                        )
-                        .order_by(TabularRunEventRow.sequence)
-                    )
-                ).all()
-            )
-            for event in rows:
-                sequence = event.sequence
-                data = json.dumps(
-                    {
-                        "run_id": run.id,
-                        "tabular_id": review.id,
-                        "sequence": event.sequence,
-                        **dict(event.payload or {}),
-                    },
-                    default=str,
-                )
-                yield f"event: {event.event_type}\nid: {event.sequence}\ndata: {data}\n\n"
-            await session.refresh(run)
-            if run.status in TABULAR_RUN_TERMINAL and not rows:
-                break
-            if await request.is_disconnected():
-                break
-            ticks += 1
-            if ticks % 30 == 0:
-                yield ": keepalive\n\n"
-            await asyncio.sleep(0.5)
-
-    return SSEResponse(events())
 
 
 async def _accept_schedule(
@@ -2809,7 +2824,16 @@ async def _accept_schedule(
     auth: AuthContext,
     body: TabularScheduleAcceptance,
 ) -> dict[str, Any]:
-    position = await _schedule_position(session, review)
+    # Use the existing authority-row lock shared by table mutations. Refresh
+    # after acquiring it: an earlier identity-map read is not a reviewed basis.
+    from cyrenza.cre.professional_work import require_mutable_tabular_work
+    from cyrenza.cre.tabular import tabular_acceptance_basis
+
+    await require_mutable_tabular_work(session, review=review)
+    snapshot = await build_tabular_output_context(session, review)
+    if snapshot["basis_fingerprint"] != body.expected_basis:
+        raise HTTPException(409, "The table changed since review; inspect the current result before deciding")
+    position = await _schedule_position(session, review, snapshot=snapshot)
     if body.decision == "accepted":
         if not position["can_accept"]:
             raise HTTPException(409, "Resolve the table's material exceptions before accepting it")
@@ -2819,6 +2843,8 @@ async def _accept_schedule(
         review.acceptance_note = body.note
         review.acceptance_snapshot = {
             "tabular_version": review.version,
+            "basis_fingerprint": snapshot["basis_fingerprint"],
+            "basis": tabular_acceptance_basis(snapshot),
             "row_count": position["row_count"],
             "cell_count": position["cell_count"],
             "completed_cell_count": position["completed_cell_count"],
@@ -2836,6 +2862,8 @@ async def _accept_schedule(
         review.acceptance_note = body.note
         review.acceptance_snapshot = {
             "tabular_version": review.version,
+            "basis_fingerprint": snapshot["basis_fingerprint"],
+            "basis": tabular_acceptance_basis(snapshot),
             "returned": True,
             "blocking_exception_count": position["blocking_exception_count"],
         }
@@ -2951,6 +2979,13 @@ async def _serialize_review(
         "title": review.title,
         "purpose": review.purpose,
         "row_subject_type": review.row_subject_type,
+        "subject_label": {
+            "document_group": "Document group", "financial_line": "Line item",
+            "loan_proposal": "Loan proposal", "comparable_transaction": "Comparable transaction",
+            "firm_intelligence": "Firm knowledge", "performance_period": "Performance period",
+            "research_result": "Research result", "market_record": "Market record",
+            "draw": "Draw request", "custom": "Subject",
+        }.get(review.row_subject_type, review.row_subject_type.replace("_", " ").capitalize()),
         "instructions": review.instructions,
         "status": review.status,
         "version": review.version,
@@ -2975,6 +3010,8 @@ async def _serialize_review(
 async def _schedule_position(
     session,
     review: TabularTableRow,
+    *,
+    snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     rows = list(
         (
@@ -2994,7 +3031,7 @@ async def _schedule_position(
             )
         ).all()
     )
-    snapshot = await build_tabular_output_context(session, review)
+    snapshot = snapshot if snapshot is not None else await build_tabular_output_context(session, review)
     # A fresh human acceptance may bind a new Standard version, but not waive
     # its findings. The production gate still rejects the old acceptance.
     exceptions = [item for item in snapshot["exceptions"] if item["type"] != "standard_changed"]
@@ -3016,6 +3053,7 @@ async def _schedule_position(
     blocking_count = len(exceptions)
     return {
         "tabular_id": review.id,
+        "basis_fingerprint": snapshot["basis_fingerprint"],
         "status": review.status,
         "row_count": len(rows),
         "cell_count": len(cells),
@@ -3025,7 +3063,10 @@ async def _schedule_position(
         "exception_row_ids": sorted(set(exception_row_ids)),
         "firm_standard_evaluations": standard_evaluations,
         "blocking_standard_evaluation_count": len(blocking_standard_evaluations),
-        "can_accept": bool(rows and cells and completed and blocking_count == 0),
+        "can_accept": bool(
+            rows and cells and completed and blocking_count == 0
+            and review.status not in {"running", "archived", "cancelled"}
+        ),
         "accepted_by_user_id": review.accepted_by_user_id,
         "accepted_at": review.accepted_at,
         "acceptance_note": review.acceptance_note,

@@ -7,8 +7,8 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import func, or_, select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
@@ -40,15 +40,8 @@ from cyrenza.cre.queries import (
     property_code_exists,
 )
 from cyrenza.cre.taxonomy import (
-    ASSET_CLASSES,
-    DEAL_ANALYSIS_TITLES,
-    DEAL_DECISION_LABELS,
     DEAL_DEFAULT_HEADLINE_AMOUNT_TYPES,
-    DEAL_HEADLINE_AMOUNT_TYPES,
-    DEAL_INITIAL_STAGES,
-    DEAL_STAGES_BY_TYPE,
     DEAL_TERMINAL_STAGES,
-    DEAL_TYPES,
     assert_known_deal_stage,
     assert_known_headline_amount_type,
     initial_deal_stage,
@@ -346,7 +339,27 @@ class DealCreate(_StrictModel):
         return self
 
 
+class DealContextEstablish(_StrictModel):
+    """Minimal fallback for bringing an existing commercial matter to Cyrenza."""
+
+    workspace_id: str = Field(..., min_length=1, max_length=36)
+    name: str = Field(..., min_length=1, max_length=255)
+    deal_type: DealType
+    property_id: str | None = Field(None, max_length=36)
+    subject_label: str | None = Field(None, min_length=1, max_length=255)
+    vault_file_ids: list[str] = Field(default_factory=list, max_length=100)
+
+    @model_validator(mode="after")
+    def subject_defaults_to_name(self) -> DealContextEstablish:
+        if not self.property_id and not self.subject_label:
+            self.subject_label = self.name
+        if len(set(self.vault_file_ids)) != len(self.vault_file_ids):
+            raise ValueError("vault_file_ids must be unique")
+        return self
+
+
 class DealUpdate(_StrictModel):
+    expected_updated_at: AwareDatetime
     name: str | None = Field(None, min_length=1, max_length=255)
     stage: DealStage | None = None
     status: DealStatus | None = None
@@ -498,47 +511,11 @@ class DealResponse(BaseModel):
     updated_at: datetime
 
 
-class DealContractResponse(BaseModel):
-    deal_types: list[str]
-    asset_classes: list[str]
-    stages_by_deal_type: dict[str, list[str]]
-    initial_stage_by_deal_type: dict[str, str]
-    headline_amount_types_by_deal_type: dict[str, list[str]]
-    default_headline_amount_type_by_deal_type: dict[str, str | None]
-    unknown_currency_code: Literal["XXX"] = "XXX"
-
-
 class DealCapabilitiesResponse(BaseModel):
     workspace_role: Literal["viewer", "editor", "admin", "owner"]
-    can_create_deal: bool
-    can_edit_deal: bool
-    can_manage_documents: bool
-    can_review_tables: bool
-    can_manage_diligence: bool
-    can_run_underwriting: bool
-    can_review_underwriting: bool
-    can_run_analysis: bool
-    can_review_analysis: bool
-    can_prepare_decision: bool
-    can_decide_checkpoint: bool | None
-    can_finalize_decision: bool | None
-    can_record_outcome: bool
-    underwriting_engine: (
-        Literal[
-            "acquisition",
-            "refinance",
-            "debt_placement",
-            "development",
-            "lease_transaction",
-            "disposition",
-            "workout",
-            "asset_review",
-        ]
-        | None
-    ) = None
-    underwriting_unavailable_reason: str | None = None
-    analysis_title: str | None = None
-    decision_label: str | None = None
+    can_bring_deal: bool
+    can_attach_files: bool
+    can_share: bool = False
 
 
 class TableReviewPositionResponse(BaseModel):
@@ -602,24 +579,8 @@ class DealMutationResponse(BaseModel):
     capabilities: DealCapabilitiesResponse
 
 
-@router.get("/deals/contract", response_model=DealContractResponse)
-async def get_deal_contract(
-    workspace_id: str = Query(..., min_length=1),
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-) -> dict[str, Any]:
-    await require_workspace_member(workspace_id, auth, session, min_role="viewer")
-    return {
-        "deal_types": list(DEAL_TYPES),
-        "asset_classes": list(ASSET_CLASSES),
-        "stages_by_deal_type": {key: list(value) for key, value in DEAL_STAGES_BY_TYPE.items()},
-        "initial_stage_by_deal_type": dict(DEAL_INITIAL_STAGES),
-        "headline_amount_types_by_deal_type": {key: list(value) for key, value in DEAL_HEADLINE_AMOUNT_TYPES.items()},
-        "default_headline_amount_type_by_deal_type": dict(
-            DEAL_DEFAULT_HEADLINE_AMOUNT_TYPES,
-        ),
-        "unknown_currency_code": "XXX",
-    }
+class DealContextEstablishResponse(DealMutationResponse):
+    documents: list[DealDocumentResponse] = Field(default_factory=list)
 
 
 class DealUpdateResponse(BaseModel):
@@ -993,7 +954,12 @@ async def get_property(
     return {"property": _serialize_property(row)}
 
 
-@router.post("/deals", status_code=201, response_model=DealMutationResponse)
+@router.post(
+    "/deals",
+    status_code=201,
+    response_model=DealMutationResponse,
+    include_in_schema=False,
+)
 async def create_deal(
     body: DealCreate = Body(...),
     auth: AuthContext = Depends(get_current_user),
@@ -1025,6 +991,168 @@ async def create_deal(
         "properties": [
             _serialize_property(prop)
             for prop in (([creation.property_row] if creation.property_row else []) + creation.additional_properties)
+        ],
+        "capabilities": _serialize_deal_capabilities(member, creation.deal.deal_type),
+    }
+
+
+@router.post(
+    "/deals/context",
+    status_code=201,
+    response_model=DealContextEstablishResponse,
+)
+async def establish_deal_context(
+    body: DealContextEstablish = Body(...),
+    idempotency_key: str = Header(...,alias="Idempotency-Key",min_length=8,max_length=160),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+) -> dict[str, Any]:
+    """Bring an existing real-world Deal and its available Vault context."""
+
+    member = await require_workspace_member(
+        body.workspace_id,
+        auth,
+        session,
+        min_role="editor",
+    )
+    from cyrenza.cre.deal_creation import find_context_establishment_replay
+
+    try:
+        replay,receipt=await find_context_establishment_replay(session,
+            tenant_id=auth.tenant_id,workspace_id=body.workspace_id,user_id=auth.user_id,
+            key=idempotency_key,payload=body.model_dump(mode="json"))
+    except DealCreationError as exc:
+        raise HTTPException(exc.status_code,str(exc)) from exc
+    if replay is not None:
+        await require_deal_access(deal_id=replay.id,auth=auth,session=session)
+        from cyrenza.vault.acl import authorized_vault_file
+        documents=[]
+        for document in (await session.scalars(select(DealDocumentRow).where(
+            DealDocumentRow.deal_id==replay.id,DealDocumentRow.tenant_id==auth.tenant_id,
+        ))).all():
+            file=await authorized_vault_file(tenant_id=auth.tenant_id,user_id=auth.user_id,
+                file_id=document.vault_file_id,db=session,latest_only=False,include_pending=True,tenant_role=auth.role)
+            if file is None:
+                raise HTTPException(404,"Deal evidence is not available")
+            documents.append(_serialize_deal_document(document,file))
+        prop=await session.get(PropertyRow,replay.property_id) if replay.property_id else None
+        result={"deal":_serialize_deal(replay),"property":_serialize_property(prop) if prop else None,
+            "properties":[_serialize_property(prop)] if prop else [],"documents":documents,
+            "capabilities":_serialize_deal_capabilities(member,replay.deal_type)}
+        await session.commit()
+        return result
+    excluded = await excluded_deal_ids_for_user(auth=auth, session=session)
+    duplicate = await session.scalar(
+        select(DealRow).where(
+            DealRow.tenant_id == auth.tenant_id,
+            DealRow.workspace_id == body.workspace_id,
+            func.lower(DealRow.name) == body.name.strip().lower(),
+            DealRow.status != "archived",
+            DealRow.id.not_in(excluded),
+        )
+    )
+    if duplicate is not None:
+        raise HTTPException(
+            409,
+            detail={
+                "message": "This Deal context may already exist",
+                "deal_id": duplicate.id,
+                "name": duplicate.name,
+            },
+        )
+
+    from cyrenza.vault.acl import authorized_vault_file
+
+    authorized_files: list[VaultFileRow] = []
+    for file_id in body.vault_file_ids:
+        file = await authorized_vault_file(
+            tenant_id=auth.tenant_id,
+            user_id=auth.user_id,
+            file_id=file_id,
+            db=session,
+            latest_only=False,
+            tenant_role=auth.role,
+        )
+        if file is None or file.workspace_id != body.workspace_id:
+            raise HTTPException(404, "Vault file not found")
+        authorized_files.append(file)
+
+    try:
+        creation = await create_authoritative_deal(
+            session,
+            tenant_id=auth.tenant_id,
+            workspace_id=body.workspace_id,
+            user_id=auth.user_id,
+            payload={
+                "workspace_id": body.workspace_id,
+                "name": body.name.strip(),
+                "deal_type": body.deal_type,
+                "property_id": body.property_id,
+                "subject_label": body.subject_label,
+                "assigned_user_id": auth.user_id,
+                "metadata": {"context_established_via": "manual_fallback","_context_establishment":receipt},
+            },
+        )
+    except DealCreationError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
+
+    linked: list[tuple[DealDocumentRow, VaultFileRow, Any]] = []
+    for file in authorized_files:
+        from cyrenza.cre.document_classification import classify_cre_document
+
+        predictions = classify_cre_document(filename=file.filename, text="")
+        top = predictions[0]
+        metadata = {
+            "document_classification": {
+                "source": "automatic_filename",
+                "predictions": [prediction.to_dict() for prediction in predictions],
+                "requires_confirmation": top.document_kind == "other" or top.confidence < 0.82,
+                "confirmed": False,
+            },
+        }
+        try:
+            document, vault_file = await link_vault_file_to_deal(
+                session,
+                deal=creation.deal,
+                vault_file_id=file.id,
+                document_kind=top.document_kind,
+                linked_by_user_id=auth.user_id,
+                linked_by_tenant_role=auth.role,
+                metadata=metadata,
+            )
+        except DealDocumentTargetNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except DealDocumentConflictError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        processing_run = await enqueue_ready_deal_document(
+            session,
+            document=document,
+            vault_file=vault_file,
+        )
+        linked.append((document, vault_file, processing_run))
+
+    await session.commit()
+    await session.refresh(creation.deal)
+    if creation.property_row is not None:
+        await session.refresh(creation.property_row)
+    for document, vault_file, processing_run in linked:
+        await session.refresh(document)
+        if processing_run is not None:
+            schedule_deal_document_ingestion(
+                document,
+                vault_file,
+                run_id=processing_run.id,
+            )
+    return {
+        "deal": _serialize_deal(creation.deal),
+        "property": (_serialize_property(creation.property_row) if creation.property_row else None),
+        "properties": [
+            _serialize_property(prop)
+            for prop in (([creation.property_row] if creation.property_row else []) + creation.additional_properties)
+        ],
+        "documents": [
+            _serialize_deal_document(document, vault_file)
+            for document, vault_file, _processing_run in linked
         ],
         "capabilities": _serialize_deal_capabilities(member, creation.deal.deal_type),
     }
@@ -1092,6 +1220,10 @@ async def list_deals(
         auth=auth,
         session=session,
     )
+    from cyrenza.security.deal_sharing import active_deal_shares
+
+    shared_ids = frozenset(share.deal_id for share in (await session.scalars(
+        active_deal_shares(tenant_id=auth.tenant_id, user_id=auth.user_id))).all())
     total, rows = await fetch_deal_list(
         session,
         tenant_id=auth.tenant_id,
@@ -1125,8 +1257,9 @@ async def list_deals(
         offset=offset,
         limit=limit,
         excluded_deal_ids=excluded_deal_ids,
+        shared_deal_ids=shared_ids,
     )
-    deal_ids = [deal.id for deal, _property in rows]
+    deal_ids = [deal.id for deal, _property in rows if deal.id not in shared_ids]
     signals = await deal_list_signals(
         session,
         tenant_id=auth.tenant_id,
@@ -1159,7 +1292,8 @@ async def list_deals(
                 deal,
                 property_row,
                 owners_by_id.get(deal.assigned_user_id),
-                signals.get(deal.id, {}),
+                {} if deal.id in shared_ids else signals.get(deal.id, {}),
+                shared_read=deal.id in shared_ids,
             )
             for deal, property_row in rows
         ],
@@ -1173,20 +1307,24 @@ async def get_deal(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ) -> dict[str, Any]:
-    row = await _load_deal_or_404(deal_id, auth, session)
+    row = await require_deal_access(deal_id=deal_id, auth=auth, session=session, allow_shared_read=True)
     property_row = await session.get(PropertyRow, row.property_id) if row.property_id else None
     property_rows = await _deal_property_rows(session, row)
-    member = await require_workspace_member(
-        row.workspace_id,
-        auth,
-        session,
-        min_role="viewer",
-    )
+    from cyrenza.security.deal_sharing import current_deal_share
+
+    share = await current_deal_share(session=session, tenant_id=auth.tenant_id, user_id=auth.user_id, deal_id=row.id)
+    member = None if share else await require_workspace_member(row.workspace_id, auth, session)
+    deal_result = _serialize_deal(row)
+    if share:
+        deal_result["metadata"] = {}
+    from cyrenza.models import WorkspaceRow
+    owner_context = await session.get(WorkspaceRow, row.workspace_id)
     return {
-        "deal": _serialize_deal(row),
-        "property": _serialize_property(property_row) if property_row else None,
-        "properties": [_serialize_property(prop) for prop in property_rows],
-        "capabilities": _serialize_deal_capabilities(member, row.deal_type),
+        "deal": deal_result,
+        "property": {**_serialize_property(property_row), **({"metadata": {}} if share else {})} if property_row else None,
+        "properties": [{**_serialize_property(prop), **({"metadata": {}} if share else {})} for prop in property_rows],
+        "capabilities": {**_serialize_deal_capabilities(member, row.deal_type, access_role="viewer" if share else None),
+                         "can_share": bool(owner_context and owner_context.owner_id == auth.user_id)},
     }
 
 
@@ -1556,7 +1694,11 @@ async def get_deal_activity(
     }
 
 
-@router.patch("/deals/{deal_id}", response_model=DealUpdateResponse)
+@router.patch(
+    "/deals/{deal_id}",
+    response_model=DealUpdateResponse,
+    include_in_schema=False,
+)
 async def update_deal(
     deal_id: str,
     body: DealUpdate = Body(...),
@@ -1564,7 +1706,15 @@ async def update_deal(
     session=Depends(get_session),
 ) -> dict[str, Any]:
     row = await _load_deal_or_404(deal_id, auth, session, min_role="editor")
-    changes = body.model_dump(exclude_unset=True)
+    await session.refresh(row, with_for_update=True)
+    revision = row.updated_at
+    if revision.tzinfo is None:
+        revision = revision.replace(tzinfo=UTC)
+    if revision != body.expected_updated_at:
+        raise HTTPException(409, "This Deal changed after it was opened. Reload before saving your correction.")
+    changes = body.model_dump(exclude_unset=True, exclude={"expected_updated_at"})
+    if not changes:
+        raise HTTPException(422, "No Deal correction was supplied")
     previous = {
         "name": row.name,
         "stage": row.stage,
@@ -1625,6 +1775,9 @@ async def update_deal(
     internal_lifecycle = dict(current_metadata.get("_cyrenza_lifecycle") or {})
     if "metadata" in changes:
         row.metadata_ = dict(changes.pop("metadata") or {})
+        row.metadata_.pop("_context_establishment",None)
+        if current_metadata.get("_context_establishment"):
+            row.metadata_["_context_establishment"]=current_metadata["_context_establishment"]
         if internal_lifecycle:
             row.metadata_["_cyrenza_lifecycle"] = internal_lifecycle
 
@@ -1694,7 +1847,11 @@ async def update_deal(
     }
 
 
-@router.delete("/deals/{deal_id}", status_code=204)
+@router.delete(
+    "/deals/{deal_id}",
+    status_code=204,
+    include_in_schema=False,
+)
 async def delete_empty_deal(
     deal_id: str,
     auth: AuthContext = Depends(get_current_user),
@@ -1708,6 +1865,7 @@ async def delete_empty_deal(
     """
 
     row = await _load_deal_or_404(deal_id, auth, session, min_role="admin")
+    await session.refresh(row,with_for_update=True)
     if row.status != "archived":
         raise HTTPException(409, "Archive the Deal before deleting it")
     dependency_models: dict[str, Any] = {
@@ -1761,6 +1919,23 @@ async def delete_empty_deal(
             blockers.get("professional_work", 0),
             authority_work_count,
         )
+    from cyrenza.models import Base
+    # A static list must not miss newly introduced provenance or output links.
+    # Only display metadata and the Deal's direct Property relationship are
+    # disposable with an otherwise empty context.
+    disposable={"deal_origins","deal_participants","deal_critical_dates","deal_property_links"}
+    for table in Base.metadata.tables.values():
+        if table.name in disposable:
+            continue
+        for foreign_key in table.foreign_keys:
+            if foreign_key.column.table.name!="deals":
+                continue
+            query=select(foreign_key.parent).where(foreign_key.parent==row.id).limit(1)
+            if "tenant_id" in table.c:
+                query=query.where(table.c.tenant_id==auth.tenant_id)
+            if await session.scalar(query) is not None:
+                label="professional_work" if table.name.startswith("professional_work") else table.name
+                blockers[label]=max(blockers.get(label,0),1)
     if blockers:
         raise HTTPException(
             409,
@@ -2035,6 +2210,7 @@ async def get_deal_room(
 @router.patch(
     "/deals/{deal_id}/documents/{document_id}",
     response_model=DealDocumentEnvelope,
+    include_in_schema=False,
 )
 async def update_deal_document(
     deal_id: str,
@@ -2118,7 +2294,11 @@ async def update_deal_document(
     return {"document": _serialize_deal_document(row, vault_file)}
 
 
-@router.delete("/deals/{deal_id}/documents/{document_id}", status_code=204)
+@router.delete(
+    "/deals/{deal_id}/documents/{document_id}",
+    status_code=204,
+    include_in_schema=False,
+)
 async def unlink_deal_document(
     deal_id: str,
     document_id: str,
@@ -2753,7 +2933,7 @@ def _deal_update_activity(
 
 
 def _public_deal_metadata(metadata: dict[str, Any] | None) -> dict[str, Any]:
-    return {key: value for key, value in dict(metadata or {}).items() if key != "_cyrenza_lifecycle"}
+    return {key: value for key, value in dict(metadata or {}).items() if key not in {"_cyrenza_lifecycle","_context_establishment"}}
 
 
 async def _deal_commercial_context(
@@ -3409,7 +3589,7 @@ def _serialize_deal(row: DealRow) -> dict[str, Any]:
         "metadata": _public_deal_metadata(row.metadata_),
         "created_by_user_id": row.created_by_user_id,
         "created_at": row.created_at,
-        "updated_at": row.updated_at,
+        "updated_at": row.updated_at.replace(tzinfo=UTC) if row.updated_at.tzinfo is None else row.updated_at,
     }
 
 
@@ -3418,6 +3598,7 @@ def _serialize_deal_list_item(
     property_row: PropertyRow | None,
     owner: UserRow | None,
     signals: dict[str, Any],
+    *, shared_read: bool = False,
 ) -> dict[str, Any]:
     open_material_variances = int(
         signals.get("open_material_variance_count") or 0,
@@ -3456,6 +3637,7 @@ def _serialize_deal_list_item(
     )
     return {
         **_serialize_deal(deal),
+        **({"metadata": {}} if shared_read else {}),
         "property": {
             "property_id": property_row.id,
             "name": property_row.name,
@@ -3489,53 +3671,23 @@ def _serialize_deal_list_item(
 
 def _serialize_deal_capabilities(
     member: Any,
-    deal_type: str | None = None,
+    _deal_type: str | None = None,
+    *, access_role: str | None = None,
 ) -> dict[str, Any]:
-    """Return workspace-role actions; endpoint rules remain authoritative."""
-    role = str(getattr(member, "role", None) or "owner").lower()
+    """Return only the public Deal-context actions.
+
+    Production, analysis, review and authority permissions remain enforced by
+    their owning services. They are not Deal-page controls.
+    """
+    role = str(access_role or getattr(member, "role", None) or "owner").lower()
     if role not in {"viewer", "editor", "admin", "owner"}:
         role = "viewer"
     role_rank = {"viewer": 1, "editor": 2, "admin": 3, "owner": 4}[role]
     can_edit = role_rank >= 2
-    supported_engines = {
-        "acquisition",
-        "refinance",
-        "debt_placement",
-        "development",
-        "lease_transaction",
-        "disposition",
-        "workout",
-        "asset_review",
-    }
-    underwriting_engine = deal_type if deal_type in supported_engines else None
-    underwriting_unavailable_reason = (
-        None
-        if deal_type is None or underwriting_engine is not None
-        else f"No deterministic underwriting engine is registered for {deal_type}."
-    )
-    can_run_analysis = can_edit and (deal_type is None or underwriting_engine is not None)
     return {
         "workspace_role": role,
-        "can_create_deal": can_edit,
-        "can_edit_deal": can_edit,
-        "can_manage_documents": can_edit,
-        "can_review_tables": can_edit,
-        "can_manage_diligence": can_edit,
-        "can_run_underwriting": can_run_analysis,
-        "can_review_underwriting": can_run_analysis,
-        "can_run_analysis": can_run_analysis,
-        "can_review_analysis": can_run_analysis,
-        "can_prepare_decision": can_edit and (deal_type is None or underwriting_engine is not None),
-        # These two capabilities depend on a named checkpoint assignment and
-        # the package's pinned Decision Authority rule. Deal-level workspace
-        # role alone cannot answer them truthfully.
-        "can_decide_checkpoint": None,
-        "can_finalize_decision": None,
-        "can_record_outcome": can_edit,
-        "underwriting_engine": underwriting_engine,
-        "underwriting_unavailable_reason": underwriting_unavailable_reason,
-        "analysis_title": (DEAL_ANALYSIS_TITLES.get(deal_type) if deal_type else None),
-        "decision_label": (DEAL_DECISION_LABELS.get(deal_type) if deal_type else None),
+        "can_bring_deal": can_edit,
+        "can_attach_files": can_edit,
     }
 
 

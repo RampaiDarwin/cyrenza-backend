@@ -4,6 +4,8 @@ AgentRegistry tests — load YAMLs, lookup, filtering, archetype defaults.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import yaml
 
 from cyrenza.agents.registry import ARCHETYPE_DEFAULTS, AgentRegistry
@@ -29,6 +31,16 @@ def _base_agent(**overrides) -> dict:
 
 
 class TestLoadAndCount:
+    def test_canonical_assistant_explicitly_enables_supported_reasoning(self):
+        definitions = Path(__file__).resolve().parents[1] / "cyrenza/agents/definitions"
+        reg = AgentRegistry(str(definitions))
+        reg.load()
+        assistants = reg.get_for_tenant()
+        assert [agent.agent_id for agent in assistants] == ["assistant"]
+        # Raw runtime configuration and validated defaults must not disagree.
+        assert assistants[0].spec["model"]["capability_tier"] == "advanced"
+        assert assistants[0].spec["model"]["thinking"] is True
+
     def test_loads_valid_yaml(self, tmp_path):
         _write_agent_yaml(tmp_path, "a.yaml", _base_agent())
         reg = AgentRegistry(str(tmp_path))
@@ -131,23 +143,6 @@ class TestGetForTenant:
         result = reg.get_for_tenant()
         assert len(result) == 1
         assert result[0].agent_id == "cre-agent"
-
-    def test_excludes_disabled_agents(self, tmp_path):
-        _write_agent_yaml(tmp_path, "a.yaml", _base_agent(
-            agent_id="keep-me", industry="commercial_real_estate",
-        ))
-        _write_agent_yaml(tmp_path, "b.yaml", _base_agent(
-            agent_id="drop-me", industry="commercial_real_estate",
-        ))
-
-        reg = AgentRegistry(str(tmp_path))
-        reg.load()
-
-        result = reg.get_for_tenant(
-            disabled_agents=["drop-me"],
-        )
-        assert len(result) == 1
-        assert result[0].agent_id == "keep-me"
 
 class TestInactiveAgentsExcluded:
     def test_inactive_status_skipped(self, tmp_path):

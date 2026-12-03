@@ -1,6 +1,34 @@
 # Cyrenza Platform Lifecycle
 
-Status: authoritative product and engineering contract.
+Status: historical record; superseded. Do not implement the lifecycle below.
+
+The canonical authority is [the product constitution](cyrenza_product_constitution.md).
+The old shared-workspace model below is retained only to explain historical
+records. It does not authorize creation, switching, membership, automatic
+access grants, or movement of data.
+
+The current lifecycle is:
+
+1. Cyrenza provisions a firm and invites its nominated owner using the firm's
+   configured identity arrangement. The governed firm-knowledge store is
+   internal, not a shared workspace that employees enter.
+2. The firm grants its professionals access. Each professional signs in to one
+   account; private storage is provisioned automatically, without a personal
+   workspace setup or switching experience.
+3. A professional gives the Assistant an instruction, with authorized material
+   when relevant. Ordinary answers, tables and documents are saved and usable
+   without acceptance or transaction-approval steps.
+4. Existing Deals provide durable commercial context. Colleagues receive only
+   deliberately shared Deal evidence and results under explicit permissions;
+   private conversations and unrelated Vault files are not implicitly included.
+5. Suspension or departure revokes access and credentials. Shared authorship,
+   historical decisions and required firm records remain subject to the actual
+   retention policy, with deliberate reassignment where required.
+6. Changes to official firm guidance, access, external sends and destructive
+   operations retain their specific authorization boundaries. These are not
+   mandatory production stages.
+
+## Historical lifecycle (not current product instructions)
 
 ## 1. Firm, user, and workspace constitution
 

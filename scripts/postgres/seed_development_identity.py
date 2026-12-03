@@ -23,9 +23,9 @@ _INVITATION_ID = "2a3f8e89-7d79-4c02-ae55-bad5d15dc6a1"
 
 
 async def _seed() -> None:
-    database_url = os.environ.get("WORKER_DATABASE_URL", "")
+    database_url = os.environ.get("PLATFORM_DATABASE_URL", "")
     if "postgresql" not in database_url:
-        raise SystemExit("WORKER_DATABASE_URL must be a PostgreSQL URL")
+        raise SystemExit("PLATFORM_DATABASE_URL must be a PostgreSQL URL")
     if make_url(database_url).database != _ALLOWED_DATABASE:
         raise SystemExit(
             f"Refusing to seed any database except {_ALLOWED_DATABASE}"

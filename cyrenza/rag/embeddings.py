@@ -102,7 +102,7 @@ def _resolve_provider() -> _EmbedProvider:
     # default: openai
     return _EmbedProvider(
         "openai",
-        None,
+        "https://api.openai.com/v1",
         s.openai_api_key or "",
         s.embedding_model,
         s.embedding_dimensions,
@@ -145,52 +145,100 @@ def _get_bedrock_client():
     global _bedrock_client
     if _bedrock_client is None:
         import boto3
+        from botocore.config import Config
 
         _bedrock_client = boto3.client(
             "bedrock-runtime",
             region_name=get_settings().aws_region or "us-east-1",
+            config=Config(retries={"total_max_attempts": 1}, connect_timeout=10, read_timeout=30),
         )
     return _bedrock_client
 
 
-def _bedrock_embed_one(p: _EmbedProvider, text: str) -> list[float]:
+def _bedrock_embed_one(client: Any, p: _EmbedProvider, text: str) -> tuple[dict, str | None]:
     import json as _json
 
     body = {"inputText": text, "dimensions": p.dimensions, "normalize": True}
-    resp = _get_bedrock_client().invoke_model(
+    resp = client.invoke_model(
         modelId=p.model,
         contentType="application/json",
         accept="application/json",
         body=_json.dumps(body),
     )
-    return _json.loads(resp["body"].read())["embedding"]
+    try:
+        payload = _json.loads(resp["body"].read())
+    finally:
+        resp["body"].close()
+    return payload, resp.get("ResponseMetadata", {}).get("RequestId")
 
-
-def _bedrock_embed_batch(p: _EmbedProvider, texts: list[str]) -> list[list[float]]:
-    return [_bedrock_embed_one(p, t) for t in texts]
 
 
 async def _bedrock_embed_batch_async(
-    p: _EmbedProvider, texts: list[str], concurrency: int = 8
+    p: _EmbedProvider, texts: list[str], purpose: str, data_class: str, concurrency: int = 8
 ) -> list[list[float]]:
     """boto3 is sync — fan the per-text calls across a small thread pool so bulk
     indexing isn't serialised on network latency."""
     import asyncio
 
+    from cyrenza.llm.usage import metered_call
+    from cyrenza.security.model_release import authorize_model_release
+
     sem = asyncio.Semaphore(concurrency)
 
     async def one(t: str) -> list[float]:
         async with sem:
-            return await asyncio.to_thread(_bedrock_embed_one, p, t)
+            client = _get_bedrock_client()
+            decision = _authorize_embedding(p, client, purpose, data_class)
+            decision = await authorize_model_release(decision, p.model)
+            payload, _ = await metered_call(
+                decision, p.model,
+                lambda: asyncio.to_thread(_bedrock_embed_one, client, p, t),
+                usage_of=lambda result: _embedding_usage(result[0].get("inputTextTokenCount")),
+                request_id_of=lambda result: result[1],
+                reservation_units={"input_tokens":len(t.encode("utf-8"))+512,"output_tokens":0,
+                    "cache_read_tokens":0,"cache_write_tokens":0,"requests":1},
+            )
+            return payload["embedding"]
 
-    return list(await asyncio.gather(*(one(t) for t in texts)))
+    # Cancel unstarted siblings on failure. Started calls retain independent
+    # receipts, including unknown usage when a thread outlives cancellation.
+    # supervised: gather awaits every child; finally cancels and drains unfinished children.
+    tasks = [asyncio.create_task(one(t)) for t in texts]
+    try:
+        return list(await asyncio.gather(*tasks))
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
-def _client(p: _EmbedProvider, *, is_async: bool):
+def _client(p: _EmbedProvider):
     import openai
 
-    cls = openai.AsyncOpenAI if is_async else openai.OpenAI
-    return cls(api_key=p.api_key, base_url=p.base_url)
+    return openai.AsyncOpenAI(api_key=p.api_key, base_url=p.base_url, max_retries=0)
+
+
+def _embedding_usage(tokens: Any) -> dict[str, int] | None:
+    if type(tokens) is not int or tokens < 0:
+        return None
+    return {"input_tokens": tokens, "output_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0}
+
+
+def _authorize_embedding(p: _EmbedProvider, client: Any, purpose: str, data_class: str):
+    from cyrenza.security.ai_egress import LOCAL_ENVIRONMENTS, authorize_ai_egress, endpoint_region
+
+    if get_settings().environment in LOCAL_ENVIRONMENTS:
+        endpoint, region = "", "local"
+    elif p.name == "bedrock":
+        endpoint, region = str(client.meta.endpoint_url), str(client.meta.region_name)
+    else:
+        endpoint = str(client.base_url)
+        region = endpoint_region(endpoint)
+    return authorize_ai_egress(
+        provider="google" if p.name == "gemini" else p.name,
+        endpoint=endpoint, region=region, purpose=purpose, data_class=data_class,
+    )
 
 
 def _request_kwargs(p: _EmbedProvider, batch: list[str]) -> dict[str, Any]:
@@ -210,37 +258,24 @@ def _get_cache() -> Any:
 
 
 def _cache_key(text: str) -> str:
-    # Provider-scoped so a provider switch doesn't serve stale-dimension vectors.
+    from cyrenza.db import get_current_tenant
+
     p = _resolve_provider()
-    return hashlib.sha256(f"{p.name}:{p.model}:{text}".encode()).hexdigest()[:24]
+    settings = get_settings()
+    scope = (
+        get_current_tenant(), p.name, p.base_url, p.model, p.dimensions,
+        settings.aws_region, settings.ai_egress_policy_json,
+    )
+    return hashlib.sha256(f"{scope!r}:{text}".encode()).hexdigest()
 
 
-def embed_batch(texts: list[str]) -> list[list[float]]:
-    """Embed multiple texts via the configured provider. Returns vectors."""
-    if not texts:
-        return []
-    p = _resolve_provider()
-    if not p.api_key:
-        raise _missing_key_error(p)
-    if p.name == "bedrock":
-        return _bedrock_embed_batch(p, texts)
-    client = _client(p, is_async=False)
-    try:
-        out: list[list[float]] = []
-        for i in range(0, len(texts), _BATCH_SIZE):
-            resp = client.embeddings.create(
-                **_request_kwargs(p, texts[i:i + _BATCH_SIZE])
-            )
-            out.extend(item.embedding for item in resp.data)
-        return out
-    finally:
-        # Embedding clients are request-scoped. Their underlying HTTP
-        # transports must be closed deterministically under ingestion and
-        # retrieval load rather than left to garbage collection.
-        client.close()
 
-
-async def async_embed_batch(texts: list[str]) -> list[list[float]]:
+async def async_embed_batch(
+    texts: list[str],
+    *,
+    egress_purpose: str = "embedding",
+    egress_data_class: str = "vault_evidence",
+) -> list[list[float]]:
     """Async embed multiple texts via the configured provider."""
     if not texts:
         return []
@@ -248,13 +283,28 @@ async def async_embed_batch(texts: list[str]) -> list[list[float]]:
     if not p.api_key:
         raise _missing_key_error(p)
     if p.name == "bedrock":
-        return await _bedrock_embed_batch_async(p, texts)
-    client = _client(p, is_async=True)
+        return await _bedrock_embed_batch_async(p, texts, egress_purpose, egress_data_class)
+    from cyrenza.llm.usage import metered_call
+    from cyrenza.security.model_release import authorize_model_release
+
+    client = _client(p)
     try:
         out: list[list[float]] = []
         for i in range(0, len(texts), _BATCH_SIZE):
-            resp = await client.embeddings.create(
-                **_request_kwargs(p, texts[i:i + _BATCH_SIZE])
+            decision = _authorize_embedding(p, client, egress_purpose, egress_data_class)
+            decision = await authorize_model_release(decision, p.model)
+            batch = texts[i:i + _BATCH_SIZE]
+
+            async def send(batch: list[str] = batch):
+                return await client.embeddings.create(**_request_kwargs(p, batch))
+
+            resp = await metered_call(
+                decision, p.model,
+                send,
+                usage_of=lambda result: _embedding_usage(getattr(getattr(result, "usage", None), "prompt_tokens", None)),
+                request_id_of=lambda result: getattr(result, "_request_id", None),
+                reservation_units={"input_tokens":sum(len(text.encode("utf-8"))+512 for text in batch),
+                    "output_tokens":0,"cache_read_tokens":0,"cache_write_tokens":0,"requests":1},
             )
             out.extend(item.embedding for item in resp.data)
         return out
@@ -262,23 +312,22 @@ async def async_embed_batch(texts: list[str]) -> list[list[float]]:
         await client.close()
 
 
-def embed_text(text: str) -> list[float]:
-    """Embed a single text string (cached)."""
-    cache = _get_cache()
-    key = _cache_key(text)
-    if key in cache:
-        return cache[key]
-    result = embed_batch([text])[0]
-    cache[key] = result
-    return result
 
-
-async def async_embed_text(text: str) -> list[float]:
+async def async_embed_text(
+    text: str,
+    *,
+    egress_purpose: str = "retrieval",
+    egress_data_class: str = "vault_evidence",
+) -> list[float]:
     """Async embed a single text string (cached)."""
     cache = _get_cache()
     key = _cache_key(text)
     if key in cache:
         return cache[key]
-    result = (await async_embed_batch([text]))[0]
+    result = (await async_embed_batch(
+        [text],
+        egress_purpose=egress_purpose,
+        egress_data_class=egress_data_class,
+    ))[0]
     cache[key] = result
     return result

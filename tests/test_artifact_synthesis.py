@@ -731,7 +731,7 @@ class TestShouldRunSynthesis:
 
 class TestGlobalPromptInjection:
     def test_system_prompt_steers_agent_to_findings_model(self):
-        """Professional files enter the governed production spine."""
+        """Ordinary files save automatically; required evidence checks remain."""
         from cyrenza.pipeline.prompt import build_system_prompt
 
         spec = {
@@ -744,6 +744,7 @@ class TestGlobalPromptInjection:
         out = build_system_prompt(spec)
         lowered = out.lower()
         assert "professional production" in lowered
-        assert "acceptance requirements" in lowered
+        assert "result saves automatically" in lowered
+        assert "no acceptance ceremony" in lowered
         assert "evaluation findings" in lowered
         assert "placeholder" in lowered

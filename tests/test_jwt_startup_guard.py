@@ -14,6 +14,7 @@ Unrecognised environment strings now enforce (deny-by-default).
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
 import pytest
@@ -59,6 +60,27 @@ class _FakeSettings:
     metrics_allow_unauthenticated: bool = False
     metrics_tenant_hash_secret: str = "metrics-hmac-secret"
     require_weaviate_at_startup: bool = True
+    ai_egress_policy_json: str = json.dumps({
+        "tenants": {
+            "test-firm": {
+                "providers": {
+                    "bedrock": {
+                        "regions": ["eu-west-1"],
+                        "endpoints": ["https://bedrock-runtime.eu-west-1.amazonaws.com"],
+                        "zero_training": True,
+                        "max_retention_days": 0,
+                        "contract_reference": "enterprise-contract-1",
+                        "data_classes": [
+                            "authorized_professional_context",
+                            "vault_evidence",
+                            "public_research_query",
+                            "operational_probe",
+                        ],
+                    },
+                },
+            },
+        },
+    })
 
 
 class TestNoOpInLocalEnvironments:
@@ -79,10 +101,21 @@ class TestDeployedEnvironmentsEnforce:
         with pytest.raises(RuntimeError):
             assert_production_secrets_configured(s)
 
-    @pytest.mark.parametrize("env", ["staging", "pilot"])
+    @pytest.mark.parametrize("env", ["staging"])
     def test_strong_secrets_pass(self, env):
         s = _FakeSettings(environment=env)
         assert_production_secrets_configured(s)
+
+    @pytest.mark.parametrize("env",["prod","production-us","pilot",""])
+    def test_alias_cannot_evade_customer_release_gate(self,env):
+        with pytest.raises(RuntimeError,match="unknown aliases"):
+            assert_production_secrets_configured(_FakeSettings(environment=env))
+
+    def test_missing_ai_egress_policy_refuses_deployed_boot(self):
+        with pytest.raises(RuntimeError, match="AI_EGRESS_POLICY_JSON"):
+            assert_production_secrets_configured(
+                _FakeSettings(ai_egress_policy_json="")
+            )
 
     def test_real_customer_production_requires_release_evidence(self):
         with pytest.raises(RuntimeError) as exc:

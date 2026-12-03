@@ -10,6 +10,11 @@ from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
 
 class VaultFetchFileTool(BaseTool):
+    def authorization_requirement(self, args: dict[str, Any]):
+        from cyrenza.tools.authorization import ToolAuthorizationRequirement
+
+        return ToolAuthorizationRequirement("viewer", "read", allow_shared_read=True)
+
     @property
     def name(self) -> str:
         return "vault_fetch_file"
@@ -102,10 +107,12 @@ class VaultFetchFileTool(BaseTool):
                     code=ErrorCode.PERMISSION,
                 )
             if file_row.workspace_id != ctx.workspace_id:
-                return ToolResult.error(
-                    f"Access denied to file: {file_id}",
-                    code=ErrorCode.PERMISSION,
-                )
+                from cyrenza.vault.acl import authorized_vault_file
+
+                file_row = await authorized_vault_file(tenant_id=ctx.tenant_id, user_id=ctx.user_id,
+                                                       file_id=file_id, db=ctx.db, tenant_role=ctx.tenant_role)
+                if file_row is None:
+                    return ToolResult.error("File not available.", code=ErrorCode.PERMISSION)
             if not is_row_user_visible(file_row):
                 return ToolResult.error(
                     f"File not found: {file_id}", code=ErrorCode.NOT_FOUND,
@@ -179,17 +186,37 @@ class VaultFetchFileTool(BaseTool):
     async def _single_file_mode(
         self, file_row: VaultFileRow, args: dict[str, Any],
     ) -> ToolResult:
-        from cyrenza.vault.reader import read_file_content
+        from cyrenza.vault.reader import VaultEvidenceQualityError, read_file_content
         from cyrenza.vault.storage import get_download_url
 
         max_chars = int(args.get("max_chars", 50000))
         offset = int(args.get("offset", 0))
 
-        content = await read_file_content(
-            storage_path=file_row.storage_path,
-            document_type=file_row.document_type,
-            pages=args.get("pages"),
-        )
+        try:
+            content = await read_file_content(
+                storage_path=file_row.storage_path,
+                document_type=file_row.document_type,
+                pages=args.get("pages"),
+                storage_backend=file_row.storage_backend,
+            )
+        except VaultEvidenceQualityError as exc:
+            return ToolResult(
+                is_error=True, error_code=ErrorCode.VALIDATION,
+                error_message=(f"{file_row.filename} has unreadable or low-confidence content on page(s) "
+                               + ", ".join(map(str, exc.page_numbers))
+                               + ". Supply a clearer copy of those pages before relying on the document."),
+                data={"file_id": file_row.id, "filename": file_row.filename,
+                      "retrieval_state": "failed", "unreadable_pages": exc.page_numbers},
+                effect_not_started=True,
+            )
+        if not content.strip():
+            return ToolResult(
+                is_error=True, error_code=ErrorCode.VALIDATION,
+                error_message=(f"No readable text could be extracted from {file_row.filename}. "
+                               "Supply a clearer or text-readable copy before relying on its contents."),
+                data={"file_id": file_row.id, "filename": file_row.filename, "retrieval_state": "failed"},
+                effect_not_started=True,
+            )
         total_chars = len(content)
         if offset > 0:
             content = content[offset:]

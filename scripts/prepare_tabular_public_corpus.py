@@ -93,7 +93,50 @@ def _write_controlled_execution_manifest(
                 "asset_class": "office",
                 "effective_date": "2004-06-11",
                 "conditions": ["digital", "mixed_layout", "table_heavy", "large"],
-                "expected": {"document_kind": "lease", "fields": []},
+                "expected": {
+                    "document_kind": "lease",
+                    "fields": [
+                        {
+                            "canonical_key": "lease.landlord",
+                            "value": "AMB Property, L.P.",
+                            "source_node_id": "paragraph:6",
+                        },
+                        {
+                            "canonical_key": "lease.tenant_name",
+                            "value": "Nuance Communications, Inc.",
+                            "source_node_id": "paragraph:15",
+                        },
+                        {
+                            "canonical_key": "lease.premises",
+                            "value": "Approximately 33,972 rentable square feet as shown on Exhibit A",
+                            "source_node_id": "paragraph:19",
+                        },
+                        {
+                            "canonical_key": "lease.commencement_date",
+                            "value": "2004-07-01",
+                            "source_node_id": "paragraph:26",
+                        },
+                        {
+                            "canonical_key": "lease.expiration_date",
+                            "value": "2009-08-14",
+                            "source_node_id": "paragraph:26",
+                        },
+                        *[
+                            {
+                                "canonical_key": "lease.base_rent",
+                                "value": value,
+                                "source_node_id": node,
+                            }
+                            for value, node in (
+                                (28723.0, "paragraph:27"),
+                                (29585.0, "paragraph:29"),
+                                (30475.0, "paragraph:30"),
+                                (31387.0, "paragraph:31"),
+                                (32328.0, "paragraph:32"),
+                            )
+                        ],
+                    ],
+                },
             },
             {
                 "id": "controlled-nuance-willow-rent-roll-2008",
@@ -108,7 +151,36 @@ def _write_controlled_execution_manifest(
                 "asset_class": "office",
                 "effective_date": "2008-09-30",
                 "conditions": ["digital", "table_heavy", "conflicting"],
-                "expected": {"document_kind": "rent_roll", "fields": []},
+                "expected": {
+                    "document_kind": "rent_roll",
+                    "fields": [
+                        {
+                            "canonical_key": "lease.tenant_name",
+                            "value": "Nuance Communications, Inc.",
+                            "source_node_id": "table:1:row:2:cell:2",
+                        },
+                        {
+                            "canonical_key": "lease.suite",
+                            "value": "1380 Willow Road, Menlo Park, CA 94025",
+                            "source_node_id": "table:1:row:2:cell:3",
+                        },
+                        {
+                            "canonical_key": "lease.rentable_area",
+                            "value": 33972,
+                            "source_node_id": "table:1:row:2:cell:4",
+                        },
+                        {
+                            "canonical_key": "lease.base_rent_monthly",
+                            "value": 31387.0,
+                            "source_node_id": "table:1:row:2:cell:5",
+                        },
+                        {
+                            "canonical_key": "lease.expiration_date",
+                            "value": "2009-06-30",
+                            "source_node_id": "table:1:row:2:cell:6",
+                        },
+                    ],
+                },
             },
         ],
     }

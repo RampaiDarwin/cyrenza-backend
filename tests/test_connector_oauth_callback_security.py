@@ -135,9 +135,13 @@ async def test_callback_binds_tenant_before_storing_credentials(
     monkeypatch,
 ):
     from cyrenza import db
+    from cyrenza.config import get_settings
     from cyrenza.connectors import crypto, oauth
     from cyrenza.models import ConnectorConfigRow
     from cyrenza.routers import connectors
+
+    monkeypatch.setattr(get_settings(), "google_oauth_client_id", "controlled-client")
+    monkeypatch.setattr(get_settings(), "google_oauth_client_secret", "controlled-secret")
 
     tenant, user, workspace = await _seed_callback_principal(
         db_session,

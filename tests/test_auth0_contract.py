@@ -89,6 +89,50 @@ def test_valid_token_requires_and_returns_organization(auth0_signing_material):
     assert claims.permissions == ("deals:read",)
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method,path,allowed", [
+    ("GET","/v1/users/me",True),
+    ("GET","/v1/users/me/deletion-status",True),
+    ("POST","/v1/users/me/cancel-deletion",True),
+    ("POST","/v1/chat/completions",False),
+    ("POST","/v1/workspaces",False),
+    ("PUT","/v1/users/me",False),
+])
+async def test_pending_auth0_deletion_can_be_cancelled_without_reopening_work(
+    test_client,monkeypatch,auth0_signing_material,method,path,allowed,
+):
+    from unittest.mock import AsyncMock
+
+    from starlette.requests import Request
+
+    from cyrenza.auth.auth0 import authenticate_auth0_request
+    from cyrenza.models import TenantRow, UserRow, WorkspaceRow
+
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as db:
+        db.add(TenantRow(id="deleting-auth0-firm", name="Deleting firm", slug="deleting-auth0-firm",
+                         auth0_org_id="org_firm_1"))
+        await db.flush()
+        db.add(UserRow(id="deleting-auth0-user",tenant_id="deleting-auth0-firm",email="analyst@example.com",
+            external_id="auth0|user-1",identity_provider="auth0",role="user",status="deletion_pending"))
+        await db.commit()
+    private_key,jwks = auth0_signing_material
+    monkeypatch.setattr("cyrenza.auth.auth0.get_settings",lambda:_Settings())
+    monkeypatch.setattr("cyrenza.auth.auth0._jwks_cache.get",AsyncMock(return_value=jwks))
+    monkeypatch.setattr("cyrenza.db.get_identity_session_factory",lambda:factory)
+    request = Request({"type":"http","method":method,"path":path,"headers":[]})
+    if allowed:
+        auth = await authenticate_auth0_request(_token(private_key),request)
+        assert auth.user_id == "deleting-auth0-user"
+    else:
+        with pytest.raises(HTTPException) as denied:
+            await authenticate_auth0_request(_token(private_key),request)
+        assert denied.value.status_code == 403
+    async with factory() as db:
+        assert (await db.get(UserRow,"deleting-auth0-user")).status == "deletion_pending"
+        assert await db.scalar(select(WorkspaceRow.id).where(WorkspaceRow.owner_id=="deleting-auth0-user")) is None
+
+
 def test_namespaced_identity_profile_is_normalized(auth0_signing_material):
     private_key, jwks = auth0_signing_material
     claims = validate_auth0_token(
@@ -242,10 +286,6 @@ async def test_pending_invitation_provisions_auth0_identity(
         role="member",
         invited_by=inviter.id,
         token="invitation-token",
-        workspace_assignments=[{
-            "workspace_id": workspace.id,
-            "role": "editor",
-        }],
         expires_at=datetime.now(UTC) + timedelta(days=1),
     )
     db_session.add(invitation)
@@ -287,7 +327,7 @@ async def test_pending_invitation_provisions_auth0_identity(
     assert "identity.provisioned" in events
     assert "identity.profile_synced" in events
     assert "identity.personal_workspace_provisioned" in events
-    assert "identity.shared_workspace_membership_provisioned" in events
+    assert "identity.shared_workspace_membership_provisioned" not in events
     personal_workspace = (await db_session.execute(
         select(WorkspaceRow).where(
             WorkspaceRow.tenant_id == tenant.id,
@@ -302,8 +342,7 @@ async def test_pending_invitation_provisions_auth0_identity(
             WorkspaceMemberRow.user_id == user.id,
         )
     )).scalar_one_or_none()
-    assert membership is not None
-    assert membership.role == "editor"
+    assert membership is None
     clear_current_tenant()
 
 

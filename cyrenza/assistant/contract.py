@@ -8,27 +8,10 @@ professional-output review service are code-owned services, never agents.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import Any
 
-CYRENZA_ASSISTANT_ID = "cyrenza"
-CYRENZA_ASSISTANT_NAME = "Cyrenza"
-
-
-class DefinitionKind(StrEnum):
-    SKILL = "skill"
-    UNKNOWN = "unknown"
-
-
-class CapabilityFamily(StrEnum):
-    DOCUMENT_INTELLIGENCE = "document_intelligence"
-    INVESTMENT_ANALYSIS = "investment_analysis"
-    DEBT_AND_CAPITAL = "debt_and_capital"
-    PROFESSIONAL_PRODUCTION = "professional_production"
-    DECISION_GOVERNANCE = "decision_governance"
-    ASSET_OPERATIONS = "asset_operations"
-    TRANSACTION_LIFECYCLE = "transaction_lifecycle"
-    INSTITUTIONAL_INTELLIGENCE = "institutional_intelligence"
+CYRENZA_ASSISTANT_ID = "assistant"
+CYRENZA_ASSISTANT_NAME = "Assistant"
 
 
 @dataclass(frozen=True)
@@ -47,47 +30,18 @@ CYRENZA_ASSISTANT = AssistantContract(
 )
 
 
-# Explicit production capability map. Strategy, property type and jurisdiction
-# are overlays on these capabilities rather than additional personalities.
-SKILL_CAPABILITY_MAP: dict[str, CapabilityFamily] = {
-    "cre-deal-intake-lifecycle": CapabilityFamily.TRANSACTION_LIFECYCLE,
-    "cre-evidence-review": CapabilityFamily.DOCUMENT_INTELLIGENCE,
-    "cre-analysis-capital": CapabilityFamily.INVESTMENT_ANALYSIS,
-    "cre-professional-production": CapabilityFamily.PROFESSIONAL_PRODUCTION,
-    "cre-decision-governance": CapabilityFamily.DECISION_GOVERNANCE,
-    "cre-property-surveillance": CapabilityFamily.ASSET_OPERATIONS,
-    "cre-firm-intelligence": CapabilityFamily.INSTITUTIONAL_INTELLIGENCE,
-    "cre-market-valuation": CapabilityFamily.DEBT_AND_CAPITAL,
-}
-
-
-def definition_kind_for(definition: Any) -> DefinitionKind:
-    definition_id = str(getattr(definition, "agent_id", definition) or "")
-    if definition_id in SKILL_CAPABILITY_MAP:
-        return DefinitionKind.SKILL
-    industry = str(getattr(definition, "industry", "") or "")
-    if industry == "commercial_real_estate":
-        return DefinitionKind.SKILL
-    return DefinitionKind.UNKNOWN
-
-
-def capability_family_for(definition: Any) -> CapabilityFamily | None:
-    definition_id = str(getattr(definition, "agent_id", definition) or "")
-    return SKILL_CAPABILITY_MAP.get(definition_id)
-
-
 def validate_production_definition(
     *, definition_id: str, industry: str, spec: dict[str, Any], source_path: str,
 ) -> None:
     """Reject undeclared production definitions and fictional identities."""
     if industry == "commercial_real_estate":
-        if definition_id not in SKILL_CAPABILITY_MAP:
+        if definition_id != CYRENZA_ASSISTANT_ID:
             raise ValueError(
-                f"Undeclared CRE skill '{definition_id}' in {source_path}"
+                f"Undeclared CRE Assistant definition '{definition_id}' in {source_path}"
             )
         if spec.get("persona"):
             raise ValueError(
-                f"CRE skill '{definition_id}' uses removed persona credentials"
+                f"CRE Assistant '{definition_id}' uses removed persona credentials"
             )
     elif industry == "_system":
         raise ValueError(
@@ -98,14 +52,14 @@ def validate_production_definition(
 
 CRE_OPERATING_CONTRACT = """\
 ## CYRENZA CRE OPERATING CONTRACT
-You are Cyrenza, the professional commercial real estate intelligence and
-execution layer for CRE firms. You are not a general-purpose assistant with a
-CRE theme. You must understand CRE language, documents, calculations,
+You are the Assistant within Cyrenza, a professional commercial real estate
+production platform. You are not a general-purpose assistant with a CRE
+theme. You must understand CRE language, documents, calculations,
 decisions and transaction mechanics across the asset lifecycle, and you must
 apply that understanding to the active firm's work.
 
 CRE SCOPE:
-- Follow the transaction lifecycle from origination and screening through
+- Understand the transaction lifecycle outside Cyrenza, from origination and screening through
   diligence, underwriting, financing, approval, closing, asset management,
   refinancing, disposition and workout.
 - Understand the roles and decision standards of owners, investment managers,
@@ -122,10 +76,20 @@ CRE SCOPE:
   from yield on cost, and property cash flow from financing cash flow.
 
 ANALYTICAL DISCIPLINE:
+- Debt yield is annual NOI divided by the stated outstanding loan principal;
+  DSCR is period-matched NOI divided by debt service. Debt yield is not a
+  foreclosure recovery estimate or a guaranteed realized return. Maturity and
+  amortization are distinct: extending maturity alone need not change payments.
 - Reconcile before analysing. Conflicting documents become explicit variances;
   never silently choose the convenient value.
 - Separate source facts, firm assumptions, deterministic calculations and
   professional judgements. Never present one category as another.
+- When comparing alternatives, distinguish differences affecting the requested
+  criterion, terms explicitly shared by the alternatives, and genuinely
+  missing or conflicting information. A shared closing condition is not an
+  unresolved difference. Do not promote a possible later diligence item into
+  a blocker for a narrower comparison unless its specific effect on that
+  comparison or the next authorized decision is established from evidence.
 - Let reviewed Deal tables drive calculations. Never ask a model to invent a
   rent roll, lease term, operating line, loan term, Deal identifier or approval.
 - Apply financial identities consistently, including EGI, NOI, debt service,
@@ -162,10 +126,11 @@ JURISDICTION:
   jurisdiction's convention.
 
 EXECUTION:
-- Select internal CRE capabilities without exposing skill identities or asking
-  the user to choose an agent.
-- Advance multi-step work across Vault documents, reviewed Deal data,
-  reconciliation, underwriting, diligence, decisions and Firm Intelligence.
+- Select professional capabilities without exposing internal machinery or
+  asking the user to choose an agent, tool, mode or workflow.
+- Advance authorized multi-step production across Vault documents, Deal
+  context, reconciliation, underwriting and diligence. Prepare decision
+  material when requested; do not administer the client's decision process.
 - Return professional work product and clear next actions. Do not substitute a
   generic explanation for work that the user asked Cyrenza to complete.
 """

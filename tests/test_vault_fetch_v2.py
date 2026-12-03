@@ -82,6 +82,52 @@ async def test_file_single_file_mode(db_session, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('content', ['', ' \n\t '])
+async def test_empty_extraction_is_a_failed_read_not_citable_evidence(db_session, monkeypatch, content):
+    await _seed_file(db_session, fid='unreadable', indexed=False)
+    monkeypatch.setattr('cyrenza.tools.tool_audit.record_invocation', AsyncMock())
+    monkeypatch.setattr('cyrenza.vault.reader.read_file_content', AsyncMock(return_value=content))
+    download = AsyncMock(return_value='/download/unreadable')
+    monkeypatch.setattr('cyrenza.vault.storage.get_download_url', download)
+    result = await VaultFetchFileTool().execute({'file_id': 'unreadable'}, _ctx(db_session))
+    assert result.is_error
+    assert result.data['retrieval_state'] == 'failed'
+    assert 'clearer' in result.error_message
+    assert 'content' not in result.data
+    assert '[SRC:' not in str(result.data)
+    download.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_unsafe_page_read_returns_exact_recovery_without_citing_its_text(db_session, monkeypatch):
+    from cyrenza.vault.reader import VaultEvidenceQualityError
+
+    await _seed_file(db_session, fid='unsafe-pages', indexed=False)
+    monkeypatch.setattr('cyrenza.tools.tool_audit.record_invocation', AsyncMock())
+    monkeypatch.setattr('cyrenza.vault.reader.read_file_content', AsyncMock(side_effect=VaultEvidenceQualityError([2, 4])))
+    download = AsyncMock()
+    monkeypatch.setattr('cyrenza.vault.storage.get_download_url', download)
+    result = await VaultFetchFileTool().execute({'file_id': 'unsafe-pages'}, _ctx(db_session))
+    assert result.is_error and result.data['retrieval_state'] == 'failed'
+    assert result.data['unreadable_pages'] == [2, 4]
+    assert 'clearer copy' in result.error_message
+    assert 'content' not in result.data
+    download.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_offset_past_end_is_not_misreported_as_unreadable(db_session, monkeypatch):
+    await _seed_file(db_session, fid='end-of-readable')
+    monkeypatch.setattr('cyrenza.tools.tool_audit.record_invocation', AsyncMock())
+    monkeypatch.setattr('cyrenza.vault.reader.read_file_content', AsyncMock(return_value='Readable lender proposal'))
+    monkeypatch.setattr('cyrenza.vault.storage.get_download_url', AsyncMock(return_value='/download/readable'))
+    result = await VaultFetchFileTool().execute({'file_id': 'end-of-readable', 'offset': 200}, _ctx(db_session))
+    assert not result.is_error
+    assert result.data['total_chars'] == len('Readable lender proposal')
+    assert result.data['has_more'] is False
+
+
+@pytest.mark.asyncio
 async def test_file_tabular_mode_for_csv(db_session, monkeypatch):
     await _seed_file(db_session, fid="f-csv", doc_type="csv")
     monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation",
@@ -178,6 +224,48 @@ async def test_chunks_missing_query_400(db_session, monkeypatch):
     result = await tool.execute({"file_id": "c-miss"}, _ctx(db_session))
     assert result.is_error
     assert "query is required" in (result.error_message or "")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure_at", ["embedding", "search", "wrong_source"])
+async def test_document_question_never_reports_retrieval_failure_as_empty(db_session, monkeypatch, failure_at):
+    from types import SimpleNamespace
+
+    from cyrenza.tools.vault_evidence import VaultEvidenceTool
+
+    await _seed_file(db_session, fid="question-file", doc_type="pdf", indexed=True)
+    monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation", AsyncMock())
+    embed = AsyncMock(return_value=[0.1])
+    if failure_at == "embedding":
+        embed.side_effect = RuntimeError("private provider response")
+    search = AsyncMock(return_value=[{"source_id": "another-file", "chunk_id": "wrong", "content": "Must not cite"}])
+    if failure_at == "search":
+        search.side_effect = RuntimeError("private provider response")
+    monkeypatch.setattr("cyrenza.tools.vault.chunk_select.async_embed_text", embed)
+    monkeypatch.setattr("cyrenza.tools.vault.chunk_select.get_vector_store",
+        AsyncMock(return_value=SimpleNamespace(search=search)))
+    result = await VaultEvidenceTool().safe_execute({"instruction": "Establish the lease expiry",
+        "query": "Lease expiry", "file_ids": ["question-file"]}, _ctx(db_session))
+    assert result.is_error
+    assert result.data["retrieval_state"] == "failed"
+    assert "private provider response" not in str(result)
+    assert "Must not cite" not in str(result)
+    assert "does not establish" in result.error_message
+
+
+@pytest.mark.asyncio
+async def test_successful_document_search_with_no_matches_is_explicitly_empty(db_session, monkeypatch):
+    from types import SimpleNamespace
+
+    await _seed_file(db_session, fid="empty-search", indexed=True)
+    monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation", AsyncMock())
+    monkeypatch.setattr("cyrenza.tools.vault.chunk_select.async_embed_text", AsyncMock(return_value=[0.1]))
+    monkeypatch.setattr("cyrenza.tools.vault.chunk_select.get_vector_store",
+        AsyncMock(return_value=SimpleNamespace(search=AsyncMock(return_value=[]))))
+    monkeypatch.setattr("cyrenza.vault.storage.get_download_url", AsyncMock(return_value="/controlled"))
+    result = await VaultFetchChunksTool().safe_execute({"file_id": "empty-search", "query": "rare clause"}, _ctx(db_session))
+    assert not result.is_error and result.data["retrieval_state"] == "empty"
+    assert result.data["chunks"] == []
 
 
 @pytest.mark.asyncio

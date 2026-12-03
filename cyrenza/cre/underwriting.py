@@ -40,6 +40,7 @@ from cyrenza.models import (
     OperatingStatementLineRow,
     RentRollEntryRow,
 )
+from cyrenza.vault.storage import artifact_storage_receipt
 
 
 class UnderwritingReadinessError(ValueError):
@@ -906,6 +907,7 @@ async def _persist_workbook(session, *, deal, run, inputs, scenarios):
         review_status="not_reviewed",
         metadata_={
             "underwriting_run_id": run.id,
+            "storage_receipt": artifact_storage_receipt(),
             "live_formulas": True,
             "source_snapshot": run.source_snapshot,
             "assumptions": _json_numbers(inputs),

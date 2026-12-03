@@ -1,27 +1,17 @@
-"""Firm Intelligence administration.
-
-* ``GET /v1/admin/firm-knowledge/settings`` — read tenant-level flags.
-* ``PATCH /v1/admin/firm-knowledge/settings`` — configure firm corpus policy.
-* ``GET /v1/admin/firm-knowledge/corpus`` — browse/audit the indexed
-  corpus by classification and provenance.
-
-Every endpoint requires tenant ``admin`` or ``owner`` role via
-:func:`cyrenza.app_utils.require_admin`.
-"""
+"""Approved document-template controls; no automatic firm-knowledge corpus."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, select, update
+from sqlalchemy import and_, select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_admin
-from cyrenza.models import TenantQuotaRow, TenantTemplateOverrideRow
+from cyrenza.models import TenantTemplateOverrideRow
 
 logger = structlog.get_logger(__name__)
 router = APIRouter(tags=["admin", "firm_knowledge"])
@@ -32,207 +22,9 @@ router = APIRouter(tags=["admin", "firm_knowledge"])
 # ---------------------------------------------------------------------------
 
 
-class FirmKnowledgeSettingsResponse(BaseModel):
-    tenant_id: str
-    auto_index: bool
-    retention_days: int
-    discoverable_by: str
-    indexed_artifacts_approx: int | None = None
-    resolved_default_reason: str
-
-
-class FirmKnowledgeSettingsPatch(BaseModel):
-    auto_index: bool | None = None
-    retention_days: int | None = Field(default=None, ge=1, le=3650)
-    discoverable_by: str | None = None
-
-
-_VALID_DISCOVERABILITY = {"tenant_wide", "workspace_only", "creator_only"}
-
-
-async def _ensure_quota_row(
-    session: Any, tenant_id: str,
-) -> tuple[TenantQuotaRow, bool]:
-    """Fetch-or-create the tenant's quota row so settings have
-    something to attach to. Safe to call concurrently because the
-    unique index on ``tenant_id`` catches races.
-
-    Returns ``(row, row_is_new)``. Legacy artifact auto-indexing is always
-    disabled; institutional knowledge requires explicit publication.
-    """
-    stmt = select(TenantQuotaRow).where(
-        TenantQuotaRow.tenant_id == tenant_id,
-    )
-    row = (await session.execute(stmt)).scalar_one_or_none()
-    if row is not None:
-        return row, False
-    row = TenantQuotaRow(
-        tenant_id=tenant_id,
-        firm_knowledge_auto_index=False,
-        firm_knowledge_discoverable_by="workspace_only",
-    )
-    session.add(row)
-    await session.flush()
-    return row, True
-
-
-@router.get(
-    "/admin/firm-knowledge/settings",
-    response_model=FirmKnowledgeSettingsResponse,
-)
-async def get_firm_knowledge_settings(
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    require_admin(auth)
-    row, was_new = await _ensure_quota_row(
-        session, auth.tenant_id,
-    )
-    if was_new:
-        await session.commit()
-        logger.info(
-            "firm_knowledge_quota_row_seeded",
-            tenant_id=auth.tenant_id,
-            auto_index=bool(row.firm_knowledge_auto_index),
-            reason="explicit_publication_required",
-        )
-    return FirmKnowledgeSettingsResponse(
-        tenant_id=auth.tenant_id,
-        auto_index=False,
-        retention_days=int(row.firm_knowledge_retention_days),
-        discoverable_by=str(row.firm_knowledge_discoverable_by),
-        resolved_default_reason="explicit_publication_required",
-    )
-
-
-@router.patch(
-    "/admin/firm-knowledge/settings",
-    response_model=FirmKnowledgeSettingsResponse,
-)
-async def patch_firm_knowledge_settings(
-    patch: FirmKnowledgeSettingsPatch,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    require_admin(auth)
-    if patch.auto_index is True:
-        raise HTTPException(
-            409,
-            "Completed artifacts cannot be auto-published as Firm Intelligence",
-        )
-    if patch.discoverable_by and patch.discoverable_by not in _VALID_DISCOVERABILITY:
-        raise HTTPException(
-            400,
-            f"discoverable_by must be one of {sorted(_VALID_DISCOVERABILITY)}",
-        )
-
-    row, was_new = await _ensure_quota_row(
-        session, auth.tenant_id,
-    )
-    if was_new:
-        # PATCH implies explicit intent — we still commit the seeded
-        # row first so the unique-index race is resolved before the
-        # caller's update is applied.
-        await session.commit()
-    changed: dict[str, Any] = {}
-    if patch.auto_index is not None:
-        changed["firm_knowledge_auto_index"] = False
-    if patch.retention_days is not None:
-        changed["firm_knowledge_retention_days"] = int(patch.retention_days)
-    if patch.discoverable_by is not None:
-        changed["firm_knowledge_discoverable_by"] = patch.discoverable_by
-    if changed:
-        await session.execute(
-            update(TenantQuotaRow)
-            .where(TenantQuotaRow.id == row.id)
-            .values(**changed)
-        )
-        await session.commit()
-        logger.info(
-            "firm_knowledge_settings_updated",
-            tenant_id=auth.tenant_id, changed=list(changed.keys()),
-        )
-    # Return the fresh shape.
-    return await get_firm_knowledge_settings(auth=auth, session=session)
-
-
 # ---------------------------------------------------------------------------
 # Corpus transparency (M4 Phase 1)
 # ---------------------------------------------------------------------------
-
-
-class CorpusDocument(BaseModel):
-    source_id: str
-    source_name: str
-    firm_knowledge_class: str
-    provenance_source: str
-    domain: str = ""
-    artifact_id: str = ""
-    preview: str = ""
-    chunk_count: int = 0
-
-
-class FirmKnowledgeCorpusResponse(BaseModel):
-    tenant_id: str
-    total: int
-    counts_by_class: dict[str, int] = Field(default_factory=dict)
-    counts_by_provenance: dict[str, int] = Field(default_factory=dict)
-    items: list[CorpusDocument] = Field(default_factory=list)
-    truncated: bool = False
-
-
-@router.get(
-    "/admin/firm-knowledge/corpus",
-    response_model=FirmKnowledgeCorpusResponse,
-)
-async def get_firm_knowledge_corpus(
-    firm_knowledge_class: str | None = Query(
-        None, description="Filter to one FirmKnowledgeClass value."
-    ),
-    provenance_source: str | None = Query(
-        None, description="Filter to one ProvenanceSource value."
-    ),
-    limit: int = Query(50, ge=1, le=200),
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-) -> FirmKnowledgeCorpusResponse:
-    """Browse + audit the tenant's firm-knowledge corpus (M4 Phase 1).
-
-    Surfaces server-side aggregate counts by Phase-H classification
-    (``firm_knowledge_class``) and intake path (``provenance_source``)
-    plus a document-level sample page. Read-only; the admin's window into
-    "what is actually in our firm knowledge, and how did it get there."
-    Admin/owner only.
-    """
-    require_admin(auth)
-
-    # Validate filter values against the canonical vocabularies so a typo
-    # surfaces as a 400 rather than silently returning an empty corpus.
-    from cyrenza.knowledge.policies import FirmKnowledgeClass, ProvenanceSource
-    if firm_knowledge_class is not None:
-        valid = {e.value for e in FirmKnowledgeClass}
-        if firm_knowledge_class not in valid:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Unknown firm_knowledge_class. Valid: {sorted(valid)}",
-            )
-    if provenance_source is not None:
-        valid_p = {e.value for e in ProvenanceSource}
-        if provenance_source not in valid_p:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Unknown provenance_source. Valid: {sorted(valid_p)}",
-            )
-
-    from cyrenza.rag.vector_store import get_vector_store
-    store = await get_vector_store()
-    data = await store.firm_knowledge_corpus_audit(
-        tenant_id=auth.tenant_id,
-        firm_knowledge_class=firm_knowledge_class,
-        provenance_source=provenance_source,
-        limit=limit,
-    )
-    return FirmKnowledgeCorpusResponse(tenant_id=auth.tenant_id, **data)
 
 
 # ---------------------------------------------------------------------------

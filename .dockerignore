@@ -32,11 +32,17 @@ dist
 
 # Non-runtime repository content
 data
+deliverables
 docs
 examples
 scripts
 tests
+tmp
 tools
+cyrenza/iac
+output
+outputs
+exa-results
 
 # Editor and operating-system state
 .DS_Store

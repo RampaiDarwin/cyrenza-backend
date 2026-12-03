@@ -1,7 +1,7 @@
 """Prompt-guard wiring on the chat endpoint.
 
 Confirms:
-  * The chat router calls ``sanitize_user_input`` and ``detect_injection_attempt``
+  * Shared instruction admission calls ``sanitize_user_input`` and ``detect_injection_attempt``
     on every incoming message before it reaches the pipeline.
   * Detected injection patterns produce a ``log_activity`` call with
     ``action='prompt_injection_detected'`` and ``resource_type='chat_message'``.
@@ -62,8 +62,8 @@ class TestSyncPathInjectionAuditing:
         )
         session = AsyncMock()
 
-        with patch("cyrenza.routers.chat.log_activity", new=AsyncMock()) as logmock, \
-             patch("cyrenza.routers.chat.require_workspace_member", new=AsyncMock()), \
+        with patch("cyrenza.assistant.instructions.log_activity", new=AsyncMock()) as logmock, \
+             patch("cyrenza.assistant.instructions.require_workspace_member", new=AsyncMock()), \
              patch("cyrenza.routers.chat.get_redis", return_value=AsyncMock()), \
              patch("cyrenza.pipeline.stream.run_pipeline_sync",
                    new=AsyncMock(return_value=_fake_chat_response())):
@@ -79,8 +79,8 @@ class TestSyncPathInjectionAuditing:
         body = ChatRequest(message=payload, workspace_id="ws-1", stream=False)
         session = AsyncMock()
 
-        with patch("cyrenza.routers.chat.log_activity", new=AsyncMock()) as logmock, \
-             patch("cyrenza.routers.chat.require_workspace_member", new=AsyncMock()), \
+        with patch("cyrenza.assistant.instructions.log_activity", new=AsyncMock()) as logmock, \
+             patch("cyrenza.assistant.instructions.require_workspace_member", new=AsyncMock()), \
              patch("cyrenza.routers.chat.get_redis", return_value=AsyncMock()), \
              patch("cyrenza.pipeline.stream.run_pipeline_sync",
                    new=AsyncMock(return_value=_fake_chat_response())):
@@ -106,8 +106,8 @@ class TestSyncPathInjectionAuditing:
         session = AsyncMock()
         expected = _fake_chat_response()
 
-        with patch("cyrenza.routers.chat.log_activity", new=AsyncMock()), \
-             patch("cyrenza.routers.chat.require_workspace_member", new=AsyncMock()), \
+        with patch("cyrenza.assistant.instructions.log_activity", new=AsyncMock()), \
+             patch("cyrenza.assistant.instructions.require_workspace_member", new=AsyncMock()), \
              patch("cyrenza.routers.chat.get_redis", return_value=AsyncMock()), \
              patch("cyrenza.pipeline.stream.run_pipeline_sync",
                    new=AsyncMock(return_value=expected)):
@@ -131,8 +131,8 @@ class TestSanitizationReachesPipeline:
             captured.update(kwargs)
             return _fake_chat_response()
 
-        with patch("cyrenza.routers.chat.log_activity", new=AsyncMock()), \
-             patch("cyrenza.routers.chat.require_workspace_member", new=AsyncMock()), \
+        with patch("cyrenza.assistant.instructions.log_activity", new=AsyncMock()), \
+             patch("cyrenza.assistant.instructions.require_workspace_member", new=AsyncMock()), \
              patch("cyrenza.routers.chat.get_redis", return_value=AsyncMock()), \
              patch("cyrenza.pipeline.stream.run_pipeline_sync", side_effect=_capture):
             await chat_completions(body, _make_request(), _make_auth(), session)

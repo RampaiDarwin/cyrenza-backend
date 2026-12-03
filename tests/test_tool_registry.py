@@ -8,17 +8,12 @@ from cyrenza.tools.base import BaseTool, ToolContext, ToolResult
 from cyrenza.tools.registry import ToolRegistry, init_tool_registry
 
 EXPECTED_TOOL_NAMES = [
-    "deal_intake",
-    "deal_state",
+    "deal_context",
     "vault_evidence",
-    "document_intelligence",
-    "evidence_review",
     "tabular",
-    "deal_analysis",
-    "deal_valuation",
-    "deal_decision",
+    "transaction_analysis",
+    "decision_material",
     "professional_production",
-    "property_surveillance",
     "firm_intelligence",
     "market_data",
     "request_user_action",
@@ -47,10 +42,10 @@ def test_unknown_tool_is_not_returned() -> None:
 
 def test_registry_can_register_one_domain_tool() -> None:
     registry = ToolRegistry()
-    tool = init_tool_registry().get("deal_state")
+    tool = init_tool_registry().get("deal_context")
     assert tool is not None
     registry.register(tool)
-    assert registry.get("deal_state") is tool
+    assert registry.get("deal_context") is tool
 
 
 @pytest.mark.asyncio
@@ -71,7 +66,8 @@ async def test_registry_threads_exact_instruction_files_into_tool_context() -> N
             return {"type": "object", "properties": {}, "additionalProperties": False}
 
         async def execute(self, args: dict, ctx: ToolContext) -> ToolResult:
-            return ToolResult.success({"vault_file_ids": list(ctx.vault_file_ids)})
+            return ToolResult.success({"vault_file_ids": list(ctx.vault_file_ids),
+                                       "user_instruction": ctx.user_instruction})
 
     registry = ToolRegistry()
     registry.register(CaptureContextTool())
@@ -84,8 +80,10 @@ async def test_registry_threads_exact_instruction_files_into_tool_context() -> N
         db=AsyncMock(),
         redis=AsyncMock(),
         vault_file_ids=["file-a", "file-b", "file-a"],
+        user_instruction="Compare the supplied proposals.",
         enforce_authorization=False,
     )
 
     assert result.is_error is False
-    assert result.data == {"vault_file_ids": ["file-a", "file-b"]}
+    assert result.data == {"vault_file_ids": ["file-a", "file-b"],
+                           "user_instruction": "Compare the supplied proposals."}

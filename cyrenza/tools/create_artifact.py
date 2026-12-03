@@ -1038,21 +1038,41 @@ class CreateArtifactTool(BaseTool):
             if _prov_outcome.review_status_override:
                 review_status = _prov_outcome.review_status_override
 
-            # Store the artifact
-            from cyrenza.vault.storage import store_artifact
-            storage_path, download_url = await store_artifact(
-                artifact_id=artifact_id,
-                filename=f"{_slugify(title)}.{fmt}",
-                content=file_bytes,
-                tenant_id=ctx.tenant_id,
-            )
+            # Generation may outlive the request's initial permission check.
+            # Fence external storage and persistence against account cleanup.
+            if ctx.enforce_authorization:
+                from cyrenza.security.purge_lock import require_account_write_access
 
-            # Save metadata to DB
+                await require_account_write_access(ctx.db, ctx.user_id, tenant_id=ctx.tenant_id)
             if not ctx.conversation_id:
                 return ToolResult.error(
                     "Cannot create artifact without a conversation context",
                     code="validation_error",
                 )
+            # Store the artifact
+            from cyrenza.vault.storage import store_artifact
+            try:
+                storage_path, download_url = await store_artifact(
+                    artifact_id=artifact_id,
+                    filename=f"{_slugify(title)}.{fmt}",
+                    content=file_bytes,
+                    tenant_id=ctx.tenant_id,
+                )
+            # rationale: storage providers use different exception types; a
+            # write may precede a lost acknowledgement. Log details internally,
+            # return explicit uncertain failure, and never retry by format.
+            except Exception:
+                logger.exception("artifact_storage_failed", artifact_id=artifact_id)
+                return ToolResult.error(
+                    "Document saving could not be confirmed; no downloadable document is available. "
+                    "This is a storage failure, not a document-format or evidence problem. "
+                    "Changing format or relaxing evidence requirements will not resolve it. "
+                    "Do not retry production in this turn. Preserve and explain the supported results "
+                    "already available, and state that the requested document remains unfinished.",
+                    code="document_storage_unavailable",
+                )
+
+            # Save metadata to DB
             from cyrenza.tools._artifact_persistence import (
                 persist_artifact,
             )
@@ -2015,6 +2035,8 @@ def _create_pdf(
         subject=title,
     )
     styles = getSampleStyleSheet()
+    styles["Normal"].allowWidows = 0
+    styles["Normal"].allowOrphans = 0
 
     # Custom styles with brand color.
     # Phase G.5 — CJK locales swap Helvetica/Helvetica-Bold for the
@@ -2022,22 +2044,22 @@ def _create_pdf(
     styles.add(ParagraphStyle(
         "H1Brand", parent=styles["Heading1"],
         textColor=primary_color, fontSize=18, spaceAfter=8, spaceBefore=16,
-        fontName=_body_font_bold,
+        fontName=_body_font_bold, keepWithNext=True,
     ))
     styles.add(ParagraphStyle(
         "H2Brand", parent=styles["Heading2"],
         textColor=primary_color, fontSize=15, spaceAfter=6, spaceBefore=12,
-        fontName=_body_font_bold,
+        fontName=_body_font_bold, keepWithNext=True,
     ))
     styles.add(ParagraphStyle(
         "H3Brand", parent=styles["Heading3"],
         fontSize=12, spaceAfter=4, spaceBefore=10,
-        fontName=_body_font_bold,
+        fontName=_body_font_bold, keepWithNext=True,
     ))
     styles.add(ParagraphStyle(
         "H4Brand", parent=styles["Heading4"],
         fontSize=11, spaceAfter=4, spaceBefore=8,
-        fontName=_body_font_bold,
+        fontName=_body_font_bold, keepWithNext=True,
     ))
     styles.add(ParagraphStyle(
         "BulletItem", parent=styles["Normal"],
@@ -2390,7 +2412,9 @@ def _create_pdf(
     elif sections:
         for section in sections:
             _emit_heading(section.get("title", ""), level=1)
-            story.append(Spacer(1, 0.1 * inch))
+            heading_gap = Spacer(1, 0.1 * inch)
+            heading_gap.keepWithNext = True
+            story.append(heading_gap)
             section_content = section.get("content", "")
             if section_content:
                 _parse_content_to_story(section_content)

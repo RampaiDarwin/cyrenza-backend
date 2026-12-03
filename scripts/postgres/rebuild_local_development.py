@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
 import os
 import subprocess
 import sys
@@ -30,6 +31,22 @@ LOCAL_HOSTS = {None, "", "localhost", "127.0.0.1", "::1"}
 def _repository_environment() -> dict[str, str]:
     values = dotenv_values(ROOT / ".env")
     return {key: str(value) for key, value in values.items() if value}
+
+
+def _local_admin_url() -> str:
+    """Use the conventional local PostgreSQL superuser when no URL is set.
+
+    Homebrew/Postgres.app installations normally create the current operating
+    system user as the local administrator. Container installations should set
+    the explicit URL documented in ``.env.example``.
+    """
+    return URL.create(
+        "postgresql+asyncpg",
+        username=getpass.getuser(),
+        host="127.0.0.1",
+        port=5433,
+        database="postgres",
+    ).render_as_string(hide_password=False)
 
 
 def validate_rebuild_request(
@@ -107,6 +124,7 @@ def _arguments() -> argparse.Namespace:
         default=(
             os.environ.get("CYRENZA_DATABASE_ADMIN_URL")
             or repository_environment.get("CYRENZA_DATABASE_ADMIN_URL", "")
+            or _local_admin_url()
         ),
         help="Local administrator URL targeting postgres or another admin database",
     )

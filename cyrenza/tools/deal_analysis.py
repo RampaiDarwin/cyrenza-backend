@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from fastapi import HTTPException
 from sqlalchemy import select
 
+from cyrenza.auth.middleware import AuthContext
 from cyrenza.cre.analysis import (
     AnalysisReviewError,
     policy_evaluations_for_run,
@@ -19,6 +21,7 @@ from cyrenza.models import (
     DealUnderwritingRunRow,
     DealUnderwritingScenarioRow,
 )
+from cyrenza.security.derived_access import require_analysis_evidence_access
 from cyrenza.tools.authorization import ToolAuthorizationRequirement
 from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
@@ -76,6 +79,7 @@ class DealAnalysisTool(BaseTool):
         ))
 
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
+        auth = AuthContext(tenant_id=ctx.tenant_id, user_id=ctx.user_id, role=ctx.tenant_role)
         deal = await self._active_deal(ctx)
         if deal is None:
             return ToolResult.error(
@@ -101,9 +105,18 @@ class DealAnalysisTool(BaseTool):
                 .order_by(DealUnderwritingRunRow.created_at.desc())
                 .limit(limit)
             )).all())
+            visible = []
+            for row in rows:
+                try:
+                    await require_analysis_evidence_access(run=row, auth=auth, session=ctx.db)
+                except HTTPException as exc:
+                    if exc.status_code not in {403, 404}:
+                        raise
+                else:
+                    visible.append(row)
             return ToolResult.success({
                 "deal_id": deal.id,
-                "runs": [_serialize_run(row) for row in rows],
+                "runs": [_serialize_run(row) for row in visible],
             })
 
         run_id = str(
@@ -140,7 +153,11 @@ class DealAnalysisTool(BaseTool):
                 "policy_evaluations": [
                     _serialize_policy(row) for row in governed.policy_evaluations
                 ],
-            }, preview_text=f"Analysis completed: {deal.name}")
+            }, preview_text=(
+                f"Preliminary calculations: {deal.name}"
+                if ((result.run.readiness or {}).get("professional_depth") or {}).get("ready") is False
+                else f"Analysis produced: {deal.name}"
+            ))
 
         if not run_id:
             return ToolResult.error("run_id is required.", code=ErrorCode.VALIDATION)
@@ -151,6 +168,12 @@ class DealAnalysisTool(BaseTool):
         ))
         if run is None:
             return ToolResult.error("Analysis run not found.", code=ErrorCode.NOT_FOUND)
+        try:
+            await require_analysis_evidence_access(run=run, auth=auth, session=ctx.db)
+        except HTTPException as exc:
+            if exc.status_code not in {403, 404}:
+                raise
+            return ToolResult.error("Analysis run not available.", code=ErrorCode.NOT_FOUND)
         if action == "get_run":
             scenarios = list((await ctx.db.scalars(
                 select(DealUnderwritingScenarioRow)

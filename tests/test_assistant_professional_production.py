@@ -23,9 +23,15 @@ from cyrenza.models import (
 )
 from cyrenza.tools.base import ToolContext, ToolResult
 from cyrenza.tools.professional_production import (
-    ProfessionalProductionTool,
+    ProfessionalProductionOperations,
     _tabular_artifact_request,
 )
+
+
+@pytest.fixture(autouse=True)
+async def active_production_actor(db_session, seed_storage_identity):
+    await seed_storage_identity(db_session, tenant_id="assistant-production-tenant",
+                                user_id="assistant-production-user", workspace_id="assistant-production-workspace")
 
 
 def test_accepted_tabular_context_builds_a_source_bearing_workbook_request() -> None:
@@ -152,7 +158,7 @@ async def test_standalone_document_remains_conversation_working_material(
         "cyrenza.tools.professional_production.CreateArtifactTool.safe_execute",
         new=AsyncMock(return_value=rendered),
     ) as render:
-        result = await ProfessionalProductionTool().safe_execute(
+        result = await ProfessionalProductionOperations().safe_execute(
             {
                 "action": "produce_working_material",
                 "artifact": {
@@ -250,7 +256,7 @@ async def test_assistant_produces_governed_property_work_without_a_deal(
         "cyrenza.tools.professional_production.CreateArtifactTool.safe_execute",
         new=AsyncMock(return_value=rendered),
     ):
-        result = await ProfessionalProductionTool().safe_execute(
+        result = await ProfessionalProductionOperations().safe_execute(
             {
                 "action": "produce_work_output",
                 "artifact": {
@@ -294,7 +300,7 @@ async def test_assistant_structured_output_becomes_governed_version(
         tenant_role="admin",
         enforce_authorization=True,
     )
-    tool = ProfessionalProductionTool()
+    tool = ProfessionalProductionOperations()
     created = await tool.safe_execute(
         {
             "action": "create",
@@ -376,6 +382,16 @@ async def test_assistant_structured_output_becomes_governed_version(
         is_locked=True,
     )
     db_session.add_all([review, column, row, cell])
+    await db_session.commit()
+
+    from cyrenza.cre.tabular import build_tabular_output_context, tabular_acceptance_basis
+
+    inspected = await build_tabular_output_context(db_session, review)
+    review.acceptance_snapshot = {
+        "tabular_version": review.version,
+        "basis_fingerprint": inspected["basis_fingerprint"],
+        "basis": tabular_acceptance_basis(inspected),
+    }
     await db_session.commit()
 
     produced = await tool.safe_execute(

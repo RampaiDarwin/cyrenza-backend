@@ -8,14 +8,13 @@ from cyrenza.tools.deal_analysis import DealAnalysisTool
 from cyrenza.tools.deal_decision import DealDecisionTool
 from cyrenza.tools.deal_intake import DealIntakeTool
 from cyrenza.tools.deal_valuation import DealValuationTool
-from cyrenza.tools.document_intelligence import DocumentIntelligenceTool
 from cyrenza.tools.firm_intelligence import FirmIntelligenceTool
-from cyrenza.tools.property_surveillance import PropertySurveillanceTool
-from cyrenza.tools.review_tools import EvidenceReviewTool, TabularAssistantTool
+from cyrenza.tools.review_tools import TabularAssistantTool
 
 
 def _actions(tool) -> set[str]:
-    return set(tool.parameters["properties"]["action"]["enum"])
+    action = tool.parameters["properties"].get("action") or {}
+    return set(action.get("enum") or [])
 
 
 def test_reserved_authority_is_absent_from_every_model_schema() -> None:
@@ -25,19 +24,10 @@ def test_reserved_authority_is_absent_from_every_model_schema() -> None:
     assert "review" not in _actions(DealValuationTool())
     assert not {"decide_checkpoint", "finalize"} & _actions(DealDecisionTool())
     assert "decide_policy_exception" not in _actions(FirmIntelligenceTool())
-    assert not {"approve_period", "add_covenant", "open_lifecycle_deal"} & _actions(
-        PropertySurveillanceTool()
-    )
-    assert not {
-        "approve_candidate", "confirm_classification", "decide_relationship",
-        "resolve_exception",
-    } & _actions(DocumentIntelligenceTool())
-    assert not {
-        "approve_row", "resolve_variance", "close_diligence", "accept_risk",
-    } & _actions(EvidenceReviewTool())
     assert not {
         "review", "verify", "lock", "promote", "resolve_comment",
     } & _actions(TabularAssistantTool())
+    assert "action" not in TabularAssistantTool().parameters["properties"]
 
 
 @pytest.mark.asyncio
@@ -82,12 +72,9 @@ async def test_direct_reserved_calls_fail_even_if_model_invents_action(
         (DealAnalysisTool(), {"action": "review"}),
         (DealValuationTool(), {"action": "review"}),
         (DealDecisionTool(), {"action": "finalize"}),
-        (DocumentIntelligenceTool(), {"action": "approve_candidate"}),
-        (EvidenceReviewTool(), {"action": "approve_row"}),
-        (TabularAssistantTool(), {"action": "promote"}),
-        (PropertySurveillanceTool(), {"action": "approve_period"}),
+        (TabularAssistantTool(), {"instruction": "Promote this result", "action": "promote"}),
     ]
     for tool, args in calls:
         result = await tool.safe_execute(args, ctx)
         assert result.is_error is True, tool.name
-        assert result.error_code == "permission_denied", tool.name
+        assert result.error_code in {"permission_denied", "validation_error"}, tool.name

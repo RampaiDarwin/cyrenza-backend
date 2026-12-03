@@ -122,13 +122,7 @@ async def test_llm_stream_emits_span_on_success(in_memory_tracer, monkeypatch):
 
     monkeypatch.setattr(_cb, "get_breaker", lambda name: _FakeBreaker())
     monkeypatch.setattr(_p, "get_provider", lambda provider: object())
-    # STALE (2026-07): stream_with_fallback runs the requested model through
-    # live_equivalent_model() first, and the dead-provider redirect map
-    # (Anthropic credits dead this session) rewrites claude-opus-4-6 -> gpt-5.4,
-    # so cyrenza.model_id on the span reflects the *served* id, not the
-    # requested one. This test pins the span-emission contract, not the routing
-    # layer (which churns per-session as credits/quota flip), so neutralise the
-    # redirect to identity here. The redirect itself is covered elsewhere.
+    # Keep this span contract independent of operator deployment overrides.
     from cyrenza.llm import registry as _reg
     monkeypatch.setattr(_reg, "live_equivalent_model", lambda m: m)
 

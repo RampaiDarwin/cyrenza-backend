@@ -258,14 +258,13 @@ async def resolve_auth0_identity(
     claims: Auth0Claims,
     *,
     settings: Settings | None = None,
+    allow_pending_deletion: bool = False,
 ) -> tuple[Any, Any, tuple[str, ...]]:
     """Resolve a linked identity or claim a valid pending firm invitation."""
     from cyrenza.models import (
         InvitationRow,
         TenantRow,
         UserRow,
-        WorkspaceMemberRow,
-        WorkspaceRow,
     )
 
     tenant = (await session.execute(
@@ -325,7 +324,6 @@ async def resolve_auth0_identity(
         )
     )).scalar_one_or_none()
     events: list[str] = []
-    accepted_invitation = None
 
     if user is None:
         if not claims.email or not claims.email_verified:
@@ -380,16 +378,19 @@ async def resolve_auth0_identity(
 
         invitation.status = "accepted"
         invitation.accepted_at = now
-        accepted_invitation = invitation
         events.append("identity.provisioned")
 
         await session.flush()
 
+    if user.status == "deletion_pending" and allow_pending_deletion:
+        # Authenticate the existing identity for the narrow account-recovery
+        # routes only. Do not activate it, resync its profile, grant membership
+        # or create a personal workspace while deletion is pending.
+        return user, tenant, ()
     if user.status != "active":
         raise HTTPException(403, "Cyrenza identity is inactive")
 
     from cyrenza.workspaces.lifecycle import (
-        apply_invitation_workspace_assignments,
         ensure_personal_workspace,
     )
 
@@ -399,47 +400,6 @@ async def resolve_auth0_identity(
     )
     if personal_workspace_created:
         events.append("identity.personal_workspace_provisioned")
-
-    if accepted_invitation is not None:
-        applied_workspaces, skipped_workspaces = (
-            await apply_invitation_workspace_assignments(
-                session,
-                invitation=accepted_invitation,
-                user=user,
-            )
-        )
-        if applied_workspaces:
-            events.append("identity.shared_workspace_membership_provisioned")
-        if skipped_workspaces:
-            events.append("identity.shared_workspace_assignment_unavailable")
-
-    # The first firm owner is deliberately attached to the system-managed firm
-    # workspace created during firm provisioning. Regular users receive no
-    # shared access until a workspace administrator grants it explicitly.
-    if user.role == "owner":
-        firm_workspaces = (await session.execute(
-            select(WorkspaceRow).where(
-                WorkspaceRow.tenant_id == tenant.id,
-                WorkspaceRow.is_active.is_(True),
-                WorkspaceRow.is_personal.is_(False),
-            )
-        )).scalars().all()
-        for workspace in firm_workspaces:
-            existing_membership = (await session.execute(
-                select(WorkspaceMemberRow.id).where(
-                    WorkspaceMemberRow.tenant_id == tenant.id,
-                    WorkspaceMemberRow.workspace_id == workspace.id,
-                    WorkspaceMemberRow.user_id == user.id,
-                )
-            )).scalar_one_or_none()
-            if existing_membership is None:
-                session.add(WorkspaceMemberRow(
-                    tenant_id=tenant.id,
-                    workspace_id=workspace.id,
-                    user_id=user.id,
-                    role="owner",
-                ))
-                events.append("identity.shared_workspace_membership_provisioned")
 
     updated_profile = _profile_updates(user.profile or {}, claims)
     if updated_profile != (user.profile or {}):
@@ -503,6 +463,11 @@ async def authenticate_auth0_request(token: str, request: Request) -> AuthContex
             session,
             claims,
             settings=settings,
+            allow_pending_deletion=(request.method,request.url.path) in {
+                ("GET","/v1/users/me"),
+                ("GET","/v1/users/me/deletion-status"),
+                ("POST","/v1/users/me/cancel-deletion"),
+            },
         )
 
         principal_type = "human"

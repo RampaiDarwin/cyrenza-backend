@@ -1,24 +1,53 @@
 """GDPR compliance endpoints — data deletion, data export."""
 
+from datetime import UTC, datetime
+from typing import Annotated, Literal
+
 import structlog
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
+from pydantic import AfterValidator, BaseModel
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 
 logger = structlog.get_logger(__name__)
 router = APIRouter(tags=["gdpr"])
 
+# Database timestamps are UTC. SQLite drops their timezone on read; the public
+# boundary must still return the same instant after reload as after creation.
+DeletionDate = Annotated[
+    datetime,
+    AfterValidator(lambda value: value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)),
+]
 
-@router.post("/users/me/request-deletion")
+
+class AccountDeletionRequestResponse(BaseModel):
+    status: Literal["deletion_scheduled", "already_pending"]
+    purge_date: DeletionDate | None = None
+    message: str
+    deletion_requested_at: DeletionDate | None = None
+
+
+class AccountDeletionCancelResponse(BaseModel):
+    status: Literal["deletion_cancelled"]
+    message: str
+
+
+class AccountDeletionStatusResponse(BaseModel):
+    status: Literal["pending", "active", "suspended", "deactivated", "deletion_pending"]
+    deletion_requested_at: DeletionDate | None = None
+    purge_date: DeletionDate | None = None
+
+
+@router.post("/users/me/request-deletion", response_model=AccountDeletionRequestResponse)
 async def request_account_deletion(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
     """
     GDPR Article 17: Request account deletion.
-    Starts a 30-day retention period. After 30 days, all data is permanently purged.
-    User can cancel within the retention period by calling cancel-deletion.
+    Starts the configured waiting period. Retained firm records can defer purge.
+    User can cancel before cleanup begins by calling cancel-deletion.
     """
     from cyrenza.models import UserRow
     user = await session.get(UserRow, auth.user_id)
@@ -56,14 +85,15 @@ async def request_account_deletion(
         "status": "deletion_scheduled",
         "purge_date": purge_date.isoformat(),
         "message": (
-            "Your account and all associated data will be permanently deleted "
-            f"on {purge_date.strftime('%Y-%m-%d')}. You can cancel this request "
-            "within the retention period."
+            f"Your deletion request is scheduled for {purge_date.strftime('%Y-%m-%d')}, "
+            "subject to applicable retention requirements. Shared firm work and "
+            "retained evidence are not automatically deleted. You can cancel "
+            "the request before cleanup begins."
         ),
     }
 
 
-@router.post("/users/me/cancel-deletion")
+@router.post("/users/me/cancel-deletion", response_model=AccountDeletionCancelResponse)
 async def cancel_account_deletion(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
@@ -77,14 +107,17 @@ async def cancel_account_deletion(
     if user.status != "deletion_pending":
         raise HTTPException(400, "No pending deletion request")
 
-    from cyrenza.security.data_purge import cancel_data_purge
-    await cancel_data_purge(auth.user_id, auth.tenant_id, session)
+    from cyrenza.security.data_purge import PurgeDeferredError, cancel_data_purge
+    try:
+        await cancel_data_purge(auth.user_id, auth.tenant_id, session)
+    except PurgeDeferredError as exc:
+        raise HTTPException(409, str(exc)) from exc
     await session.commit()
 
     return {"status": "deletion_cancelled", "message": "Your deletion request has been cancelled."}
 
 
-@router.get("/users/me/deletion-status")
+@router.get("/users/me/deletion-status", response_model=AccountDeletionStatusResponse)
 async def get_deletion_status(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),

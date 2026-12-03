@@ -308,6 +308,21 @@ async def test_deal_review_tool_spans_cre_schedules_reconciliation_and_diligence
 
         ctx.tenant_role = "user"
         ctx.workspace_role = "editor"
+        from cyrenza.models import UserRow, WorkspaceMemberRow
+
+        # Resolve the actual stored role; changing the context's cached hint
+        # is not a real loss of the principal owner's authority.
+        session.add(UserRow(id="risk-review-owner", tenant_id=ctx.tenant_id,
+            email="risk-owner@example.test", status="active"))
+        await session.flush()
+        workspace = await session.get(WorkspaceRow, ctx.workspace_id)
+        workspace.owner_id = "risk-review-owner"
+        workspace.is_personal = False
+        membership = await session.scalar(select(WorkspaceMemberRow).where(
+            WorkspaceMemberRow.workspace_id == ctx.workspace_id,
+            WorkspaceMemberRow.user_id == ctx.user_id))
+        membership.role = "editor"
+        await session.commit()
         forbidden = await tool.safe_execute(
             {
                 "action": "update_diligence",
@@ -508,32 +523,11 @@ async def test_assistant_tabular_run_forwards_durable_progress_to_home(test_clie
             ctx,
         )
 
-        async def fake_run(db, run_id, *, event_callback=None, **kwargs):
-            from cyrenza.models import TabularRunRow
-
-            run = await db.get(TabularRunRow, run_id)
-            await event_callback("run_started", {"total_cells": 1})
-            run.status = "completed"
-            run.completed_cells = 1
-            await event_callback(
-                "cell_completed",
-                {
-                    "total_cells": 1,
-                    "completed_cells": 1,
-                    "failed_cells": 0,
-                },
-            )
-            await event_callback(
-                "run_completed",
-                {
-                    "total_cells": 1,
-                    "completed_cells": 1,
-                    "failed_cells": 0,
-                },
-            )
-            return run
-
-        with patch("cyrenza.tools.tabular.execute_run", fake_run):
+        scheduled: list[tuple[str, str]] = []
+        with patch(
+            "cyrenza.tools.tabular.schedule_tabular_run",
+            lambda run_id, tenant_id: scheduled.append((run_id, tenant_id)),
+        ):
             result = await tool.safe_execute(
                 {
                     "action": "run",
@@ -545,13 +539,8 @@ async def test_assistant_tabular_run_forwards_durable_progress_to_home(test_clie
                 ctx,
             )
         assert not result.is_error
+        assert scheduled == [(result.data["run_id"], "test-tenant-456")]
         phases = []
         while not queue.empty():
             phases.append((await queue.get())["phase"])
-        assert phases == [
-            "tabular_execution",
-            "tabular_run_started",
-            "tabular_cell_completed",
-            "tabular_run_completed",
-            "tabular_execution",
-        ]
+        assert phases == ["tabular_queued"]

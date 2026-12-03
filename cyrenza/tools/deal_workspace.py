@@ -17,7 +17,7 @@ class DealStateTool(BaseTool):
     def authorization_requirement(self, args: dict[str, Any]):
         from cyrenza.tools.authorization import ToolAuthorizationRequirement
 
-        return ToolAuthorizationRequirement("viewer", "read")
+        return ToolAuthorizationRequirement("viewer", "read", allow_shared_read=True)
 
     @property
     def name(self) -> str:
@@ -87,7 +87,6 @@ class DealStateTool(BaseTool):
         if (
             deal is None
             or deal.tenant_id != ctx.tenant_id
-            or deal.workspace_id != ctx.workspace_id
         ):
             return ToolResult.error(
                 "Active deal not found.", code=ErrorCode.NOT_FOUND,
@@ -126,7 +125,13 @@ class DealStateTool(BaseTool):
             DealRow,
             PropertyRow,
         )
+        from cyrenza.security.deal_sharing import active_deal_shares
         from cyrenza.security.walls import excluded_entity_ids_for_user
+
+        shared_ids = {share.deal_id for share in (await ctx.db.scalars(
+            active_deal_shares(tenant_id=ctx.tenant_id, user_id=ctx.user_id))).all()}
+        if args.get("critical_from") or args.get("critical_to") or args.get("needs_attention"):
+            shared_ids = set()
 
         excluded_deal_ids = await excluded_entity_ids_for_user(
             user_id=ctx.user_id,
@@ -207,7 +212,7 @@ class DealStateTool(BaseTool):
             PropertyRow, PropertyRow.id == DealRow.property_id,
         ).where(
             DealRow.tenant_id == ctx.tenant_id,
-            DealRow.workspace_id == ctx.workspace_id,
+            or_(DealRow.workspace_id == ctx.workspace_id, DealRow.id.in_(shared_ids)),
         )
         if excluded_deal_ids:
             stmt = stmt.where(DealRow.id.notin_(excluded_deal_ids))
@@ -222,6 +227,7 @@ class DealStateTool(BaseTool):
                 PropertyRow.city.ilike(search),
                 PropertyRow.region.ilike(search),
                 select(DealParticipantRow.id).where(
+                    DealRow.workspace_id == ctx.workspace_id,
                     DealParticipantRow.tenant_id == ctx.tenant_id,
                     DealParticipantRow.deal_id == DealRow.id,
                     DealParticipantRow.name.ilike(search),
@@ -256,11 +262,11 @@ class DealStateTool(BaseTool):
         signals = await deal_list_signals(
             ctx.db,
             tenant_id=ctx.tenant_id,
-            deal_ids=[deal.id for deal, _property in rows],
+            deal_ids=[deal.id for deal, _property in rows if deal.id not in shared_ids],
         )
         results = []
         for deal, property_row in rows:
-            signal = signals.get(deal.id, {})
+            signal = {} if deal.id in shared_ids else signals.get(deal.id, {})
             attention_count = sum(int(signal.get(key) or 0) for key in (
                 "open_material_variance_count",
                 "open_diligence_issue_count",

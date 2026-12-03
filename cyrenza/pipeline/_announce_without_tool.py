@@ -23,10 +23,9 @@ Tight false-positive control:
     search the vault for closing conditions" is not a tool intent
     by the agent itself.
 
-The deeper fix to this discipline gap is removing the prose-narration
-pressure at the prompt level (Phase H.8 — server-rendered chips do
-the announcement). This detector is a safety net for cases where the
-model still slips into prose narration despite the prompt.
+Assistant-authored progress is legitimate when accompanied by execution.
+The same action-intent detector also protects the tools-disabled final
+response; a refusal or clarification is not a promise to start production.
 """
 
 from __future__ import annotations
@@ -52,6 +51,8 @@ _INTENT_VERBS = (
     r"|analy[sz](?:e|ing)"
     r"|consult(?:ing)?"
     r"|verif(?:y|ying)"
+    r"|read(?:ing)?|build(?:ing)?|prepar(?:e|ing)|produc(?:e|ing)"
+    r"|draft(?:ing)?|updat(?:e|ing)|recomput(?:e|ing)|reconcil(?:e|ing)"
 )
 
 # Forward-leaning subject + auxiliary patterns. We require BOTH a
@@ -59,9 +60,9 @@ _INTENT_VERBS = (
 # an intent verb. The combination is what distinguishes "I'll search
 # the vault" (announcement) from "I searched the vault" (past).
 _FORWARD_AUXILIARIES = (
-    r"I[' ]?ll\s+"
+    r"I['’ ]?ll\s+"
     r"|I\s+will\s+"
-    r"|I[' ]?m\s+(?:going\s+to|about\s+to)\s+"
+    r"|I['’ ]?m\s+(?:(?:going\s+to|about\s+to|now)\s+)?"
     r"|Let\s+me\s+"
     r"|Let's\s+"
     r"|We[' ]?ll\s+"
@@ -72,6 +73,12 @@ _FORWARD_AUXILIARIES = (
 INTENT_PHRASE_RE = re.compile(
     rf"\b(?:{_FORWARD_AUXILIARIES})(?:{_INTENT_VERBS})\b",
     re.IGNORECASE,
+)
+
+IMMEDIATE_INTENT_RE = re.compile(
+    r"^(?:(?:Reading|Updating|Building|Preparing|Producing|Checking|Comparing|Recomputing|Reconciling|Drafting)"
+    r"\s+[^.!?;\n]+\s+now|Now,?\s+(?:reading|updating|building|preparing|producing|checking|comparing|recomputing|reconciling|drafting)"
+    r"\s+[^.!?;\n]+)[.!?]?$", re.IGNORECASE,
 )
 
 
@@ -137,6 +144,9 @@ def detect(*, round_text: str, round_had_tool_calls: bool) -> DetectionResult:
     if not round_text:
         return DetectionResult(triggered=False)
     match = INTENT_PHRASE_RE.search(round_text)
+    if not match:
+        match = next((matched for sentence in re.split(r"(?<=[.!?])\s+|\n", round_text)
+                      if (matched := IMMEDIATE_INTENT_RE.fullmatch(sentence.strip()))), None)
     if not match:
         return DetectionResult(triggered=False)
     return DetectionResult(

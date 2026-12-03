@@ -292,7 +292,7 @@ async def _llm_pick_headings(
     import json
     import time
 
-    from cyrenza.llm.providers import BlockDelta, MessageEnd, get_provider
+    from cyrenza.llm.providers import BlockDelta, MessageEnd, get_provider, stream_model
     from cyrenza.llm.registry import (
         get_fallback_models,
         live_equivalent_model,
@@ -337,14 +337,17 @@ async def _llm_pick_headings(
             provider = get_provider(model.provider)
             text_parts: list[str] = []
             started = time.monotonic()
-            async for event in provider.stream(
+            events = await stream_model(
+                provider=provider,
                 model=model,
                 system_prompt="",
                 messages=[{"role": "user", "content": prompt}],
                 tools=None,
                 temperature=0.0,
                 max_tokens=min(400, model.max_output_tokens),
-            ):
+                egress_purpose="document_section_selection",
+            )
+            async for event in events:
                 if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
                     text_parts.append(event.text)
                 elif isinstance(event, MessageEnd):

@@ -33,6 +33,7 @@ from cyrenza.connectors.email._email_base import (
     EmailConnectorBase,
     NormalisedMessage,
 )
+from cyrenza.connectors.http import graph_continuation_url
 
 logger = logging.getLogger(__name__)
 
@@ -206,6 +207,7 @@ class OutlookConnector(EmailConnectorBase):
         normaliser reads.
         """
         from cyrenza.connectors.runtime_credentials import (
+            connector_request_authorization,
             get_decrypted_credentials,
         )
         creds = await get_decrypted_credentials(ctx, self.connector_type)
@@ -215,7 +217,8 @@ class OutlookConnector(EmailConnectorBase):
             "receivedDateTime,sentDateTime,body,bodyPreview"
         )
         if resource_ids:
-            async with httpx.AsyncClient(timeout=30) as client:
+            async with httpx.AsyncClient(timeout=30,
+                event_hooks={"request": [connector_request_authorization(ctx, self.connector_type)]}) as client:
                 for resource_id in resource_ids:
                     if resource_id.startswith("conversation:"):
                         conversation_id = resource_id.removeprefix("conversation:")
@@ -232,15 +235,17 @@ class OutlookConnector(EmailConnectorBase):
                                 url, headers=headers, params=selected_params,
                             )
                             if response.status_code != 200:
-                                break
+                                raise ValueError(f"Outlook conversation could not be read ({response.status_code})")
                             payload = response.json() or {}
                             for raw in payload.get("value") or []:
                                 yield _normalise_graph_message(raw)
                             next_link = payload.get("@odata.nextLink")
                             if not next_link:
                                 break
-                            url = next_link
+                            url = graph_continuation_url(next_link)
                             selected_params = {}
+                        else:
+                            raise ValueError("Outlook conversation import is incomplete: page limit reached")
                     else:
                         message_id = resource_id.removeprefix("message:")
                         response = await client.get(
@@ -248,8 +253,9 @@ class OutlookConnector(EmailConnectorBase):
                             headers=headers,
                             params={"$select": select_fields},
                         )
-                        if response.status_code == 200:
-                            yield _normalise_graph_message(response.json())
+                        if response.status_code != 200:
+                            raise ValueError(f"Outlook selected message could not be read ({response.status_code})")
+                        yield _normalise_graph_message(response.json())
             return
 
         params: dict = {
@@ -264,7 +270,8 @@ class OutlookConnector(EmailConnectorBase):
             )
 
         url = f"{_GRAPH_ME}/messages"
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(timeout=30,
+                event_hooks={"request": [connector_request_authorization(ctx, self.connector_type)]}) as client:
             for _ in range(_GRAPH_MAX_PAGES):
                 resp = await client.get(
                     url, headers=headers, params=params,
@@ -273,19 +280,16 @@ class OutlookConnector(EmailConnectorBase):
                 payload = resp.json() or {}
                 values = payload.get("value") or []
                 for raw in values:
-                    try:
-                        yield _normalise_graph_message(raw)
-                    # rationale: per-message failure — base class
-                    # handles the error accounting.
-                    except Exception:
-                        continue
+                    yield _normalise_graph_message(raw)
                 next_link = payload.get("@odata.nextLink")
                 if not next_link:
                     break
                 # Subsequent pages use the absolute nextLink directly
                 # (Graph encodes the page cursor into the URL).
-                url = next_link
+                url = graph_continuation_url(next_link)
                 params = {}
+            else:
+                raise ValueError("Outlook import is incomplete: page limit reached")
 
     # ------------------------------------------------------------------
     # Helpers.

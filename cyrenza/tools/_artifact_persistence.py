@@ -12,6 +12,7 @@ refactors stay safe when the shape evolves.
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime
 from typing import Any
 
@@ -106,8 +107,23 @@ async def persist_artifact(
         review_issues=review_issues_payload,
         review_retry_count=review_retry_count_value,
     )
-    if metadata is not None:
-        artifact.metadata_ = metadata
+    from cyrenza.security.derived_access import evidence_references
+    from cyrenza.vault.storage import artifact_storage_receipt
+
+    references = set(evidence_references(getattr(ctx, "tool_results_this_turn", {}) or {}))
+    references.update(("vault", identifier) for identifier in (getattr(ctx, "vault_file_ids", ()) or ()))
+    if getattr(ctx, "active_surface", None) == "tabular" and getattr(ctx, "active_component_id", None):
+        references.add(("tabular", ctx.active_component_id))
+    references.discard(("artifact", artifact_id))
+
+    artifact.metadata_ = {
+        **(metadata or {}),
+        "storage_receipt": artifact_storage_receipt(),
+        "content_sha256": hashlib.sha256(file_bytes).hexdigest(),
+        # Access inheritance is conservative even when a draft omits a visible
+        # citation. It does not claim every input supports every assertion.
+        "_authorization_references": sorted(references),
+    }
     # Connected-spine moat: persist the canonical figure register so the deal's
     # deliverables can be cross-reconciled (cross_deliverable_tie_out). Stored
     # under metadata_['figure_register']; best-effort — never block persistence.

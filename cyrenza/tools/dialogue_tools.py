@@ -127,14 +127,14 @@ class RequestUserActionTool(BaseTool):
             )
 
         target = dict(args.get("target") or {})
-        if target.get("capability") == "confirm_deal_creation":
+        if target.get("capability") == "confirm_deal_context":
             if (
                 action_kind != "confirmation"
                 or reason != "reserved_authority"
                 or target.get("object_type") != "deal_intake"
             ):
                 return ToolResult.error(
-                    "Deal creation requires a reserved confirmation action.",
+                    "Bringing a Deal into Cyrenza requires a reserved confirmation action.",
                     code=ErrorCode.VALIDATION,
                 )
             intake = await ctx.db.scalar(select(DealIntakeRow).where(
@@ -162,7 +162,7 @@ class RequestUserActionTool(BaseTool):
                 )
             target["proposal_version"] = int(intake.proposal_version)
             options = [
-                {"id": "confirm", "label": "Create Deal", "description": ""},
+                {"id": "confirm", "label": "Bring Deal to Cyrenza", "description": ""},
                 {"id": "cancel", "label": "Cancel", "description": ""},
             ]
 

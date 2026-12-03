@@ -1,9 +1,9 @@
 """Authoritative workspace lifecycle operations.
 
 Every Cyrenza user belongs to one firm and owns exactly one personal workspace
-inside that firm. Shared workspaces are separate collaboration boundaries and
-require deliberate membership; onboarding must never grant a new user access
-to every shared workspace automatically.
+inside that firm. Shared-space grants are retired; firm onboarding never
+provides access to another person\'s private account. Historical non-personal
+records remain subject to their retained authorization and retention checks.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import re
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from cyrenza.models import UserRow, WorkspaceMemberRow, WorkspaceRow
+from cyrenza.models import UserRow, WorkspaceRow
 
 
 def _personal_workspace_name(user: UserRow) -> str:
@@ -124,65 +124,7 @@ async def reassign_owned_shared_workspaces(
     return [workspace.id for workspace in workspaces]
 
 
-async def apply_invitation_workspace_assignments(
-    session: AsyncSession,
-    *,
-    invitation,
-    user: UserRow,
-) -> tuple[list[str], list[str]]:
-    """Apply only the shared-workspace access carried by an invitation.
-
-    Firm membership and workspace membership are deliberately different. A
-    newly invited person always receives their own personal workspace; this
-    operation adds only the active shared workspaces explicitly named by the
-    inviter. Assignments that became unavailable after the invitation was
-    issued are returned as skipped rather than granting broader access or
-    preventing the person from joining the firm.
-    """
-
-    assignments = invitation.workspace_assignments or []
-    applied: list[str] = []
-    skipped: list[str] = []
-    for assignment in assignments:
-        if not isinstance(assignment, dict):
-            continue
-        workspace_id = str(assignment.get("workspace_id") or "").strip()
-        role = str(assignment.get("role") or "viewer").strip().lower()
-        if not workspace_id or role not in {"admin", "editor", "viewer"}:
-            if workspace_id:
-                skipped.append(workspace_id)
-            continue
-        workspace = await session.get(WorkspaceRow, workspace_id)
-        if (
-            workspace is None
-            or workspace.tenant_id != user.tenant_id
-            or workspace.is_personal
-            or not workspace.is_active
-        ):
-            skipped.append(workspace_id)
-            continue
-        existing = (await session.execute(select(WorkspaceMemberRow).where(
-            WorkspaceMemberRow.tenant_id == user.tenant_id,
-            WorkspaceMemberRow.workspace_id == workspace.id,
-            WorkspaceMemberRow.user_id == user.id,
-        ))).scalar_one_or_none()
-        if existing is None:
-            session.add(WorkspaceMemberRow(
-                tenant_id=user.tenant_id,
-                workspace_id=workspace.id,
-                user_id=user.id,
-                role=role,
-            ))
-        else:
-            existing.role = role
-        applied.append(workspace.id)
-    if applied:
-        await session.flush()
-    return applied, skipped
-
-
 __all__ = [
-    "apply_invitation_workspace_assignments",
     "archive_personal_workspace",
     "ensure_personal_workspace",
     "reassign_owned_shared_workspaces",

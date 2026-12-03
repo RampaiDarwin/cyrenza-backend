@@ -11,20 +11,14 @@ from cyrenza.pipeline.tool_display import make_tool_display_label
 @pytest.mark.parametrize(
     "name,args,expected",
     [
-        ("deal_intake", {"action": "prepare"}, "Preparing the Deal"),
-        ("deal_state", {"action": "status"}, "Reading the Deal"),
+        ("deal_context", {"instruction": "Understand this Deal"}, "Understanding the Deal"),
         ("vault_evidence", {"action": "search", "query": "anchor lease"}, "Searching Vault"),
-        ("document_intelligence", {"action": "interpret"}, "Reading the evidence"),
-        ("evidence_review", {"action": "list_variances"}, "Checking the evidence"),
         ("tabular", {"action": "run"}, "Updating Tabular"),
-        ("deal_analysis", {"action": "run"}, "Calculating the Deal economics"),
-        ("deal_valuation", {"action": "run"}, "Calculating the valuation"),
-        ("deal_decision", {"action": "prepare"}, "Preparing the decision material"),
-        ("professional_work", {"action": "create"}, "Preparing the requested work"),
+        ("transaction_analysis", {"kind": "valuation"}, "Calculating the transaction"),
+        ("decision_material", {"instruction": "Prepare it"}, "Preparing the decision material"),
         ("professional_production", {"action": "produce"}, "Producing the document"),
-        ("property_surveillance", {"action": "run"}, "Reviewing property performance"),
         ("firm_intelligence", {"action": "search"}, "Search Firm Intelligence"),
-        ("market_data", {"action": "costar", "query": "Cape Town retail"}, "Searching CoStar"),
+        ("market_data", {"licensed": True, "query": "Cape Town retail"}, "Searching CoStar"),
         ("request_user_action", {"action_kind": "approval"}, "Waiting for required user action"),
     ],
 )
@@ -69,5 +63,5 @@ def test_running_and_result_use_the_same_label() -> None:
 
 
 def test_capability_packs_cannot_override_product_copy() -> None:
-    label = make_tool_display_label("deal_analysis", {"action": "run"})
-    assert label == "Calculating the Deal economics"
+    label = make_tool_display_label("transaction_analysis", {"kind": "economics"})
+    assert label == "Calculating the transaction"

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from scripts.development_doctor import (
     EXPECTED_DATABASE,
     ROLE_URLS,
     _database_contract,
     _jwt_secret_contract,
+    _migration_contract,
 )
 
 
@@ -54,3 +57,16 @@ def test_jwt_secret_contract_enforces_length_without_printing_value():
     assert not weak.ok
     assert "short-secret" not in weak.detail
     assert _jwt_secret_contract({"JWT_SECRET": "x" * 32}).ok
+
+
+def test_additive_migration_is_allowed_and_competing_heads_are_rejected(tmp_path: Path):
+    versions = tmp_path / "versions"
+    versions.mkdir()
+    (versions / "001_cre_baseline.py").write_text("revision = '001'\ndown_revision = None\n")
+    (versions / "002_add_table.py").write_text("revision = '002'\ndown_revision = '001'\n")
+    assert _migration_contract(tmp_path).ok
+
+    (versions / "003_other_table.py").write_text("revision = '003'\ndown_revision = '001'\n")
+    check = _migration_contract(tmp_path)
+    assert not check.ok
+    assert "one head" in check.detail

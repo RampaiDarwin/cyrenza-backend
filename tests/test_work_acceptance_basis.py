@@ -103,23 +103,26 @@ async def test_submitted_work_pins_output_and_blocks_new_production(test_client,
 
 
 @pytest.mark.asyncio
-async def test_analysis_opens_through_its_canonical_work_owner(test_client, monkeypatch):
-    _, package, work = await _submitted_decision_work(
+async def test_analysis_reports_its_real_owner_not_a_supporting_assignment(test_client, monkeypatch):
+    deal_id, package, work = await _submitted_decision_work(
         test_client,
         monkeypatch,
         include_analysis=True,
     )
     response = await test_client.get(
-        f"/v1/professional-work/{work['professional_work_id']}"
-        f"/analysis/runs/{package['underwriting_run_id']}",
+        f"/v1/deals/{deal_id}/analysis/runs/{package['underwriting_run_id']}",
         headers=auth_headers(),
     )
     assert response.status_code == 200, response.text
     assert response.json()["run"]["run_id"] == package["underwriting_run_id"]
-    assert response.json()["run"]["professional_work_id"] == work["professional_work_id"]
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as db:
+        stored = await db.get(models.DealUnderwritingRunRow, package["underwriting_run_id"])
+        assert response.json()["run"]["professional_work_id"] == stored.professional_work_id
+        assert stored.professional_work_id != work["professional_work_id"]
 
     wrong_owner = await test_client.get(
-        f"/v1/professional-work/not-this-work"
+        f"/v1/professional-work/{work['professional_work_id']}"
         f"/analysis/runs/{package['underwriting_run_id']}",
         headers=auth_headers(),
     )
@@ -216,14 +219,14 @@ async def test_decision_rechecks_content_of_already_accepted_output(test_client,
 @pytest.mark.parametrize("work_status", ["in_review", "accepted", "cancelled"])
 async def test_schedule_production_obeys_owning_work_lock_but_comments_remain_available(test_client, work_status):
     from cyrenza.tools.base import ToolContext
-    from cyrenza.tools.review_tools import TabularAssistantTool
+    from cyrenza.tools.review_tools import TabularOperationsTool
     from cyrenza.tools.tabular import TabularTool
     from tests.test_api_cre_tabular import _deal_with_documents
 
     deal_id, _ = await _deal_with_documents(test_client)
     factory = test_client._transport.app.state.session_factory_test
     async with factory() as session:
-        created = await TabularAssistantTool().safe_execute(
+        created = await TabularOperationsTool().safe_execute(
             {
                 "action": "create",
                 "title": "Lease schedule",

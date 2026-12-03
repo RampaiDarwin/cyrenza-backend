@@ -48,6 +48,26 @@ logger = structlog.get_logger(__name__)
 router = APIRouter(tags=["vault"])
 
 
+def _processing_issue(file_row, auth: AuthContext):
+    from cyrenza.models import VaultProcessingIssue
+
+    if file_row.security_status == "rejected":
+        reason = (file_row.security_scan_error or "").lower()
+        if "encrypt" in reason:
+            return VaultProcessingIssue(code="encrypted_document", recovery="replace",
+                message="This document is password-protected. Upload an unlocked copy you are authorized to use.")
+        if "embedded" in reason:
+            return VaultProcessingIssue(code="embedded_content", recovery="replace",
+                message="This PDF includes embedded attachments that cannot currently be accepted. Export a copy without attachments, or contact support.")
+        return VaultProcessingIssue(code="unsafe_document", recovery="contact_support",
+            message="This document did not pass the security checks and remains quarantined. It has not been used as evidence. Contact support or provide a safe replacement.")
+    if file_row.indexing_status == "failed":
+        return VaultProcessingIssue(code="processing_failed",
+            recovery="retry" if auth.role in {"admin", "owner"} else "contact_support",
+            message="The file could not finish processing. Its contents are not yet available to the Assistant.")
+    return None
+
+
 class VaultSearchHitResponse(BaseModel):
     file_id: str
     filename: str
@@ -131,6 +151,7 @@ async def create_vault_folder(
         parent_id=parent_id,
         db=session,
     )
+    await session.commit()
 
     return {
         "id": folder.id,
@@ -1039,31 +1060,35 @@ async def reindex_vault_file(
         file_row.workspace_id, auth, session, min_role="editor",
     )
 
+    # Serialize retries for this exact source. Do not create another worker
+    # while one already owns it, and do not clear security until it is rescanned.
+    await session.refresh(file_row, with_for_update=True)
+    if file_row.deleted_at is not None:
+        raise HTTPException(410, "File is deleted; restore it before reindexing")
+    pending = await session.scalar(select(PendingIngestionRow).where(
+        PendingIngestionRow.file_id == file_id,
+        PendingIngestionRow.tenant_id == auth.tenant_id,
+        PendingIngestionRow.status.in_(("pending", "processing", "retrying")),
+    ).order_by(PendingIngestionRow.created_at.desc()).limit(1))
+    if pending is not None:
+        await session.commit()
+        return VaultReindexResponse(
+            file_id=file_id, pending_id=pending.id,
+            indexing_status=file_row.indexing_status,
+            message="File processing is already scheduled",
+        )
+
     # Reset file status so the frontend immediately reflects the user action.
     file_row.indexing_status = "pending"
     file_row.indexing_error = None
     file_row.indexed_at = None
     file_row.is_indexed = False
-    # Purge any existing Weaviate chunks from prior attempts so we don't
-    # double-ingest. Fire-and-forget — the new ingestion will succeed even
-    # if this cleanup fails.
-    try:
-        from cyrenza.rag.vector_store import get_vector_store
-        async def _cleanup():
-            try:
-                store = await get_vector_store()
-                await store.delete_by_source(file_id, auth.tenant_id)
-            # rationale: router-level guard; typed StorageError surfaces to the client as 5xx
-            except Exception as e:
-                logger.warning(
-                    "reindex_vector_cleanup_failed",
-                    file_id=file_id, error=str(e),
-                )
-        from cyrenza.observability.task_manager import spawn as _spawn_task
-        _spawn_task("vault_reindex_vector_cleanup", _cleanup())
-    # rationale: router-level guard; typed StorageError surfaces to the client as 5xx
-    except Exception:
-        pass
+    if file_row.security_status != "clean":
+        file_row.status = "quarantined"
+        file_row.security_status = "pending"
+        file_row.security_scan_error = None
+    # The ingestion service deletes old chunks immediately before storing the
+    # replacement. An independent cleanup task could delete the NEW chunks.
 
     # Fresh PendingIngestionRow — the old one (if any) stays as history.
     pending = PendingIngestionRow(
@@ -1191,23 +1216,27 @@ async def get_vault_file(
         user_id=auth.user_id,
         file_id=file_id,
         db=session,
-        latest_only=True,
+        latest_only=False,
+        include_pending=True,
         tenant_role=auth.role,
     )
-    if file_row is None:
+    if file_row is None or (file_row.status != "ready" and file_row.owner_id != auth.user_id):
         raise HTTPException(404, "File not found")
-    await require_workspace_member(
-        file_row.workspace_id,
-        auth,
-        session,
-        min_role="viewer",
-    )
+    shared_read = False
+    try:
+        await require_workspace_member(file_row.workspace_id, auth, session, min_role="viewer")
+    except HTTPException as exc:
+        if exc.status_code not in {403, 404}:
+            raise
+        # The exact file has already passed the composed Deal-share/ACL/wall
+        # check. Do not disclose the owner's folder or unrelated Deal links.
+        shared_read = True
 
     folder = (
         await session.get(VaultFolderRow, file_row.folder_id)
-        if file_row.folder_id else None
+        if file_row.folder_id and not shared_read else None
     )
-    links = await deal_links_for_file(
+    links = [] if shared_read else await deal_links_for_file(
         session,
         tenant_id=auth.tenant_id,
         workspace_id=file_row.workspace_id,
@@ -1220,7 +1249,7 @@ async def get_vault_file(
         "document_type": file_row.document_type,
         "content_type": file_row.content_type,
         "size_bytes": file_row.size_bytes,
-        "folder_id": file_row.folder_id,
+        "folder_id": None if shared_read else file_row.folder_id,
         "folder": folder.path if folder else None,
         "workspace_id": file_row.workspace_id,
         "owner_id": file_row.owner_id,
@@ -1228,13 +1257,15 @@ async def get_vault_file(
         "indexing_status": file_row.indexing_status,
         "indexed_at": file_row.indexed_at,
         "error_message": file_row.indexing_error,
+        "security_status": file_row.security_status,
+        "processing_issue": _processing_issue(file_row, auth),
         "access_level": file_row.access_level or "workspace",
-        "allowed_users": file_row.allowed_users or [],
+        "allowed_users": [] if shared_read else file_row.allowed_users or [],
         "version": file_row.version,
         "is_latest": file_row.is_latest,
-        "metadata": file_row.metadata_ or {},
-        "entity_type": file_row.entity_type,
-        "entity_id": file_row.entity_id,
+        "metadata": {} if shared_read else file_row.metadata_ or {},
+        "entity_type": None if shared_read else file_row.entity_type,
+        "entity_id": None if shared_read else file_row.entity_id,
         "created_at": file_row.created_at,
         "updated_at": file_row.updated_at,
         "deal_links": [
@@ -1326,6 +1357,8 @@ async def search_vault(
             "scope": "deal" if deal_id else "workspace",
             "deal_id": deal_id,
             "search_method": "hybrid",
+            "retrieval_state":getattr(results,"retrieval_state","found" if results else "empty"),
+            "attention":getattr(results,"detail",None),
         },
     }
 
@@ -1931,15 +1964,15 @@ async def list_vault_files(
         VaultFileRow.deleted_at.is_(None),
         VaultFileRow.is_latest == True,  # noqa: E712
     )
-    # Phase 7 B2: hide rows still in two-phase commit or failed uploads.
-    from cyrenza.vault.queries import ready_only
-    stmt = ready_only(stmt)
+    # Owners must be able to see and recover their own failed uploads. Only
+    # metadata is exposed here; content/retrieval still require a clean file.
+    stmt = stmt.where(or_(VaultFileRow.status == "ready", VaultFileRow.owner_id == auth.user_id))
 
     # Canonical file ACL plus scalar and relationship-aware ethical walls.
     # Applying this before pagination prevents hidden rows from consuming a
     # page slot or leaking through Deal metadata below.
     from cyrenza.vault.acl import apply_vault_acl_with_walls
-    stmt, visible_row = await apply_vault_acl_with_walls(stmt, auth, session)
+    stmt, visible_row = await apply_vault_acl_with_walls(stmt, auth, session, include_pending=True)
 
     # Access control filter (tenant admins/owners bypass file ACL, never walls).
     is_privileged = auth.role in ("admin", "owner")
@@ -2130,6 +2163,7 @@ async def list_vault_files(
             security_scanned_at=f.security_scanned_at,
             indexed_at=getattr(f, "indexed_at", None),
             error_message=getattr(f, "indexing_error", None),
+            processing_issue=_processing_issue(f, auth),
             access_level=f.access_level or "workspace",
             allowed_users=f.allowed_users or [],
             metadata=f.metadata_ or {},
@@ -2240,6 +2274,7 @@ async def _close_multipart_uploads(request: Request):
 async def upload_vault_file(
     request: Request,
     workspace_id: str = Query(...),
+    collection_id: str | None = Query(None, min_length=1, max_length=36),
     _close_uploads=Depends(_close_multipart_uploads),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
@@ -2272,7 +2307,14 @@ async def upload_vault_file(
     await check_storage_quota(auth.tenant_id, session)
     await require_workspace_member(workspace_id, auth, session, min_role="editor")
 
-    form = await request.form()
+    collection = None
+    if collection_id:
+        from cyrenza.collections import require_collection
+
+        collection = await require_collection(collection_id, auth=auth, session=session,
+            workspace_id=workspace_id, min_role="editor")
+
+    form = await request.form(max_files=1,max_fields=20,max_part_size=1024*1024)
     upload = form.get("file")
     if not upload:
         raise HTTPException(400, "No file provided")
@@ -2414,6 +2456,7 @@ async def upload_vault_file(
                 user_id=auth.user_id,
                 folder_id=folder_id,
                 db=session,
+                **({"collection_id": collection.id} if collection is not None else {}),
             )
         # rationale: router-level guard; typed StorageError surfaces to the client as 5xx
         except Exception:
@@ -2430,16 +2473,8 @@ async def upload_vault_file(
         # budget, Deal-link, audit or task-dispatch failure can then be
         # reclaimed by the ingestion scheduler instead of stranding a clean
         # object in quarantine with no retry handle.
-        from cyrenza.models import PendingIngestionRow
-        pending = PendingIngestionRow(
-            file_id=file_info.file_id,
-            tenant_id=auth.tenant_id,
-            workspace_id=workspace_id,
-            storage_path=file_info.storage_path,
-            filename=file_info.filename,
-            document_type=file_info.document_type,
-            status="pending",
-        )
+        from cyrenza.vault.storage import ensure_upload_ingestion
+        pending = await ensure_upload_ingestion(session, file_info.file_id)
         session.add(pending)
         await session.commit()
 
@@ -2511,6 +2546,7 @@ async def upload_vault_folder(
     request: Request,
     workspace_id: str = Query(...),
     root_folder_id: str | None = Query(None),
+    collection_id: str | None = Query(None, min_length=1, max_length=36),
     idempotency_key: str = Header(..., alias="Idempotency-Key", min_length=8, max_length=160),
     _close_uploads=Depends(_close_multipart_uploads),
     auth: AuthContext = Depends(get_current_user),
@@ -2523,6 +2559,8 @@ async def upload_vault_folder(
     import or retries only failed items. A key cannot be reused with a changed
     manifest or destination.
     """
+
+    import uuid
 
     from cyrenza.security.purge_lock import is_purge_in_progress
     from cyrenza.vault import byte_budget as bb
@@ -2544,7 +2582,14 @@ async def upload_vault_folder(
     await check_storage_quota(auth.tenant_id, session)
     await require_workspace_member(workspace_id, auth, session, min_role="editor")
 
-    form = await request.form()
+    if collection_id:
+        from cyrenza.collections import require_collection
+
+        await require_collection(collection_id, auth=auth, session=session,
+                                 workspace_id=workspace_id, min_role="editor")
+
+    bulk_cap = await _effective_bulk_max(auth.tenant_id,session)
+    form = await request.form(max_files=bulk_cap,max_fields=4,max_part_size=1024*1024)
     files = [
         value for _key, value in form.multi_items()
         if hasattr(value, "filename") and value.filename
@@ -2557,6 +2602,12 @@ async def upload_vault_folder(
         upload_filenames=[str(upload.filename) for upload in files],
         max_files=bulk_cap,
     )
+    if collection_id:
+        import hashlib
+
+        # The same key cannot redirect a previously admitted import to another
+        # Collection. Existing unbound import identities remain unchanged.
+        manifest_hash = hashlib.sha256(f"{manifest_hash}:{collection_id}".encode()).hexdigest()
     import_row, items, _created = await get_or_create_folder_import(
         session,
         tenant_id=auth.tenant_id,
@@ -2629,9 +2680,14 @@ async def upload_vault_folder(
     pending_ids: list[str] = []
     persisted_file_ids: list[str] = []
     bytes_used = 0
+    import_id = import_row.id
+    staged_item_ids = [item.id for _, _, item, _ in staged_payloads]
     try:
-        for _upload, staged, item, entry in staged_payloads:
+        for item_id, (_upload, staged, _item, entry) in zip(staged_item_ids,staged_payloads,strict=True):
             try:
+                item = await session.get(VaultFolderImportItemRow,item_id)
+                if item is None:
+                    raise HTTPException(409,"Import item is no longer available")
                 destination_id = await resolve_import_destination(
                     session,
                     tenant_id=auth.tenant_id,
@@ -2647,17 +2703,11 @@ async def upload_vault_folder(
                     user_id=auth.user_id,
                     folder_id=destination_id,
                     db=session,
+                    reservation_id=str(uuid.uuid5(uuid.NAMESPACE_URL,f"cyrenza-folder-import:{item.id}")),
+                    **({"collection_id": collection_id} if collection_id else {}),
                 )
-                from cyrenza.models import PendingIngestionRow
-                pending = PendingIngestionRow(
-                    file_id=file_info.file_id,
-                    tenant_id=auth.tenant_id,
-                    workspace_id=workspace_id,
-                    storage_path=file_info.storage_path,
-                    filename=file_info.filename,
-                    document_type=file_info.document_type,
-                    status="pending",
-                )
+                from cyrenza.vault.storage import ensure_upload_ingestion
+                pending = await ensure_upload_ingestion(session, file_info.file_id)
                 session.add(pending)
                 await session.flush()
                 item.status = "uploaded"
@@ -2672,7 +2722,7 @@ async def upload_vault_folder(
             # rationale: storage and provider failures are isolated per manifest item and persisted for explicit retry
             except Exception as exc:
                 await session.rollback()
-                item = await session.get(VaultFolderImportItemRow, item.id)
+                item = await session.get(VaultFolderImportItemRow, item_id)
                 if item is not None:
                     item.status = "failed"
                     item.error = str(getattr(exc, "detail", exc))[:2000]
@@ -2692,7 +2742,7 @@ async def upload_vault_folder(
     else:
         await bb.refund_reservation(ledger_id=grant.ledger_id, db=session)
 
-    import_row = await session.get(VaultFolderImportRow, import_row.id)
+    import_row = await session.get(VaultFolderImportRow, import_id)
     await refresh_import_status(session, import_row)
     from cyrenza.observability.task_manager import spawn as _spawn_task
     from cyrenza.vault.ingestion_task import ingest_vault_file
@@ -2742,6 +2792,7 @@ async def get_vault_folder_import(
 async def bulk_upload_vault_files(
     request: Request,
     workspace_id: str = Query(...),
+    collection_id: str | None = Query(None, min_length=1, max_length=36),
     _close_uploads=Depends(_close_multipart_uploads),
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
@@ -2771,8 +2822,14 @@ async def bulk_upload_vault_files(
 
     await check_storage_quota(auth.tenant_id, session)
     await require_workspace_member(workspace_id, auth, session, min_role="editor")
+    if collection_id:
+        from cyrenza.collections import require_collection
 
-    form = await request.form()
+        await require_collection(collection_id, auth=auth, session=session,
+                                 workspace_id=workspace_id, min_role="editor")
+
+    bulk_cap = await _effective_bulk_max(auth.tenant_id,session)
+    form = await request.form(max_files=bulk_cap,max_fields=8,max_part_size=1024*1024)
 
     # folder_id resolution (same precedence as single-upload).
     raw_folder_id = (
@@ -2873,18 +2930,11 @@ async def bulk_upload_vault_files(
                     user_id=auth.user_id,
                     folder_id=folder_id,
                     db=session,
+                    **({"collection_id": collection_id} if collection_id else {}),
                 )
 
-                from cyrenza.models import PendingIngestionRow
-                pending = PendingIngestionRow(
-                    file_id=file_info.file_id,
-                    tenant_id=auth.tenant_id,
-                    workspace_id=workspace_id,
-                    storage_path=file_info.storage_path,
-                    filename=file_info.filename,
-                    document_type=file_info.document_type,
-                    status="pending",
-                )
+                from cyrenza.vault.storage import ensure_upload_ingestion
+                pending = await ensure_upload_ingestion(session, file_info.file_id)
                 session.add(pending)
                 await session.commit()
                 pending_ids.append(pending.id)
@@ -2999,12 +3049,6 @@ async def issue_vault_signed_url(
     )
     if file_row is None:
         raise HTTPException(404, "File not found")
-    await require_workspace_member(
-        file_row.workspace_id,
-        auth,
-        session,
-        min_role="viewer",
-    )
 
     token, exp = issue_signed_url_token(
         tenant_id=auth.tenant_id, user_id=auth.user_id,
@@ -3047,12 +3091,6 @@ async def download_vault_file(
     )
     if file_row is None:
         raise HTTPException(404, "File not found")
-    await require_workspace_member(
-        file_row.workspace_id,
-        auth,
-        session,
-        min_role="viewer",
-    )
 
     # Tranche 7: when ``signed`` is present, verify it as a short-lived
     # JWT bound to the current user. Membership, ACL and walls were already

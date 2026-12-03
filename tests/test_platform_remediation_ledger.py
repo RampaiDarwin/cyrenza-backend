@@ -29,6 +29,20 @@ def test_current_open_findings_fail_the_customer_release_gate() -> None:
         require_closed_release_ledger()
 
 
+def test_current_product_work_reuses_existing_findings_and_has_explicit_finish_conditions() -> None:
+    payload = json.loads(LEDGER_PATH.read_text(encoding="utf-8"))
+    current = payload["current_implementation"]
+    findings = {item.finding_id for item in load_remediation_ledger()}
+    assert current["authorized_on"] == "2026-09-13"
+    assert "No development reseeding" in current["constraints"]
+    for step in current["steps"]:
+        assert set(step["finding_ids"]) <= findings
+        assert step["work"] and step["done_when"]
+        assert step["status"] in {"open", "in_progress", "closed"}
+        if step["status"] == "closed":
+            assert step["proof"] and step["boundary"]
+
+
 def test_a_fully_closed_ledger_can_pass_without_rerunning_the_audit(
     tmp_path: Path,
 ) -> None:

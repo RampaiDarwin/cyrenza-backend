@@ -9,6 +9,7 @@ from urllib.parse import quote
 import httpx
 
 from cyrenza.connectors.base import ConnectorContext
+from cyrenza.connectors.http import graph_continuation_url
 from cyrenza.connectors.runtime_credentials import get_decrypted_credentials
 from cyrenza.exceptions import ConnectorError
 
@@ -326,9 +327,10 @@ def _decode_graph_cursor(cursor: str) -> str:
         url = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode()
     except (ValueError, UnicodeDecodeError) as exc:
         raise ConnectorError("Invalid connected-source cursor") from exc
-    if not url.startswith(f"{_GRAPH_API}/"):
-        raise ConnectorError("Invalid connected-source cursor")
-    return url
+    try:
+        return graph_continuation_url(url)
+    except ValueError as exc:
+        raise ConnectorError("Invalid connected-source cursor") from exc
 
 
 def _raise_provider_error(response: httpx.Response, provider: str) -> None:

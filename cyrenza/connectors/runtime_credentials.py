@@ -53,7 +53,10 @@ async def get_decrypted_credentials(
             ConnectorConfigRow.is_active.is_(True),
         )
         .limit(1)
+        .execution_options(populate_existing=True)
     )
+    if getattr(ctx, "connector_id", None):
+        stmt = stmt.where(ConnectorConfigRow.id == ctx.connector_id)
     row = (await ctx.db.execute(stmt)).scalar_one_or_none()
     if row is None or not row.credentials_encrypted:
         raise ConnectorError(
@@ -75,7 +78,7 @@ async def load_credentials_for_tenant(
     tenant_id: str,
     connector_id: str,
     db: AsyncSession,
-    workspace_id: str | None = None,
+    workspace_id: str,
 ) -> Mapping[str, Any] | None:
     """Return one tenant-and-workspace runtime connector's credentials.
 
@@ -86,18 +89,20 @@ async def load_credentials_for_tenant(
     infra errors (malformed ciphertext, missing KEK) still raise so
     ops sees the signal.
     """
+    if not workspace_id:
+        raise ConnectorError("Licensed source credentials require an authorized workspace")
     ctype = runtime_connector_type(connector_id)
     stmt = (
         select(ConnectorConfigRow)
         .where(
             ConnectorConfigRow.tenant_id == tenant_id,
+            ConnectorConfigRow.workspace_id == workspace_id,
             ConnectorConfigRow.connector_type == ctype,
             ConnectorConfigRow.is_active.is_(True),
         )
         .limit(1)
+        .execution_options(populate_existing=True)
     )
-    if workspace_id:
-        stmt = stmt.where(ConnectorConfigRow.workspace_id == workspace_id)
     row = (await db.execute(stmt)).scalar_one_or_none()
     if row is None:
         return None
@@ -115,6 +120,20 @@ async def load_credentials_for_tenant(
         dek_wrapped=row.dek_wrapped,
         key_version=row.key_version,
     )
+
+
+def connector_request_authorization(ctx: Any, connector_type: str):
+    """Re-read this connection before every page/download, not once per sync."""
+    async def authorize(request):
+        credentials = await get_decrypted_credentials(ctx, connector_type)
+        # An unsigned/signed download must remain free of OAuth credentials.
+        # Authenticated first-party calls use the current rotated credential.
+        if "Authorization" in request.headers:
+            token = credentials.get("access_token") or credentials.get("token")
+            if not token:
+                raise ConnectorError("The connected source needs to be re-authorized")
+            request.headers["Authorization"] = f"Bearer {token}"
+    return authorize
 
 
 __all__ = [

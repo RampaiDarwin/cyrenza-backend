@@ -563,6 +563,34 @@ async def test_vault_scalar_scope_never_selects_one_of_several_deals(db_session)
 
 
 @pytest.mark.asyncio
+async def test_unfocused_vault_search_enforces_walls_before_and_after_semantic_search(db_session, mock_redis):
+    from cyrenza.tools.vault.hybrid_search import _filter_semantic_by_acl_and_walls, hybrid_search
+
+    await _seed_tenant_users(db_session)
+    await _seed_deals(db_session)
+    await _seed_wall(db_session)
+    await _seed_files(db_session)
+    await db_session.commit()
+    ctx = _ctx(db_session, mock_redis, user_id=USER_A, deal_id=None)
+    sent = []
+    async def search(**kwargs):
+        sent.extend(kwargs["source_ids"])
+        return [{"source_id": identifier, "source_name": identifier, "content": "Controlled source", "score": 0.9,
+                 "chunk_id": identifier + "-chunk"} for identifier in kwargs["source_ids"]]
+    with patch("cyrenza.rag.query.semantic_search", search), patch(
+        "cyrenza.tools.vault.hybrid_search._semantic_should_skip", return_value=False,
+    ):
+        rows = await hybrid_search(query="offering", tenant_id=TENANT, workspace_id=WORKSPACE, db=db_session, auth=ctx)
+    assert "f-helios" not in sent
+    assert "f-helios" not in {row["file_id"] for row in rows}
+    # Even a stale/malformed vector response is checked against current walls.
+    filtered = await _filter_semantic_by_acl_and_walls(
+        hits=[{"file_id": "f-alpha"}, {"file_id": "f-helios"}], tenant_id=TENANT,
+        workspace_id=WORKSPACE, db=db_session, auth=ctx, entity_type=None, entity_id=None)
+    assert filtered == [{"file_id": "f-alpha"}]
+
+
+@pytest.mark.asyncio
 async def test_vault_fetch_chunks_owner_can_read_own_confidential_file(
     db_session, mock_redis,
 ):

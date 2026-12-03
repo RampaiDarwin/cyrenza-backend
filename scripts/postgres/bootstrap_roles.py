@@ -51,6 +51,8 @@ def _arguments() -> argparse.Namespace:
         help="SQLAlchemy PostgreSQL URL for a local database administrator",
     )
     parser.add_argument("--database", default="cyrenza_cre_clean")
+    parser.add_argument("--reuse-existing-roles", action="store_true",
+        help="Keep existing local role credentials while preparing another isolated database")
     return parser.parse_args()
 
 
@@ -82,7 +84,7 @@ def _role_passwords_from_environment() -> dict[str, str]:
     return passwords
 
 
-async def _run(admin_url: str, database: str) -> None:
+async def _run(admin_url: str, database: str, *, reuse_existing_roles: bool = False) -> None:
     if not admin_url or "postgresql" not in admin_url:
         raise SystemExit("CYRENZA_DATABASE_ADMIN_URL must be a PostgreSQL URL")
     if not _IDENTIFIER.fullmatch(database):
@@ -99,11 +101,14 @@ async def _run(admin_url: str, database: str) -> None:
                     {"role": role},
                 )).scalar_one_or_none()
                 if exists is None:
+                    if reuse_existing_roles:
+                        raise SystemExit(f"Required local role is missing: {role}")
                     await conn.execute(text(f"CREATE ROLE {role} LOGIN NOSUPERUSER "
                                             "NOCREATEDB NOCREATEROLE NOREPLICATION"))
-                await conn.execute(text(
-                    f"ALTER ROLE {role} PASSWORD {_literal(passwords[role])}"
-                ))
+                if not reuse_existing_roles:
+                    await conn.execute(text(
+                        f"ALTER ROLE {role} PASSWORD {_literal(passwords[role])}"
+                    ))
 
             database_exists = (await conn.execute(
                 text("SELECT 1 FROM pg_database WHERE datname = :database"),
@@ -161,7 +166,7 @@ async def _run(admin_url: str, database: str) -> None:
 
 def main() -> None:
     args = _arguments()
-    asyncio.run(_run(args.admin_url, args.database))
+    asyncio.run(_run(args.admin_url, args.database, reuse_existing_roles=args.reuse_existing_roles))
 
 
 if __name__ == "__main__":

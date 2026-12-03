@@ -59,6 +59,7 @@ async def test_invitation_summary_preserves_firm_context(db_session):
     assert summary["invited_email"] == "analyst@example.com"
     assert summary["inviter_name"] == "Avery Owner"
     assert summary["status"] == "pending"
+    assert "workspace_assignments" not in summary
 
 
 def test_local_auth_is_hidden_when_auth0_is_configured(monkeypatch):

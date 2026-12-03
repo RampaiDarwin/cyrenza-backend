@@ -64,20 +64,24 @@ async def main() -> int:
 
     _stage("2. live Claude call through AnthropicProvider")
     try:
-        from cyrenza.llm.providers import AnthropicProvider
+        from cyrenza.llm.providers import AnthropicProvider, stream_model
         from cyrenza.llm.registry import resolve_model as _rm
 
         provider = AnthropicProvider()
         model = _rm("advanced")
         chunks: list[str] = []
-        async for ev in provider.stream(
+        events = await stream_model(
+            provider=provider,
             model=model,
             system_prompt="You are a terse assistant.",
             messages=[{"role": "user", "content": "Reply with exactly: BEDROCK_OK"}],
             tools=None,
             temperature=0.0,
             max_tokens=16,
-        ):
+            egress_purpose="connectivity_probe",
+            egress_data_class="operational_probe",
+        )
+        async for ev in events:
             text = getattr(ev, "text", None) or (
                 ev.get("text") if isinstance(ev, dict) else None
             )

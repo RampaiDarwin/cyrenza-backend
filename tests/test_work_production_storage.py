@@ -7,7 +7,7 @@ import pytest
 
 from cyrenza import models
 from cyrenza.tools.base import ToolContext
-from cyrenza.tools.review_tools import TabularAssistantTool
+from cyrenza.tools.review_tools import TabularOperationsTool
 from tests.test_professional_work_authority import _seed_subjects
 
 PARENTS = (
@@ -78,7 +78,7 @@ async def test_home_instruction_builds_and_expands_one_table_without_a_deal(test
             message_id="home-tabular-instruction",
             vault_file_ids=(subjects["file_id"],),
         )
-        tool = TabularAssistantTool()
+        tool = TabularOperationsTool()
         planned = await tool.safe_execute(
             {
                 "action": "plan",
@@ -140,7 +140,7 @@ async def test_home_instruction_builds_and_expands_one_table_without_a_deal(test
 async def test_home_can_create_empty_tabular_before_sources_exist(test_client):
     factory = test_client._transport.app.state.session_factory_test
     async with factory() as session:
-        result = await TabularAssistantTool().safe_execute(
+        result = await TabularOperationsTool().safe_execute(
             {
                 "action": "create",
                 "title": "Market comparison",
@@ -167,7 +167,7 @@ async def test_home_can_create_empty_tabular_before_sources_exist(test_client):
             ),
         )
         assert result.is_error is False, result.error_message
-        grid = await TabularAssistantTool().safe_execute(
+        grid = await TabularOperationsTool().safe_execute(
             {"action": "get_grid", "tabular_id": result.data["tabular_id"]},
             ToolContext(
                 tenant_id="test-tenant-456",

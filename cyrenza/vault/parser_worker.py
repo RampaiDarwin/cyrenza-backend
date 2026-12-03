@@ -168,6 +168,13 @@ def main() -> int:
                 encoding="utf-8",
             )
             return 0
+        if mode == "pdf_safety":
+            from cyrenza.vault.malware import inspect_pdf_structure
+
+            output_path.write_text(
+                json.dumps(inspect_pdf_structure(input_path)), encoding="utf-8",
+            )
+            return 0
         from cyrenza.vault import reader
 
         raw_bytes = input_path.read_bytes()

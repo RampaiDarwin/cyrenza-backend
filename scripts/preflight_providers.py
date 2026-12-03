@@ -55,14 +55,20 @@ async def _probe(model) -> dict[str, Any]:
     try:
         provider = get_provider(model.provider)
         async with asyncio.timeout(45):
-            async for event in provider.stream(
+            from cyrenza.llm.providers import stream_model
+
+            events = await stream_model(
+                provider=provider,
                 model=model,
                 system_prompt="You are a connectivity probe.",
                 messages=[{"role": "user", "content": "Reply only OK."}],
                 tools=None,
                 temperature=0,
                 max_tokens=1,
-            ):
+                egress_purpose="connectivity_probe",
+                egress_data_class="operational_probe",
+            )
+            async for event in events:
                 if isinstance(event, MessageEnd):
                     break
         latency_ms = (time.monotonic() - start) * 1000.0

@@ -13,6 +13,7 @@ from tests.conftest import auth_headers
 
 async def _seed_completed_underwriting(test_client) -> tuple[str, str]:
     from cyrenza.models import (
+        DealDocumentRow,
         DealRow,
         DealUnderwritingRunRow,
         DealUnderwritingScenarioRow,
@@ -26,7 +27,12 @@ async def _seed_completed_underwriting(test_client) -> tuple[str, str]:
 
     factory = test_client._transport.app.state.session_factory_test
     async with factory() as session:
-        from cyrenza.models import WorkspaceRow
+        from cyrenza.models import VaultFileRow, WorkspaceRow
+
+        session.add_all([
+            VaultFileRow(id=file_id, tenant_id="test-tenant-456", workspace_id="test-ws-001", filename=file_id + ".csv", document_type="csv", size_bytes=10, storage_path="controlled", status="ready", owner_id="test-user-123")
+            for file_id in ("file-ic-rent-roll", "file-ic-t12")
+        ])
 
         workspace = await session.get(WorkspaceRow, "test-ws-001")
         workspace.is_personal = False
@@ -185,6 +191,15 @@ async def _seed_completed_underwriting(test_client) -> tuple[str, str]:
             policy_set, policy_version, authority_rule,
         ])
         await session.flush()
+        session.add_all([
+            DealDocumentRow(id=document_id, tenant_id=deal.tenant_id, workspace_id=deal.workspace_id,
+                deal_id=deal.id, vault_file_id=file_id, document_kind=kind,
+                extraction_status="extracted", linked_by_user_id="test-user-123")
+            for document_id, file_id, kind in (
+                ("document-ic-rent-roll", "file-ic-rent-roll", "rent_roll"),
+                ("document-ic-t12", "file-ic-t12", "operating_statement"),
+            )
+        ])
         scenario_metrics = {
             "base": {
                 "net_operating_income": 2_400_000,
@@ -697,27 +712,21 @@ async def test_ic_package_approvals_and_conditional_final_decision(
             "min_dscr": 1.25,
         },
     )
-    assert precedents.status_code == 200, precedents.text
-    assert precedents.json()["count"] == 1
-    precedent_summary = precedents.json()["precedents"][0]
-    assert precedent_summary["base_metrics"]["net_operating_income"] == 2_400_000
-    precedent_id = precedent_summary["precedent_id"]
+    assert precedents.status_code == 404
+    async with factory() as session:
+        precedent=await session.scalar(select(DealUnderwritingPrecedentRow).where(
+            DealUnderwritingPrecedentRow.investment_decision_id==decision["decision_id"]))
+        assert precedent.base_metrics["net_operating_income"]==2_400_000
+        precedent_id=precedent.id
+        assert precedent.underwriting_run_id==run_id and precedent.decision_package_id==package_id
+        assert precedent.memo_artifact_id==artifact_id
+        assert precedent.source_snapshot["rent_roll"]["vault_file_id"]=="file-ic-rent-roll"
 
     precedent_detail = await test_client.get(
         f"/v1/firm-intelligence/underwriting-precedents/{precedent_id}",
         headers=auth_headers(),
     )
-    assert precedent_detail.status_code == 200
-    assert precedent_detail.json()["source_links"] == {
-        "underwriting_run_id": run_id,
-        "decision_package_id": package_id,
-        "investment_decision_id": decision["decision_id"],
-        "model_artifact_id": None,
-        "memo_artifact_id": artifact_id,
-    }
-    assert precedent_detail.json()["source_snapshot"]["rent_roll"][
-        "vault_file_id"
-    ] == "file-ic-rent-roll"
+    assert precedent_detail.status_code == 404
 
     intelligence = await test_client.get(
         "/v1/firm-intelligence/records",
@@ -737,44 +746,23 @@ async def test_ic_package_approvals_and_conditional_final_decision(
             "tags": ["year_one"],
         },
     )
-    assert outcome.status_code == 201, outcome.text
-    outcome_record = outcome.json()["record"]
-    assert outcome_record["record_type"] == "outcome"
-    assert outcome_record["content"]["approved_metrics"][
-        "net_operating_income"
-    ] == 2_400_000
-    assert outcome_record["content"]["variances"][
-        "net_operating_income"
-    ] == 150_000
+    assert outcome.status_code == 404  # Ungoverned outcome-writing surface is retired.
 
     refreshed = await test_client.get(
         "/v1/firm-intelligence/outcome-comparisons",
         headers=auth_headers(),
         params={"deal_id": deal_id},
     )
-    assert refreshed.status_code == 200, refreshed.text
-    assert refreshed.json()["count"] == 1
-    assert refreshed.json()["comparisons"][0]["record_id"] == (
-        outcome_record["record_id"]
-    )
+    assert refreshed.status_code == 404
 
     comparables = await test_client.get(
         "/v1/deals/deal-comparable-target/comparable-precedents",
         headers=auth_headers(),
     )
-    assert comparables.status_code == 200, comparables.text
-    assert comparables.json()["count"] == 1
-    comparable = comparables.json()["precedents"][0]
-    assert comparable["precedent_id"] == precedent_id
-    assert comparable["comparability_score"] == 11.0
-    assert comparable["match_reasons"] == [
-        "same deal type",
-        "same asset class",
-        "same city",
-        "same region",
-        "same country",
-        "purchase price within 10%",
-    ]
+    assert comparables.status_code == 404
+    published=await test_client.get("/v1/firm-intelligence/precedent",headers=auth_headers())
+    assert published.status_code==200
+    assert precedent_id not in published.text  # Decision preservation is not automatic publication.
 
 
 @pytest.mark.asyncio
@@ -1024,7 +1012,7 @@ async def test_package_requires_approval_and_can_generate_decision_content(
     assert "must be approved" in blocked.text
 
     review = await test_client.post(
-        f"/v1/deals/{deal_id}/underwriting/runs/{run_id}/review",
+        f"/v1/deals/{deal_id}/analysis/runs/{run_id}/review",
         headers=auth_headers(),
         json={"review_status": "approved", "note": "Approved for package generation."},
     )
@@ -1327,28 +1315,25 @@ async def test_underwriting_precedents_respect_workspace_membership(test_client)
         "/v1/firm-intelligence/underwriting-precedents",
         headers=headers,
     )
-    assert response.status_code == 200
-    assert [row["precedent_id"] for row in response.json()["precedents"]] == [
-        "shared-precedent",
-    ]
+    assert response.status_code == 404
     assert (
         await test_client.get(
             "/v1/firm-intelligence/underwriting-precedents/shared-precedent",
             headers=headers,
         )
-    ).status_code == 200
+    ).status_code == 404
     assert (
         await test_client.get(
             "/v1/firm-intelligence/underwriting-precedents/hidden-precedent",
             headers=headers,
         )
-    ).status_code == 403
+    ).status_code == 404
     assert (
         await test_client.get(
             "/v1/firm-intelligence/underwriting-precedents/personal-precedent",
             headers=headers,
         )
-    ).status_code == 403
+    ).status_code == 404
 
 
 def _precedent_row(*, precedent_id, workspace_id, deal_id, decision_id, deal_name):

@@ -141,8 +141,6 @@ class TestChatCompletions:
                 "rows": [{
                     "values": {"deal": "Northbank"},
                 }],
-                "metrics": [],
-                "attention": [],
             },
         }]
         serialized = response.text
@@ -221,7 +219,7 @@ class TestChatCompletions:
         assert resp.status_code in (404, 403)
 
     @pytest.mark.asyncio
-    async def test_concierge_selects_internal_skill_autonomously(self, test_client):
+    async def test_assistant_receives_instruction_without_agent_selection(self, test_client):
         captured = {}
         mock_redis = AsyncMock()
 
@@ -352,6 +350,9 @@ class TestChatCompletions:
                     },
                 },
             )
+            focused_history = await test_client.get(
+                "/v1/conversations/chat-context-conversation", headers=auth_headers(),
+            )
             inherited = await test_client.post(
                 "/v1/chat/completions",
                 headers=auth_headers(),
@@ -376,6 +377,12 @@ class TestChatCompletions:
         )
         assert captured[2].tabular_context is None
         assert captured[2]._execution_context is None
+        assert focused_history.status_code == 200, focused_history.text
+        assert focused_history.json()["tabular_id"] == "chat-context-table"
+        cleared_history = await test_client.get(
+            "/v1/conversations/chat-context-conversation", headers=auth_headers(),
+        )
+        assert "tabular_id" not in cleared_history.json()
 
         async with factory() as session:
             stored = await session.get(ConversationRow, "chat-context-conversation")
@@ -480,7 +487,7 @@ class TestChatCompletions:
             "professional_context",
         ]
     @pytest.mark.asyncio
-    async def test_direct_internal_skill_selection_is_rejected(self, test_client):
+    async def test_direct_agent_selection_is_rejected(self, test_client):
         resp = await test_client.post(
             "/v1/chat/completions",
             headers=auth_headers(),

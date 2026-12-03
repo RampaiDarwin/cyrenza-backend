@@ -50,13 +50,12 @@ class TestHealthEndpoint:
         assert "status" in data
         assert "version" in data
         assert data["assistant"] == {
-            "id": "cyrenza",
-            "name": "Cyrenza",
+            "id": "assistant",
+            "name": "Assistant",
             "specialization": "commercial_real_estate",
             "contract_version": "1.1.0",
         }
-        assert data["cre_skills_loaded"] >= 1
-        assert data["cre_skills_loaded"] >= 0
+        assert data["assistant_definitions_loaded"] == 1
         assert "review_controls_loaded" not in data
         assert data["version"] == "4.0.0"
 

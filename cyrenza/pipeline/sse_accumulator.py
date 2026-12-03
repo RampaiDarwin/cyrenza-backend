@@ -49,7 +49,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Any
 
 import structlog
@@ -130,14 +130,14 @@ def _reassemble_sse_frame(event_type: str, entry_id: str, data: str) -> bytes:
 
 
 async def accumulate_stream(
-    inner: AsyncIterator[bytes],
+    inner: AsyncGenerator[bytes, None],
     *,
     stream_id: str,
     redis: Any,
     tenant_id: str,
     user_id: str,
     conversation_id: str | None,
-) -> AsyncIterator[bytes]:
+) -> AsyncGenerator[bytes, None]:
     """Wrap ``inner`` so every yielded SSE frame is also persisted to
     Redis. Yields the rewritten frame (``id:`` replaced with the Redis
     Stream id) to the ASGI transport.
@@ -208,6 +208,13 @@ async def accumulate_stream(
                     continue
                 event_type, _original_id, data_json = parsed
                 try:
+                    if event_type == "message_start":
+                        import json
+
+                        payload = json.loads(data_json)
+                        actual_conversation = (payload.get("message") or {}).get("conversation_id")
+                        if actual_conversation:
+                            await redis.hset(mkey, mapping={"conversation_id": actual_conversation})
                     entry_id_raw = await redis.xadd(
                         skey,
                         {"event_type": event_type, "data": data_json},
@@ -241,6 +248,9 @@ async def accumulate_stream(
             else:
                 yield frame
     finally:
+        # Propagate disconnect/denial to the producer immediately, including
+        # its provider cleanup and partial-output preservation.
+        await inner.aclose()
         # Stamp the final status so the resume endpoint knows whether
         # to replay-and-close or attach-and-follow.
         status = (

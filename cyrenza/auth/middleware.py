@@ -5,10 +5,13 @@ JWT validation, API key auth, tenant extraction. One middleware.
 from __future__ import annotations
 
 import collections
+import math
 import threading
 import uuid
+from collections.abc import Awaitable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import cast
 
 import jwt
 import structlog
@@ -129,7 +132,7 @@ async def get_current_user(
 
         # Access-token kill switch (remediation Phase 0.1): reject a token
         # issued before an all-sessions revocation (password change /
-        # sign-out-everywhere / compromise). Fail-open like rate-limiting.
+        # sign-out-everywhere / compromise). Unknown revocation fails closed.
         if await _session_revoked(user_id, payload.get("iat")):
             raise HTTPException(401, "Session revoked — please sign in again")
 
@@ -179,7 +182,7 @@ def create_token(
         "email": email,
         "role": role,
         "type": "access",
-        "iat": now,
+        "iat": now.timestamp(),
         "exp": datetime.fromtimestamp(now.timestamp() + settings.jwt_expiry_seconds, tz=UTC),
     }
     if scopes:
@@ -203,7 +206,7 @@ async def create_refresh_token(
         "tenant_id": tenant_id,
         "type": "refresh",
         "jti": jti,
-        "iat": now,
+        "iat": now.timestamp(),
         "exp": now + timedelta(days=REFRESH_TOKEN_TTL_DAYS),
     }
 
@@ -242,13 +245,20 @@ async def validate_refresh_token(token: str, redis: Redis) -> dict:
     if not jti:
         raise HTTPException(401, "Invalid refresh token (no jti)")
 
-    # Check Redis — if key doesn't exist, token was revoked
-    exists = await redis.exists(f"refresh:{jti}")
-    if not exists:
+    user_id = payload.get("sub")
+    if not user_id or await _session_revoked(user_id, payload.get("iat"), redis=redis):
+        raise HTTPException(401, "Refresh session was revoked")
+    # GETDEL is the single-use boundary: concurrent refresh requests cannot
+    # both pass a separate EXISTS check before either deletes the token.
+    try:
+        owner = await redis.getdel(f"refresh:{jti}")
+    # rationale: uncertain single-use ticket consumption cannot authorize a refresh.
+    except Exception as exc:
+        raise HTTPException(503, "Session verification is temporarily unavailable") from exc
+    if isinstance(owner, bytes):
+        owner = owner.decode("utf-8", errors="replace")
+    if owner != user_id:
         raise HTTPException(401, "Refresh token revoked or expired")
-
-    # Revoke this token (rotation — new one will be issued by caller)
-    await redis.delete(f"refresh:{jti}")
 
     return payload
 
@@ -280,38 +290,49 @@ async def revoke_refresh_token(token: str, redis: Redis) -> bool:
     return bool(await redis.delete(f"refresh:{jti}"))
 
 
-async def _session_revoked(user_id: str, token_iat) -> bool:
-    """Access-token kill switch (remediation Phase 0.1): True if the user's
-    sessions were revoked AFTER this token was issued. Fail-open — a Redis
-    error never blocks auth (mirrors the rate-limit posture)."""
-    if not token_iat:
-        return False
+async def _session_revoked(user_id: str, token_iat, *, redis: Redis | None = None) -> bool:
+    """Access and refresh tokens share one fail-closed revocation boundary."""
     try:
-        from cyrenza.db import get_redis
+        issued_at = float(token_iat)
+    except (ValueError, TypeError):
+        return True
+    if not math.isfinite(issued_at):
+        return True
+    try:
+        if redis is None:
+            from cyrenza.db import get_redis
 
-        raw = await get_redis().get(f"sess_revoked_after:{user_id}")
+            redis = get_redis()
+        raw = await redis.get(f"sess_revoked_after:{user_id}")
         if not raw:
             return False
-        return int(token_iat) < int(float(raw))
-    # rationale: revocation check is best-effort; never block auth on a Redis error
-    except Exception:
-        return False
+        revoked_at = float(raw)
+        if not math.isfinite(revoked_at):
+            raise ValueError("Invalid revocation marker")
+        return issued_at <= revoked_at
+    # rationale: inability to check revocation must not restore revoked access.
+    except Exception as exc:
+        raise HTTPException(503, "Session verification is temporarily unavailable") from exc
 
 
 async def revoke_all_sessions(user_id: str, redis: Redis | None = None) -> None:
     """Revoke ALL of a user's access tokens issued up to now — the kill switch
-    for password change / sign-out-everywhere / compromise. Refresh tokens are
-    revoked separately. Marker TTL = access-token lifetime (older tokens have
-    expired by then, so the key self-cleans)."""
+    for password change / sign-out-everywhere / compromise. Keep the marker
+    through the longest access or refresh lifetime; never shorten a newer one.
+    """
     settings = get_settings()
     if redis is None:
         from cyrenza.db import get_redis
 
         redis = get_redis()
-    now = int(datetime.now(UTC).timestamp())
-    await redis.setex(
-        f"sess_revoked_after:{user_id}", settings.jwt_expiry_seconds, str(now)
-    )
+    now = datetime.now(UTC).timestamp()
+    await cast(Awaitable[int], redis.eval(
+        "local old=redis.call('get',KEYS[1]); "
+        "if not old or tonumber(old)<tonumber(ARGV[1]) then "
+        "redis.call('setex',KEYS[1],ARGV[2],ARGV[1]); end; return 1",
+        1, f"sess_revoked_after:{user_id}", str(now),
+        max(settings.jwt_expiry_seconds, REFRESH_TOKEN_TTL_DAYS * 86400),
+    ))
 
 
 async def _auth_via_api_key(raw_key: str, request: Request) -> AuthContext:
@@ -637,8 +658,9 @@ async def _check_upload_rate_limit(user_id: str, tenant_id: str) -> None:
 
 def _dev_user(request: Request) -> AuthContext:
     """Development fallback — extract tenant from headers or use defaults."""
-    tenant_id = request.headers.get("X-Tenant-ID", "dev-tenant")
-    user_id = request.headers.get("X-User-ID", "dev-user")
+    settings = get_settings()
+    tenant_id = request.headers.get("X-Tenant-ID", settings.development_tenant_id)
+    user_id = request.headers.get("X-User-ID", settings.development_user_id)
 
     try:
         tenant_id = validate_tenant_id(tenant_id)
@@ -656,6 +678,6 @@ def _dev_user(request: Request) -> AuthContext:
     return AuthContext(
         user_id=user_id,
         tenant_id=tenant_id,
-        email="dev@cyrenza.com",
+        email=settings.development_email,
         role="admin",
     )

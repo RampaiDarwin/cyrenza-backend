@@ -25,12 +25,12 @@ def _domain(noun: str, args: dict[str, Any]) -> str:
 
 def _vault(args: dict[str, Any]) -> str:
     action = str(args.get("action") or "")
-    if action == "search":
+    if action == "search" or args.get("query"):
         query = _trim(args.get("query"))
         return f"Searching Vault for ‘{query}’" if query else "Searching Vault"
-    if action == "read_file":
+    if action == "read_file" or args.get("file_ids"):
         return "Reading CRE evidence"
-    if action == "list_folder":
+    if action == "list_folder" or args.get("folder_id"):
         return "Opening Vault folder"
     if action in {"link", "classify"}:
         return f"{action.capitalize()}ing Deal evidence"
@@ -40,26 +40,20 @@ def _vault(args: dict[str, Any]) -> str:
 def _market(args: dict[str, Any]) -> str:
     query = _trim(args.get("query"))
     action = str(args.get("action") or "search")
-    if action == "costar":
+    if action == "costar" or args.get("licensed"):
         return f"Searching CoStar for ‘{query}’" if query else "Searching CoStar"
-    if action == "read_source":
+    if action == "read_source" or args.get("url"):
         return "Reading market source"
     return f"Researching ‘{query}’" if query else "Researching the market"
 
 
 _LABELS: dict[str, Callable[[dict[str, Any]], str]] = {
-    "deal_intake": lambda _a: "Preparing the Deal",
-    "deal_state": lambda _a: "Reading the Deal",
+    "deal_context": lambda _a: "Understanding the Deal",
     "vault_evidence": _vault,
-    "document_intelligence": lambda _a: "Reading the evidence",
-    "evidence_review": lambda _a: "Checking the evidence",
     "tabular": lambda _a: "Updating Tabular",
-    "deal_analysis": lambda _a: "Calculating the Deal economics",
-    "deal_valuation": lambda _a: "Calculating the valuation",
-    "deal_decision": lambda _a: "Preparing the decision material",
-    "professional_work": lambda _a: "Preparing the requested work",
+    "transaction_analysis": lambda _a: "Calculating the transaction",
+    "decision_material": lambda _a: "Preparing the decision material",
     "professional_production": lambda _a: "Producing the document",
-    "property_surveillance": lambda _a: "Reviewing property performance",
     "firm_intelligence": lambda a: _domain("Firm Intelligence", a),
     "market_data": _market,
     "request_user_action": lambda _a: "Waiting for required user action",

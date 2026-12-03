@@ -262,11 +262,17 @@ async def _checkpoints(ctx, package_id):
 
 
 async def _detail(ctx, package):
+    from cyrenza.auth.middleware import AuthContext
+    from cyrenza.security.derived_access import require_decision_evidence_access
+
+    references = await require_decision_evidence_access(package=package,
+        auth=AuthContext(tenant_id=ctx.tenant_id, user_id=ctx.user_id, role=ctx.tenant_role), session=ctx.db)
     checkpoints = await _checkpoints(ctx, package.id)
     decision = await ctx.db.scalar(select(DealInvestmentDecisionRow).where(
         DealInvestmentDecisionRow.decision_package_id == package.id,
     ))
     return {
+        "_authorization_references": sorted(references),
         "package": _package(package), "checkpoints": [_checkpoint(row) for row in checkpoints],
         "decision": _decision(decision) if decision else None,
     }

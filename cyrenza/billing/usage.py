@@ -5,13 +5,13 @@ Record token usage. Simple, direct, one function.
 from __future__ import annotations
 
 import hashlib
-import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import structlog
 from sqlalchemy import func, or_, select, update
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.config import get_settings
@@ -266,6 +266,8 @@ async def record_usage(
 
     ``source`` identifies the product channel responsible for the usage.
     """
+    if not message_id or len(message_id) > 200:
+        raise ValueError("Usage recording requires a stable execution/message identity")
     rounds = round_usage or [{
         "model_id": model_id,
         "input_tokens": input_tokens,
@@ -273,12 +275,17 @@ async def record_usage(
     }]
 
     total_tokens_all = 0
-    inserted_idempotency_keys: list[str] = []
+    settings = get_settings()
+    stripe_customer_id = (
+        await _resolve_stripe_customer_id(tenant_id, db) if settings.stripe_api_key else None
+    )
 
     for i, ru in enumerate(rounds):
         r_model = ru.get("model_id", model_id)
         r_input = ru.get("input_tokens", 0)
         r_output = ru.get("output_tokens", 0)
+        if any(type(value) is not int or value < 0 for value in (r_input, r_output)):
+            raise ValueError("Usage counters must be non-negative integers")
         r_total = r_input + r_output
 
         if r_total == 0:
@@ -288,14 +295,10 @@ async def record_usage(
         cost = (r_input * pricing["input"]) + (r_output * pricing["output"])
 
         # Idempotency key includes round number for multi-round billing
-        idem_source = (
-            f"{tenant_id}:{conversation_id}:{message_id}:round:{i}"
-            if message_id
-            else f"{tenant_id}:{conversation_id}:{uuid.uuid4()}"
-        )
+        idem_source = f"{tenant_id}:{conversation_id}:{message_id}:round:{i}"
         idem_key = hashlib.sha256(idem_source.encode()).hexdigest()[:32]
 
-        event = UsageEventRow(
+        values = dict(
             tenant_id=tenant_id,
             workspace_id=workspace_id,
             event_type="agent_run",
@@ -309,69 +312,113 @@ async def record_usage(
             cost_usd=round(cost, 6),
             idempotency_key=idem_key,
             source=source,
+            metadata_={"stripe_metering": {
+                "state": "pending" if stripe_customer_id else "unmapped",
+                "customer_id": stripe_customer_id,
+                "identifier": f"cyrenza_{idem_key}",
+                "event_name": settings.stripe_meter_event_name,
+                "credential_fingerprint": hashlib.sha256(settings.stripe_api_key.encode()).hexdigest(),
+                "attempts": 0,
+            }} if settings.stripe_api_key else {},
         )
 
-        try:
-            # A unique-key collision must not poison the caller's transaction.
-            # The nested transaction is a database savepoint; only this insert
-            # rolls back and subsequent quota/work persistence remains usable.
-            async with db.begin_nested():
-                db.add(event)
-                await db.flush()
-        except SQLAlchemyError as exc:
-            logger.info(
-                "usage_event_not_recorded",
-                tenant_id=tenant_id,
-                idempotency_key=idem_key,
-                error=type(exc).__name__,
-            )
+        insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
+        inserted = await db.scalar(insert(UsageEventRow).values(**values)
+            .on_conflict_do_nothing(index_elements=["idempotency_key"]).returning(UsageEventRow.id))
+        if inserted is None:
+            existing = await db.scalar(select(UsageEventRow).where(
+                UsageEventRow.tenant_id == tenant_id,
+                UsageEventRow.idempotency_key == idem_key,
+            ))
+            if existing is None:
+                raise RuntimeError("Usage replay identity is not available in this firm")
+            if (existing.model_id, existing.input_tokens, existing.output_tokens, existing.source) != (r_model, r_input, r_output, source):
+                raise ValueError("Usage replay differs from the recorded execution") from None
             continue
 
         total_tokens_all += r_total
-        inserted_idempotency_keys.append(idem_key)
 
     # Increment tenant quota usage (aggregate across all rounds)
     if total_tokens_all > 0:
-        try:
-            await _ensure_current_quota_period(tenant_id, db)
-            await db.execute(
-                update(TenantQuotaRow)
-                .where(TenantQuotaRow.tenant_id == tenant_id)
-                .values(current_usage=TenantQuotaRow.current_usage + total_tokens_all)
-            )
-        # rationale: usage recording best-effort; missing usage event logged + retried via scheduler
-        except Exception as e:
-            logger.debug(f"Quota update failed: {e}")
+        await _ensure_current_quota_period(tenant_id, db)
+        await db.execute(
+            update(TenantQuotaRow)
+            .where(TenantQuotaRow.tenant_id == tenant_id)
+            .values(current_usage=TenantQuotaRow.current_usage + total_tokens_all)
+        )
+    # Delivery belongs to committed usage, never an uncommitted stream request.
+    # The existing usage row is its outbox; no second billing ledger is added.
 
-    # Report to Stripe metering (async, non-blocking)
+
+async def deliver_pending_metering(db: AsyncSession, *, batch_size: int = 20) -> int:
+    """Deliver only committed billing rows, retaining failures for bounded retry.
+
+    PostgreSQL row locks prevent concurrent dispatch. Stripe's event identity
+    handles a crash after acceptance but before our commit. Automatic retries
+    stop conservatively before its documented 24-hour uniqueness window ends;
+    uncertain older charges require reconciliation, never blind resubmission.
+    """
     settings = get_settings()
-    if settings.stripe_api_key and total_tokens_all > 0:
-        stripe_customer_id = await _resolve_stripe_customer_id(tenant_id, db)
-        if stripe_customer_id is None:
-            logger.warning(
-                "stripe_metering_skipped_customer_unmapped",
-                tenant_id=tenant_id,
-            )
-        else:
-            identifier_source = ":".join(inserted_idempotency_keys)
-            identifier = "cyrenza_" + hashlib.sha256(
-                identifier_source.encode(),
-            ).hexdigest()[:32]
+    if not settings.stripe_api_key:
+        return 0
+    now = datetime.now(UTC)
+    fingerprint = hashlib.sha256(settings.stripe_api_key.encode()).hexdigest()
+    identifiers = list((await db.scalars(select(UsageEventRow.id).where(
+        UsageEventRow.event_type == "agent_run",
+        UsageEventRow.metadata_["stripe_metering"]["state"].as_string() == "pending",
+        or_(
+            UsageEventRow.metadata_["stripe_metering"]["next_attempt_at"].as_string().is_(None),
+            UsageEventRow.metadata_["stripe_metering"]["next_attempt_at"].as_string() <= now.isoformat(),
+        ),
+    ).order_by(UsageEventRow.created_at, UsageEventRow.id).limit(min(max(batch_size, 1), 100)))).all())
+    delivered = 0
+    for identifier in identifiers:
+        try:
+            row = await db.scalar(select(UsageEventRow).where(
+                UsageEventRow.id == identifier,
+                UsageEventRow.metadata_["stripe_metering"]["state"].as_string() == "pending",
+            ).with_for_update(skip_locked=True).execution_options(populate_existing=True))
+            if row is None:
+                await db.rollback()
+                continue
+            metadata = dict(row.metadata_)
+            delivery = dict(metadata["stripe_metering"])
+            created_at = row.created_at.replace(tzinfo=UTC) if row.created_at.tzinfo is None else row.created_at
+            if created_at < now-timedelta(hours=23) or delivery.get("credential_fingerprint") != fingerprint:
+                delivery["state"] = "reconciliation_required"
+                metadata["stripe_metering"] = delivery
+                row.metadata_ = metadata
+                await db.commit()
+                continue
+            next_attempt = delivery.get("next_attempt_at")
+            if next_attempt and datetime.fromisoformat(next_attempt) > now:
+                await db.rollback()
+                continue
+            delivery["attempts"] = int(delivery.get("attempts", 0)) + 1
             try:
                 await _report_to_stripe(
-                    stripe_customer_id=stripe_customer_id,
-                    total_tokens=total_tokens_all,
-                    identifier=identifier,
-                    settings=settings,
+                    stripe_customer_id=delivery["customer_id"], total_tokens=row.total_tokens,
+                    identifier=delivery["identifier"], settings=settings,
+                    timestamp=int(created_at.timestamp()), event_name=delivery["event_name"],
                 )
-            # rationale: usage recording remains available while Stripe is
-            # unavailable; the non-2xx response is now detected and logged.
+            # rationale: uncertain transport failures keep the same committed
+            # identity/payload; do not lose usage or issue a new event identity.
             except Exception as exc:
-                logger.warning(
-                    "stripe_metering_failed",
-                    tenant_id=tenant_id,
-                    error=type(exc).__name__,
-                )
+                delivery.update(last_error_type=type(exc).__name__,
+                    next_attempt_at=(now+timedelta(seconds=min(3600, 60*2**min(delivery["attempts"], 6)))).isoformat())
+                logger.warning("stripe_metering_pending", usage_event_id=identifier, error_type=type(exc).__name__)
+            else:
+                delivery.update(state="delivered", delivered_at=now.isoformat())
+                delivered += 1
+            metadata["stripe_metering"] = delivery
+            row.metadata_ = metadata
+            await db.commit()
+        # rationale: transaction failure retains the original pending row for
+        # retry/reconciliation; later records must not use an aborted session.
+        except Exception:
+            await db.rollback()
+            raise
+    return delivered
 
 
 async def get_usage_summary(
@@ -387,6 +434,7 @@ async def get_usage_summary(
     base_filter = [
         UsageEventRow.tenant_id == tenant_id,
         UsageEventRow.created_at >= period_start,
+        UsageEventRow.event_type != "provider_attempt",
     ]
     if workspace_id:
         base_filter.append(UsageEventRow.workspace_id == workspace_id)
@@ -469,6 +517,8 @@ async def _report_to_stripe(
     total_tokens: int,
     identifier: str,
     settings: Any,
+    timestamp: int | None = None,
+    event_name: str | None = None,
 ) -> None:
     """Report usage to Stripe metering API."""
     import httpx
@@ -481,10 +531,11 @@ async def _report_to_stripe(
                 "Idempotency-Key": identifier,
             },
             data={
-                "event_name": settings.stripe_meter_event_name,
+                "event_name": event_name or settings.stripe_meter_event_name,
                 "identifier": identifier,
                 "payload[stripe_customer_id]": stripe_customer_id,
                 "payload[value]": str(total_tokens),
+                **({"timestamp": str(timestamp)} if timestamp is not None else {}),
             },
         )
         response.raise_for_status()

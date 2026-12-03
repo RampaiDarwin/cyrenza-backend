@@ -15,9 +15,10 @@ from cyrenza.models import VaultFileRow
 
 class TestVaultStorage:
     @pytest.mark.asyncio
-    async def test_store_file_local(self, db_session):
+    async def test_store_file_local(self, db_session, seed_storage_identity):
         """Test storing a file to local filesystem."""
         from cyrenza.vault.storage import store_file
+        await seed_storage_identity(db_session, tenant_id="test-tenant", user_id="test-user", workspace_id="test-ws")
 
         with tempfile.TemporaryDirectory() as tmpdir:
             with patch("cyrenza.vault.storage.get_settings") as mock_settings:
@@ -88,6 +89,19 @@ class TestVaultStorage:
         assert EXTENSION_TO_TYPE[".md"] == "markdown"
         assert EXTENSION_TO_TYPE[".json"] == "json"
         assert EXTENSION_TO_TYPE[".png"] == "image"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("backend", ["gcs", "s3"])
+    async def test_cloud_artifact_keeps_authenticated_download_boundary(self, backend):
+        from cyrenza.vault.storage import store_artifact
+
+        with patch("cyrenza.vault.storage.get_settings") as settings, \
+             patch(f"cyrenza.vault.storage._store_{backend}", new_callable=AsyncMock) as write:
+            settings.return_value.storage_backend = backend
+            path, url = await store_artifact("saved-document", "comparison.docx", b"controlled", "tenant")
+        write.assert_awaited_once_with(path, b"controlled", settings.return_value)
+        assert path == "artifacts/tenant/saved-document/comparison.docx"
+        assert url == "/v1/artifacts/saved-document/download"
 
 
 class TestVaultReader:

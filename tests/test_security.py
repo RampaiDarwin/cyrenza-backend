@@ -337,7 +337,7 @@ class TestRLS:
             "conversations", "messages", "users", "vault_files", "vault_folders",
             "memories", "artifacts", "artifact_provenance", "deals",
             "deal_documents", "deal_diligence_issues",
-            "tool_invocation_audit", "firm_knowledge_ingest_queue",
+            "tool_invocation_audit",
             "connector_configs", "workspace_members",
         ):
             assert required in _TENANT_SCOPED_TABLES, f"{required} missing from RLS allowlist"

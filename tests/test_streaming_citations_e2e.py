@@ -26,6 +26,35 @@ from cyrenza.llm.registry import get_model
 from cyrenza.models import ChatRequest
 from cyrenza.pipeline.stream import run_pipeline
 
+pytestmark = pytest.mark.usefixtures("pipeline_identity", "controlled_prose_review", "synthetic_citation_basis")
+
+
+@pytest.fixture
+def synthetic_citation_basis(monkeypatch):
+    """These transport fixtures cite invented sources; they test marker framing,
+    not claim admission or financial interpretation. Keep the actual numeric
+    admission check covered in the Assistant and reviewer tests.
+    """
+    monkeypatch.setattr("cyrenza.pipeline._chat_reviewer._material_numbers", lambda text: set())
+    from cyrenza.pipeline import _chat_reviewer
+
+    original = _chat_reviewer.review_basis
+
+    async def transport_basis(**kwargs):
+        basis = await original(**kwargs)
+        # Fixed admitted receipts for this transport fixture, not whatever
+        # marker the mocked model happens to emit. Unknown identities remain
+        # rejected by the real citation-admission check.
+        basis["execution_receipts"].append({"capability": "vault_evidence", "failed": False,
+            "result": json.dumps({"files": [
+                {"file_id": "file-xyz789", "chunks": [{"chunk_id": "chunk-abc123", "page": 12}]},
+                {"file_id": "file-10K", "chunks": [
+                    {"chunk_id": "chunk-risk01", "page": 42}, {"chunk_id": "chunk-risk02", "page": 44}]},
+            ]})})
+        return basis
+
+    monkeypatch.setattr(_chat_reviewer, "review_basis", transport_basis)
+
 
 def _parse_sse_events(sse_strings):
     events = []

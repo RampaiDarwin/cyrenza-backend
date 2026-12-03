@@ -8,6 +8,37 @@ import pytest
 from cyrenza.cre.transaction_underwriting import _calculate, _scenario_inputs
 
 
+@pytest.mark.asyncio
+async def test_professional_completion_claim_cannot_execute_with_missing_depth(test_client,monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from cyrenza.cre.transaction_underwriting import execute_transaction_underwriting
+    from cyrenza.cre.underwriting import UnderwritingReadinessError
+    from cyrenza.models import DealRow, ProfessionalWorkRow
+
+    factory=test_client._transport.app.state.session_factory_test
+    async with factory() as db:
+        deal=DealRow(id="depth-required-deal",tenant_id="test-tenant-456",workspace_id="test-ws-001",
+            name="Controlled",deal_type="refinance",created_by_user_id="test-user-123")
+        work=ProfessionalWorkRow(id="depth-required-work",tenant_id="test-tenant-456",workspace_id="test-ws-001",
+            title="Complete refinance",purpose="Controlled",assignment_type="refinance_underwriting",
+            created_by_user_id="test-user-123",responsibility_manifest={"completion_standard":"professionally_complete"})
+        db.add_all([deal,work])
+        await db.commit()
+        monkeypatch.setattr("cyrenza.cre.transaction_underwriting._source_snapshot",AsyncMock(return_value=({},{})))
+        monkeypatch.setattr("cyrenza.cre.transaction_underwriting._native_source_snapshot",AsyncMock(return_value={}))
+        monkeypatch.setattr("cyrenza.cre.transaction_underwriting._readiness",AsyncMock(return_value={
+            "ready":True,"checks":[],"professional_depth":{"ready":False,"checks":[{"name":"debt terms","passed":False,"blocking":False}]},
+        }))
+        workbook=AsyncMock()
+        monkeypatch.setattr("cyrenza.cre.transaction_underwriting._persist_workbook",workbook)
+        with pytest.raises(UnderwritingReadinessError) as blocked:
+            await execute_transaction_underwriting(db,deal=deal,user_id="test-user-123",requested={},professional_work_id=work.id)
+        assert blocked.value.readiness["ready"] is False
+        assert blocked.value.readiness["checks"][0]["blocking"] is True
+        workbook.assert_not_awaited()
+
+
 def test_refinance_sizes_to_binding_constraint_and_net_proceeds() -> None:
     metrics = _calculate("refinance", {
         "property_value": 50_000_000,

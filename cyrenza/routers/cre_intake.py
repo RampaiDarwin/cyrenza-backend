@@ -229,7 +229,12 @@ class DealIntakeConfirmationResponse(BaseModel):
     property_id: str | None = None
 
 
-@router.post("/deal-intakes", status_code=201, response_model=DealIntakeDetailResponse)
+@router.post(
+    "/deal-intakes",
+    status_code=201,
+    response_model=DealIntakeDetailResponse,
+    include_in_schema=False,
+)
 async def create_deal_intake(
     body: DealIntakeCreate = Body(...),
     auth: AuthContext = Depends(get_current_user),
@@ -299,7 +304,11 @@ async def create_deal_intake(
     return await _detail_payload(session, row)
 
 
-@router.get("/deal-intakes", response_model=DealIntakeListResponse)
+@router.get(
+    "/deal-intakes",
+    response_model=DealIntakeListResponse,
+    include_in_schema=False,
+)
 async def list_deal_intakes(
     workspace_id: str = Query(..., min_length=1),
     status: IntakeStatus | None = Query(None),
@@ -332,6 +341,7 @@ async def get_deal_intake(
     "/deal-intakes/{intake_id}/files",
     status_code=201,
     response_model=DealIntakeDetailResponse,
+    include_in_schema=False,
 )
 async def add_deal_intake_file(
     intake_id: str,
@@ -374,6 +384,7 @@ async def add_deal_intake_file(
     "/deal-intakes/{intake_id}/connected-imports",
     status_code=202,
     response_model=DealIntakeDetailResponse,
+    include_in_schema=False,
 )
 async def import_connected_deal_evidence(
     intake_id: str,
@@ -422,6 +433,7 @@ async def import_connected_deal_evidence(
 @router.patch(
     "/deal-intakes/{intake_id}/files/{intake_file_id}",
     response_model=DealIntakeDetailResponse,
+    include_in_schema=False,
 )
 async def update_deal_intake_file(
     intake_id: str,
@@ -459,6 +471,7 @@ async def update_deal_intake_file(
 @router.post(
     "/deal-intakes/{intake_id}/prepare",
     response_model=DealIntakeDetailResponse,
+    include_in_schema=False,
 )
 async def prepare_deal_intake(
     intake_id: str,
@@ -586,7 +599,7 @@ async def cancel_deal_intake(
     return await _detail_payload(session, intake)
 
 
-@router.get("/deal-intakes/{intake_id}/events")
+@router.get("/deal-intakes/{intake_id}/events", include_in_schema=False)
 async def stream_deal_intake_events(
     intake_id: str,
     request: Request,
@@ -678,7 +691,7 @@ async def _assistant_action_boundary(
     if int(body.proposal_version) != int(intake.proposal_version or 0):
         raise HTTPException(409, "The Deal proposal changed; review the current proposal before continuing")
     if not body.user_action_request_id:
-        raise HTTPException(409, "Assistant-led Deal creation requires its authenticated confirmation action")
+        raise HTTPException(409, "Bringing a Deal to Cyrenza requires its authenticated confirmation action")
 
     conversation = await session.scalar(
         select(ConversationRow)
@@ -723,7 +736,7 @@ async def _assistant_action_boundary(
     if (
         target.get("object_type") != "deal_intake"
         or target.get("object_id") != intake.id
-        or target.get("capability") != "confirm_deal_creation"
+        or target.get("capability") != "confirm_deal_context"
         or target_version != int(intake.proposal_version or 0)
     ):
         raise HTTPException(409, "Deal confirmation does not match the current proposal")

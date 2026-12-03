@@ -23,6 +23,7 @@ from cyrenza.routers import (
     auth,
     billing,
     chat,
+    collections,
     connectors,
     conversations,
     cre_deals,
@@ -38,9 +39,11 @@ from cyrenza.routers import (
     cre_tabular,
     cre_underwriting,
     cre_valuation,
+    email,
     firm_knowledge,
     gdpr,
     health,
+    native,
     org,
     templates,
     users,
@@ -213,23 +216,6 @@ async def lifespan(app: FastAPI):
         _registry_module._registry = registry
         logger.info(f"Loaded {registry.count} agents")
 
-        # Startup validation: fail fast if agent registry is degraded. This
-        # catches YAML parse errors and schema drift early instead of letting
-        # the service come up with a partial catalog and route to wrong agents.
-        if registry.count < settings.routing_min_expected_agents:
-            logger.error(
-                "agent_registry_degraded",
-                loaded=registry.count,
-                expected_minimum=settings.routing_min_expected_agents,
-            )
-            # Non-fatal in dev, but very loud so ops notice.
-            if settings.environment == "production":
-                raise RuntimeError(
-                    f"Agent registry has {registry.count} agents but "
-                    f"{settings.routing_min_expected_agents} expected. "
-                    "Refusing to start."
-                )
-
         # Init tool registry
         from cyrenza.tools.registry import init_tool_registry
 
@@ -257,81 +243,10 @@ async def lifespan(app: FastAPI):
 
         init_connector_registry()
 
-        # Pre-compute agent embeddings for routing.
-        #
-        # The router (cyrenza/agents/router.py) delegates health reporting
-        # to cyrenza/agents/routing_pre_and_post which:
-        #   - emits cyrenza_routing_embeddings_ready gauge (1 on success, 0 on failure)
-        #   - /health endpoint reports mode ("embeddings" | "degraded")
-        #   - schedules background retry via schedule_retry()
-        #
-        # We call compute_agent_embeddings unconditionally. It internally
-        # checks for the OpenAI key via the embed_fn. On failure, it calls
-        # mark_embeddings_degraded and we schedule a retry.
-        try:
-            from cyrenza.agents.router import compute_agent_embeddings
-            from cyrenza.agents.routing_pre_and_post import (
-                is_embeddings_ready as _is_embeddings_ready,
-            )
-            from cyrenza.agents.routing_pre_and_post import (
-                mark_embeddings_degraded,
-            )
-            from cyrenza.agents.routing_pre_and_post import (
-                schedule_retry as _schedule_embedding_retry,
-            )
-            from cyrenza.rag.embeddings import embed_batch, embeddings_configured
-
-            if not settings.precompute_agent_embeddings:
-                # Skip the (potentially hundreds of) startup embedding calls.
-                # Routing degrades to the deterministic KEYWORD fallback until
-                # embeddings are computed. Useful for fast/cheap boots and for
-                # the Slice-1 e2e (a credit memo is pure synthesis — no RAG) so
-                # a free-tier embeddings quota isn't spent just to start.
-                mark_embeddings_degraded("precompute disabled (precompute_agent_embeddings=false)")
-                logger.info(
-                    "agent_embeddings_precompute_skipped",
-                    hint="routing uses keyword fallback; set PRECOMPUTE_AGENT_EMBEDDINGS=true for semantic routing",
-                )
-            elif embeddings_configured():
-                # Pluggable check — works for openai / gemini / ollama. This
-                # previously hardcoded `openai_api_key`, so a gemini-only deploy
-                # never computed embeddings and silently ran degraded routing
-                # forever. Now any configured provider drives the precompute.
-                compute_agent_embeddings(registry, embed_fn=embed_batch)
-            else:
-                mark_embeddings_degraded("no embeddings provider configured")
-
-            # Schedule a background retry only when precompute is ENABLED but
-            # didn't succeed (e.g. provider briefly down). When precompute is
-            # disabled, degraded routing is intentional — don't retry.
-            if settings.precompute_agent_embeddings and not _is_embeddings_ready():
-
-                def _retry_compute():
-                    compute_agent_embeddings(registry, embed_fn=embed_batch)
-
-                _schedule_embedding_retry(
-                    compute_fn=_retry_compute,
-                    initial_interval=settings.routing_embeddings_retry_interval_seconds,
-                    max_interval=settings.routing_embeddings_retry_max_interval_seconds,
-                )
-                logger.warning(
-                    "agent_routing_degraded",
-                    hint="Running without embedding-based routing. "
-                    "Background retry scheduled. Monitor cyrenza_routing_embeddings_ready gauge.",
-                )
-            elif _is_embeddings_ready():
-                logger.info(
-                    "agent_routing_ready",
-                    mode="embeddings",
-                    agent_count=registry.count,
-                )
-        # rationale: startup best-effort; degraded startup is preferable to boot failure for optional subsystems
-        except Exception as e:
-            # Don't fail startup — log loud and rely on the retry loop.
-            logger.error(
-                "agent_embeddings_startup_crashed",
-                error=str(e)[:300],
-                hint="routing will use deterministic fallback until retry succeeds",
+        if registry.count != 1:
+            raise RuntimeError(
+                "Cyrenza requires exactly one active Assistant definition; "
+                f"found {registry.count}",
             )
 
         # Initialize Weaviate. Phase 4: in production we fail startup if
@@ -368,7 +283,9 @@ async def lifespan(app: FastAPI):
         )
 
         try:
-            await _retry_pending_ingestions()
+            from cyrenza.db import run_tenant_maintenance
+
+            await run_tenant_maintenance(_retry_pending_ingestions)
             mark_runtime_ready("vault_ingest_recovery")
         # rationale: startup best-effort; degraded startup is preferable to boot failure for optional subsystems
         except Exception as e:
@@ -378,6 +295,7 @@ async def lifespan(app: FastAPI):
         # Deal-document processing uses its interpretation receipt as a
         # durable queue row. Reclaim queued/retrying work and attempts that
         # were interrupted by the previous process before serving traffic.
+        from cyrenza.assistant.email import recover_email_instructions
         from cyrenza.cre.document_processing import (
             recover_document_processing_runs,
         )
@@ -397,11 +315,15 @@ async def lifespan(app: FastAPI):
             ),
             ("tabular_recovery", recover_tabular_runs),
             ("stream_recovery", recover_stale_stream_snapshots),
+            ("email_instruction_recovery", recover_email_instructions),
         )
         startup_recovery_ready = True
+        from cyrenza.assistant.mail_notifications import recover_mail_notifications
+
+        await recover_mail_notifications()
         for recovery_name, recovery in startup_recoveries:
             try:
-                await recovery()
+                await run_tenant_maintenance(recovery)
                 mark_runtime_ready(recovery_name)
             # rationale: each durable queue is isolated and retried by the scheduler
             except Exception as exc:
@@ -439,6 +361,10 @@ async def lifespan(app: FastAPI):
 
         yield
 
+        notifications = getattr(app.state, "tabular_notifications", None)
+        if notifications is not None:
+            await notifications.close()
+
         # Drain every supervised background task — cancels any that are
         # still running and waits briefly for them to exit cleanly.
         from cyrenza.observability.task_manager import shutdown_task_manager
@@ -462,6 +388,14 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    from cyrenza.security.request_limits import RequestBodyLimitMiddleware
+
+    app.add_middleware(
+        RequestBodyLimitMiddleware,
+        json_limit=settings.max_json_request_bytes,
+        multipart_limit=(settings.max_file_size_mb * 1024 * 1024 * settings.vault_bulk_upload_max)
+            + settings.max_json_request_bytes,
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -471,6 +405,7 @@ def create_app() -> FastAPI:
             "Authorization",  # JWT / API key
             "Content-Type",  # POST bodies
             "X-Request-ID",  # Request correlation
+            "Idempotency-Key",  # Durable instruction/upload retries
             "X-Workspace-ID",  # Workspace scoping on cross-origin requests
             "X-Tenant-ID",  # Dev mode tenant override (see _dev_user)
             "Accept",  # Content negotiation (SSE needs text/event-stream)
@@ -479,6 +414,7 @@ def create_app() -> FastAPI:
         ],
         expose_headers=[
             "X-Request-ID",  # Frontend reads this for error correlation
+            "X-Stream-ID",  # Stop can target execution before the first token
             "Content-Disposition",  # Frontend reads this for download filenames
         ],
     )
@@ -570,6 +506,14 @@ def create_app() -> FastAPI:
             logger.warning("OpenTelemetry initialization failed", error=str(e))
 
     # Exception handlers
+    from sqlalchemy.orm.exc import StaleDataError
+
+    @app.exception_handler(StaleDataError)
+    async def stale_write_handler(request, exc: StaleDataError):
+        return JSONResponse(status_code=409, content={
+            "detail": "The record changed while this operation was in progress. Reload before retrying.",
+        })
+
     @app.exception_handler(RateLimitError)
     async def rate_limit_handler(request, exc: RateLimitError):
         return JSONResponse(
@@ -590,10 +534,16 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(auth.router, prefix="/v1")
     app.include_router(chat.router, prefix="/v1")
+    app.include_router(email.router, prefix="/v1")
+    app.include_router(native.router, prefix="/v1")
     app.include_router(conversations.router, prefix="/v1")
+    app.include_router(collections.router, prefix="/v1")
     app.include_router(cre_decisions.router, prefix="/v1", include_in_schema=False)
     app.include_router(cre_document_intelligence.router, prefix="/v1", include_in_schema=False)
     app.include_router(cre_deals.router, prefix="/v1")
+    from cyrenza.routers import deal_sharing
+
+    app.include_router(deal_sharing.router, prefix="/v1")
     app.include_router(cre_intake.router, prefix="/v1")
     app.include_router(cre_policy.router, prefix="/v1")
     app.include_router(cre_professional_work.router, prefix="/v1")
@@ -668,28 +618,31 @@ async def _seed_dev_user() -> None:
         if not _session_factory:
             return
 
-        set_current_tenant("dev-tenant")
+        settings = get_settings()
+        tenant_id = settings.development_tenant_id
+        user_id = settings.development_user_id
+        set_current_tenant(tenant_id)
 
         async with _session_factory() as session:
             async with session.begin():
-                existing = await session.get(TenantRow, "dev-tenant")
+                existing = await session.get(TenantRow, tenant_id)
                 if existing is None:
                     session.add(
                         TenantRow(
-                            id="dev-tenant",
+                            id=tenant_id,
                             name="Cyrenza Development Firm",
-                            slug="cyrenza-development",
+                            slug=f"cyrenza-development-{tenant_id[4:]}" if settings.local_development_namespace else "cyrenza-development",
                             plan="enterprise",
                         )
                     )
 
-                user = await session.get(UserRow, "dev-user")
+                user = await session.get(UserRow, user_id)
                 if user is None:
                     password_hash = bcrypt.hashpw(b"CyrenzaDev2026!", bcrypt.gensalt()).decode()
                     user = UserRow(
-                        id="dev-user",
-                        tenant_id="dev-tenant",
-                        email="dev@cyrenza.com",
+                        id=user_id,
+                        tenant_id=tenant_id,
+                        email=settings.development_email,
                         username="dev",
                         password_hash=password_hash,
                         role="owner",
@@ -700,12 +653,12 @@ async def _seed_dev_user() -> None:
                     )
                     session.add(user)
                     await session.flush()
-                elif user.tenant_id != "dev-tenant":
+                elif user.tenant_id != tenant_id:
                     raise RuntimeError("Local developer identity has an invalid firm")
 
                 await ensure_personal_workspace(session, user=user)
 
-            logger.info("Local development identity ready", email="dev@cyrenza.com")
+            logger.info("Local development identity ready", email=settings.development_email)
 
     # rationale: startup best-effort; degraded startup is preferable to boot failure for optional subsystems
     except Exception as e:

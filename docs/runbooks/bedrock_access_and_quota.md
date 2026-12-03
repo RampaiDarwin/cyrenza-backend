@@ -185,31 +185,23 @@ Use when you have traffic saturating the default, or alongside Path A.
   activation support case above). The backend flip is staged + verified (recipe above) — apply it the
   hour the cap clears, then run `scripts/verify_firm_compounding.py` on Bedrock.
 
-## Flip the backend to Bedrock — verified PURE-ENV recipe (no code change)
+## Bedrock deployment changes
 
-Verified in-process 2026-06-22: with `LOCAL_MODEL` unset + `ANTHROPIC_TRANSPORT=bedrock`, every Claude
-tier resolves to the `claude-sonnet-4-6` family on the `anthropic` provider, which `AsyncAnthropicBedrock`
-serves via `BEDROCK_MODEL_ID`. The old "remove `_DEAD_PROVIDER_REDIRECT`" step is STALE — the Bedrock
-branch (`cyrenza/llm/registry.py:391`) returns *before* the redirect, so the redirect is already
-bypassed; the ONLY thing that preempts the Bedrock branch is the `LOCAL_MODEL` (Azure/DeepSeek) path.
+The historical June provider-switching recipe is retired. It contained
+outdated tier-collapse and outage-redirect assumptions.
 
-**When the token cap clears, edit `.env` and restart — no code edit:**
-```
-# comment OUT the local-deployment path (it preempts the Bedrock branch):
-# LOCAL_MODEL=DeepSeek-V4-Pro
-# LOCAL_MODEL_FALLBACKS=grok-4.3,Kimi-K2.6
-# LOCAL_MODEL_BACKGROUND=grok-4.3
-# (OPENAI_BASE_URL is only used by the local path — leaving it set is harmless once LOCAL_MODEL is gone)
+The current runtime preserves the requested model unless explicit deployment
+settings select Gemini-compatible, hosted/local-compatible, or Bedrock
+transport. Bedrock resolves the configured per-family wire profile; there is no
+hard-coded provider-outage redirect. Every primary and fallback call must pass
+firm endpoint policy and the operator-approved model-release bundle.
 
-ANTHROPIC_TRANSPORT=bedrock
-BEDROCK_MODEL_ID=us.anthropic.claude-sonnet-4-6     # or the opus-4-6 us.anthropic profile for opus-tier synthesis
-AWS_REGION=us-east-1
-ARTIFACT_SYNTHESIS_MODEL=claude-sonnet-4-6           # was gemini-2.5-flash; a claude id routes synthesis through Bedrock
-# CHAT_PROVIDER stays empty
-```
-AWS creds come from the shared `~/.aws` profile (no key in `.env`). Verify: `/health` shows chat
-reachable, then `scripts/verify_firm_compounding.py --email dev@cyrenza.com --password …` (the
-linchpin proof) should COMPLETE on Bedrock instead of throttling.
+For deployed environments, changing environment variables alone is insufficient.
+Follow [model release and rollback](../architecture/deployment_and_operations.md#model-release-pilot-scope-and-rollback):
+verify the exact wire model/profile, endpoint, routing scope, deployment commit,
+approved purposes, provider assurances and CRE assessment. A cross-region
+inference profile must not be represented as single-region processing.
 
-NOTE: `BEDROCK_MODEL_ID` collapses ALL tiers to one model (current implementation). Sonnet 4.6 is the
-capable default; point it at the opus-4-6 profile if synthesis specifically needs Opus.
+The existing probe scripts use the same protected model boundary. They do not
+bypass firm authorization or approve a release. Local development/test
+connectivity checks are not hosted acceptance.

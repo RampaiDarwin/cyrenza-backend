@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from cyrenza.models import (
@@ -44,6 +45,22 @@ class FirmPolicyConflictError(ValueError):
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+def operating_variance_scope(instruction: str) -> bool:
+    """Conservative scope for operating.* variance rules, not capability routing.
+
+    Money, a lease's expense clause or a development budget alone do not make
+    an assignment an operating-results reconciliation. Unknown scope is not
+    permission to apply a numerical operating threshold.
+    """
+    text = instruction.casefold()
+    operating = bool(re.search(r"\b(?:operating|opex|t[- ]?12)\b", text))
+    variance_work = bool(re.search(r"\b(?:variances?|reconcil\w*|actuals?|budgets?)\b", text))
+    if operating and variance_work:
+        return True
+    other_work = re.search(r"\b(?:leases?|rent[ -]?roll|construction|development|draws?|lenders?|loans?|financing)\b", text)
+    return not other_work and bool(re.search(r"\bactuals?\b", text) and re.search(r"\bbudgets?\b", text))
 
 
 def validate_rule_definition(rule_type: str, definition: dict[str, Any]) -> None:
@@ -139,6 +156,7 @@ async def active_policy_versions_for_deal(
                     FirmPolicyVersionRow.tenant_id == deal.tenant_id,
                     FirmPolicyVersionRow.status == "active",
                     FirmPolicyVersionRow.effective_from <= now,
+                    or_(FirmPolicyVersionRow.effective_to.is_(None), FirmPolicyVersionRow.effective_to > now),
                 )
             )
         ).all()

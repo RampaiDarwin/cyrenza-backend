@@ -42,6 +42,7 @@ from cyrenza.models import (
     UserRow,
 )
 from cyrenza.security.deal_access import require_deal_access
+from cyrenza.security.derived_access import require_decision_evidence_access
 
 router = APIRouter(tags=["cre-decisions"])
 
@@ -454,6 +455,16 @@ async def list_decision_packages(
     rows = list((await session.scalars(
         query.order_by(DealDecisionPackageRow.created_at.desc()),
     )).all())
+    visible = []
+    for row in rows:
+        try:
+            await require_decision_evidence_access(package=row, auth=auth, session=session)
+        except HTTPException as exc:
+            if exc.status_code not in {403, 404}:
+                raise
+        else:
+            visible.append(row)
+    rows = visible
     package_ids = [row.id for row in rows]
     checkpoints = list((await session.scalars(select(DealApprovalCheckpointRow).where(
         DealApprovalCheckpointRow.decision_package_id.in_(package_ids),
@@ -848,6 +859,7 @@ async def _load_package(package_id, deal, auth, session):
     package = await session.get(DealDecisionPackageRow, package_id)
     if package is None or package.tenant_id != auth.tenant_id or package.deal_id != deal.id:
         raise HTTPException(404, "Decision package not found")
+    await require_decision_evidence_access(package=package, auth=auth, session=session)
     return package
 
 

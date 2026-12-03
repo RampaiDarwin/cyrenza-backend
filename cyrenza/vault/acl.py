@@ -343,13 +343,28 @@ async def authorized_vault_files(
         )
     )).scalar_one_or_none()
     is_tenant_admin = tenant_role in {"admin", "super_admin"}
-    if workspace.owner_id != user_id and membership is None:
+    shared_basis: list[dict] | None = None
+    if workspace.owner_id != user_id and (workspace.is_personal or membership is None):
         # Personal workspaces are private even from firm administrators. A
         # tenant administrator may use ordinary product APIs in a shared
         # workspace, matching ``require_workspace_member``; ethical walls
         # below remain non-bypassable.
         if workspace.is_personal or not is_tenant_admin:
-            return []
+            # Exact-source reads may use an explicit Deal grant. This never
+            # enables browsing the other person's Vault or folder structure.
+            if not requested_ids or include_deleted:
+                return []
+            from cyrenza.models import DealRow
+            from cyrenza.security.deal_sharing import active_deal_shares
+
+            shares = (await db.scalars(active_deal_shares(tenant_id=tenant_id, user_id=user_id)
+                                      .where(DealRow.workspace_id == workspace_id))).all()
+            links = set((await db.execute(select(DealDocumentRow.deal_id, DealDocumentRow.vault_file_id)
+                .where(DealDocumentRow.tenant_id == tenant_id, DealDocumentRow.deal_id.in_([share.deal_id for share in shares]),
+                       DealDocumentRow.vault_file_id.in_(requested_ids)))).all())
+            shared_basis = [item for share in shares for item in share.evidence if (share.deal_id, item["file_id"]) in links]
+            if not shared_basis:
+                return []
 
     role = "owner" if workspace.owner_id == user_id else (
         "admin"
@@ -367,6 +382,19 @@ async def authorized_vault_files(
         include_deleted=include_deleted,
         include_pending=include_pending,
     )
+    if shared_basis is not None:
+        # File ACL is part of the exact grant receipt, not a new workspace
+        # role. The subsequent canonical wall checks still apply to all links.
+        from cyrenza.security.deal_sharing import file_share_basis
+
+        stmt = select(VaultFileRow).where(VaultFileRow.tenant_id == tenant_id,
+                VaultFileRow.workspace_id == workspace_id, VaultFileRow.deleted_at.is_(None))
+        if not include_pending:
+            from cyrenza.vault.queries import READY_STATUSES
+            stmt = stmt.where(VaultFileRow.status.in_(READY_STATUSES))
+        def shared_file_filter(row):
+            return row.access_level != "confidential" and file_share_basis(row) in shared_basis
+        py_filter = shared_file_filter
     if latest_only:
         stmt = stmt.where(VaultFileRow.is_latest.is_(True))
     if requested_ids is not None:
@@ -388,6 +416,14 @@ async def authorized_vault_files(
     # in its entirety: derived Work must never reveal that the restricted Deal
     # exists or contributed evidence.
     from cyrenza.security.walls import excluded_entity_ids_for_user
+
+    if shared_basis is not None:
+        # Entity walls apply in addition to every linked Deal's walls below.
+        denied_entities = {}
+        for entity_type in {row.entity_type for row in rows if row.entity_type and row.entity_id}:
+            denied_entities[entity_type] = await excluded_entity_ids_for_user(
+                user_id=user_id, tenant_id=tenant_id, entity_type=entity_type, db=db)
+        rows = [row for row in rows if row.entity_id not in denied_entities.get(row.entity_type, ())]
 
     excluded_deal_ids = await excluded_entity_ids_for_user(
         user_id=user_id,

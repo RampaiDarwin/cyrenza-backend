@@ -84,7 +84,7 @@ async def test_deal_confirmation_is_bound_to_current_assistant_proposal(db_sessi
         "target": {
             "object_type": "deal_intake",
             "object_id": intake.id,
-            "capability": "confirm_deal_creation",
+            "capability": "confirm_deal_context",
         },
     }, _ctx(db_session))
 
@@ -92,7 +92,7 @@ async def test_deal_confirmation_is_bound_to_current_assistant_proposal(db_sessi
     directive = result.data[DIRECTIVE_KEY]
     assert directive["target"]["proposal_version"] == 4
     assert directive["options"] == [
-        {"id": "confirm", "label": "Create Deal", "description": ""},
+        {"id": "confirm", "label": "Bring Deal to Cyrenza", "description": ""},
         {"id": "cancel", "label": "Cancel", "description": ""},
     ]
 

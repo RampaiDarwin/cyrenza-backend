@@ -235,7 +235,7 @@ async def refresh_intake_summary(session, intake: DealIntakeRow) -> None:
         kind = row.document_kind or "unclassified"
         by_kind[kind] = by_kind.get(kind, 0) + 1
         # Document classification and interpretation attention belongs to the
-        # resulting Deal Room. It must not turn assistant-led Deal creation
+        # resulting Deal context. It must not turn Assistant-led context establishment
         # into a client-operated document-processing form.
     intake.document_summary = {
         "file_count": len(rows),
@@ -457,7 +457,7 @@ async def attach_vault_file(
         )
     if duplicate:
         requires_confirmation = False
-        reason = "Exact duplicate ignored during Deal creation"
+        reason = "Exact duplicate ignored while establishing Deal context"
 
     row = DealIntakeFileRow(
         tenant_id=intake.tenant_id,

@@ -139,12 +139,19 @@ async def test_generated_lease_and_rent_amendment_execute_to_document_and_measur
         review.status = "accepted"
         review.accepted_by_user_id = "test-user-123"
         review.accepted_at = datetime.now(UTC)
-        review.acceptance_snapshot = {"tabular_version": review.version}
+        inspected = await build_tabular_output_context(session, review)
+        from cyrenza.cre.tabular import tabular_acceptance_basis
+        review.acceptance_snapshot = {
+            "tabular_version": review.version,
+            "basis_fingerprint": inspected["basis_fingerprint"],
+            "basis": tabular_acceptance_basis(inspected),
+        }
         await session.commit()
         accepted = await build_tabular_output_context(session, review)
         document = build_tabular_document([accepted], title="Lease terms", options={"format": "docx"})
         assert document["manifest"]["claims"][0]["support"] == "admitted_field"
-        assert "5500" in document["artifact"]["content"]
+        assert document["manifest"]["claims"][0]["value"] == 5500.0
+        assert "USD 5,500" in document["artifact"]["content"]
         relation.status = "rejected"
         await session.commit()
         revoked = await build_tabular_output_context(session, review)

@@ -1,33 +1,34 @@
-"""Compact deal context for Cyrenza conversations."""
+"""Query-specific commercial-matter context for the one Assistant.
+
+A Deal is one possible subject of an instruction. This module deliberately
+does not serialize every Deal-owned record into the model prompt. It produces
+one bounded, authorization-aware projection which the canonical context
+compiler scores, budgets and records alongside Vault, conversation, memory,
+Firm Intelligence and Tabular context.
+"""
+
 from __future__ import annotations
 
+import hashlib
 import json
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import func, select
 
-from cyrenza.cre.jurisdictions import resolve_jurisdiction_pack
 from cyrenza.models import (
     DealDecisionPackageRow,
     DealDiligenceIssueRow,
     DealDocumentRow,
     DealInvestmentDecisionRow,
-    DealPolicyEvaluationRow,
-    DealProductionDeliverableRow,
     DealProductionExceptionRow,
-    DealPropertyLinkRow,
     DealRow,
     DealUnderwritingRunRow,
     DealVarianceRow,
-    FirmIntelligenceRecordRow,
-    LeaseRecordRow,
-    OperatingStatementLineRow,
-    ProfessionalWorkComponentRow,
-    ProfessionalWorkRow,
     PropertyCovenantResultRow,
     PropertyPerformancePeriodRow,
     PropertyRow,
-    PropertySurveillanceReviewRow,
-    RentRollEntryRow,
     TabularTableRow,
     TenantRow,
     WorkspaceRow,
@@ -35,100 +36,442 @@ from cyrenza.models import (
 
 
 class DealContextNotFoundError(LookupError):
-    pass
+    """The selected Deal is absent or outside the caller's authority."""
 
 
-async def build_active_context_manifest(
+def _json_value(value: Any) -> Any:
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, (date, datetime)):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {str(key): _json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_value(item) for item in value]
+    return value
+
+
+def _query_topics(query: str) -> set[str]:
+    lowered = query.lower()
+    topics: set[str] = {"core"}
+    mapping = {
+        "evidence": (
+            "document", "file", "source", "evidence", "lease", "amendment",
+            "rent roll", "operating statement", "proposal",
+        ),
+        "tabular": (
+            "table", "tabular", "compare", "reconcile", "schedule", "row", "column",
+        ),
+        "attention": (
+            "risk", "issue", "variance", "conflict", "missing", "attention", "diligence",
+        ),
+        "economics": (
+            "underwriting", "valuation", "economics", "return", "irr", "npv", "dscr",
+            "ltv", "debt yield", "price", "loan", "financial",
+        ),
+        "decision": (
+            "decision", "approve", "approval", "recommend", "authority", "committee",
+        ),
+        "performance": (
+            "performance", "actual", "budget", "covenant", "surveillance", "variance",
+        ),
+    }
+    for topic, words in mapping.items():
+        if any(word in lowered for word in words):
+            topics.add(topic)
+    broad = not query.strip() or any(
+        phrase in lowered
+        for phrase in (
+            "tell me about", "what do we know", "summarise", "summarize",
+            "where do we stand", "status of", "this deal",
+        )
+    )
+    if broad:
+        topics.update(mapping)
+    return topics
+
+
+async def _authorize_deal(
     session,
     *,
     tenant_id: str,
     workspace_id: str,
-    deal_id: str | None,
-    user_id: str,
+    deal_id: str,
+    user_id: str | None,
+    tenant_role: str = "user",
+) -> DealRow:
+    if user_id:
+        from fastapi import HTTPException
+
+        from cyrenza.auth.middleware import AuthContext
+        from cyrenza.security.deal_access import require_deal_access
+
+        try:
+            return await require_deal_access(deal_id=deal_id, auth=AuthContext(tenant_id=tenant_id, user_id=user_id, role=tenant_role), session=session, allow_shared_read=True)
+        except HTTPException as exc:
+            if exc.status_code not in {403, 404}:
+                raise
+            raise DealContextNotFoundError(deal_id) from exc
+    deal = await session.scalar(select(DealRow).where(
+        DealRow.id == deal_id,
+        DealRow.tenant_id == tenant_id,
+        DealRow.workspace_id == workspace_id,
+    ))
+    if deal is None:
+        raise DealContextNotFoundError(deal_id)
+    return deal
+
+
+async def build_deal_context_projection(
+    session,
+    *,
+    tenant_id: str,
+    workspace_id: str,
+    deal_id: str,
+    user_id: str | None = None,
+    tenant_role: str = "user",
+    query: str = "",
     professional_context=None,
-) -> dict:
-    """Return the small, visible context stack for one Assistant turn."""
-    firm = await session.get(TenantRow, tenant_id)
-    workspace = await session.get(WorkspaceRow, workspace_id)
-    manifest: dict = {
-        "firm": {
-            "firm_id": tenant_id,
-            "name": firm.name if firm is not None else None,
-        },
-        "workspace": {
-            "workspace_id": workspace_id,
-            "name": (
-                workspace.name
-                if workspace is not None and workspace.tenant_id == tenant_id
-                else None
-            ),
-        },
-        "deal": None,
-        "professional_work": None,
-        "surface": None,
-        "selection": None,
-    }
-    if not deal_id:
-        return manifest
-    deal = await session.get(DealRow, deal_id)
-    if (
-        deal is None
-        or deal.tenant_id != tenant_id
-        or deal.workspace_id != workspace_id
-    ):
-        return manifest
-    from cyrenza.security.walls import excluded_entity_ids_for_user
+) -> dict[str, Any]:
+    """Return a compact Deal projection relevant to the current instruction.
 
-    excluded = await excluded_entity_ids_for_user(
-        user_id=user_id,
-        tenant_id=tenant_id,
-        entity_type="deal",
-        db=session,
-    )
-    if deal.id in excluded:
-        return manifest
-    manifest["deal"] = {
-        "deal_id": deal.id,
-        "name": deal.name,
-        "deal_type": deal.deal_type,
-    }
-    if professional_context is None:
-        return manifest
-    context = (
-        professional_context.model_dump(mode="json")
-        if hasattr(professional_context, "model_dump")
-        else dict(professional_context)
-    )
-    from cyrenza.cre.professional_work import resolve_deal_work_projection
+    No Professional Work/component graph or generic Firm Intelligence records
+    are included. Deal-linked document metadata passes through the canonical
+    Vault ACL/ethical-wall resolver before it can enter the projection.
+    """
 
-    work = await resolve_deal_work_projection(
+    deal = await _authorize_deal(
         session,
-        deal=deal,
-        professional_work_id=str(context.get("professional_work_id") or ""),
+        tenant_id=tenant_id,
+        workspace_id=workspace_id,
+        deal_id=deal_id,
+        user_id=user_id,
+        tenant_role=tenant_role,
     )
-    if (
-        work is None
-        or work.tenant_id != tenant_id
-        or work.deal_context_id != deal.id
+    topics = _query_topics(query)
+    from cyrenza.security.deal_sharing import current_deal_share
+
+    share = await current_deal_share(session=session, tenant_id=tenant_id, user_id=user_id, deal_id=deal.id) if user_id else None
+    workspace_id = deal.workspace_id
+    if share is not None:
+        # Read sharing currently covers the commercial record and selected
+        # evidence, not unrelated derived production or human authority.
+        topics &= {"evidence"}
+        topics.add("evidence")
+    prop = await session.get(PropertyRow, deal.property_id) if deal.property_id else None
+    if prop is not None and (
+        prop.tenant_id != tenant_id or prop.workspace_id != workspace_id
     ):
-        return manifest
-    manifest["professional_work"] = {
-        "professional_work_id": work.id,
-        "title": work.title,
-        "assignment_type": work.assignment_type,
-        "status": work.status,
+        prop = None
+
+    payload: dict[str, Any] = {
+        "deal": {
+            "id": deal.id,
+            "name": deal.name,
+            "type": deal.deal_type,
+            "stage": deal.stage,
+            "status": deal.status,
+            "currency": deal.currency,
+            "as_of_date": _json_value(deal.as_of_date),
+            "target_close_date": _json_value(deal.target_close_date),
+        },
+        "property": (
+            {
+                "name": prop.name,
+                "asset_class": prop.asset_class,
+                "city": prop.city,
+                "region": prop.region,
+                "country_code": prop.country_code,
+                "gross_leasable_area": _json_value(prop.gross_leasable_area),
+                "area_unit": prop.area_unit,
+            }
+            if prop else None
+        ),
     }
-    manifest["surface"] = {
-        "name": context.get("surface"),
-        "component_id": context.get("component_id"),
-    }
-    selection = context.get("selection")
-    if selection:
-        manifest["selection"] = {
-            "kind": selection.get("kind"),
-            "count": len(selection.get("ids") or []),
+    revision_parts = [
+        f"deal:{deal.id}:{_json_value(deal.updated_at)}",
+        f"property:{getattr(prop, 'id', '')}:{_json_value(getattr(prop, 'updated_at', None))}",
+    ]
+    if share is not None:
+        payload["shared_access"] = {"permission":"read", "version":share.version,
+            "scope":"Commercial record and selected evidence only; private conversations and other production are not shared."}
+        revision_parts.append(f"sharing:{share.id}:{share.version}")
+    state = "found"
+
+    documents: list[DealDocumentRow] = []
+    if "evidence" in topics or "attention" in topics:
+        documents = list((await session.scalars(
+            select(DealDocumentRow)
+            .where(
+                DealDocumentRow.tenant_id == tenant_id,
+                DealDocumentRow.workspace_id == workspace_id,
+                DealDocumentRow.deal_id == deal.id,
+            )
+            .order_by(DealDocumentRow.updated_at.desc())
+            .limit(100)
+        )).all())
+        authorized_files: dict[str, Any] = {}
+        if documents and user_id:
+            from cyrenza.vault.acl import authorized_vault_files
+
+            allowed = await authorized_vault_files(
+                tenant_id=tenant_id,
+                workspace_id=workspace_id,
+                user_id=user_id,
+                db=session,
+                requested_ids=[row.vault_file_id for row in documents],
+            )
+            authorized_files = {row.id: row for row in allowed}
+        for row in documents:
+            revision_parts.append(f"document:{row.id}:{_json_value(row.updated_at)}")
+        visible = [
+            row for row in documents
+            if not user_id or row.vault_file_id in authorized_files
+        ]
+        counts: dict[str, int] = {}
+        for row in visible:
+            counts[row.document_kind] = counts.get(row.document_kind, 0) + 1
+        payload["evidence"] = {
+            "count": len(visible),
+            "by_kind": counts,
+            "processing_count": sum(
+                row.extraction_status not in {
+                    "completed", "complete", "extracted", "system_validated",
+                }
+                for row in visible
+            ),
+            "documents": [
+                {
+                    "vault_file_id": row.vault_file_id,
+                    "name": (
+                        authorized_files[row.vault_file_id].filename
+                        if row.vault_file_id in authorized_files else row.document_kind
+                    ),
+                    "kind": row.document_kind,
+                    "as_of_date": _json_value(row.as_of_date),
+                    "effective_date": _json_value(row.effective_date),
+                    "extraction_state": row.extraction_status,
+                    "review_state": row.review_status,
+                    "file_version": (
+                        authorized_files[row.vault_file_id].version
+                        if row.vault_file_id in authorized_files else None
+                    ),
+                    "content_hash": (
+                        authorized_files[row.vault_file_id].content_hash
+                        if row.vault_file_id in authorized_files else None
+                    ),
+                }
+                for row in visible[:20]
+            ],
         }
-    return manifest
+        if payload["evidence"]["processing_count"]:
+            state = "processing"
+        elif len(visible) < len(documents):
+            state = "degraded"
+
+    if "tabular" in topics:
+        tables = list((await session.scalars(
+            select(TabularTableRow).where(
+                TabularTableRow.tenant_id == tenant_id,
+                TabularTableRow.workspace_id == workspace_id,
+                TabularTableRow.deal_id == deal.id,
+                TabularTableRow.status != "archived",
+            ).order_by(TabularTableRow.updated_at.desc()).limit(12)
+        )).all())
+        payload["tabular"] = [
+            {
+                "id": row.id,
+                "title": row.title,
+                "purpose": row.purpose,
+                "row_subject_type": row.row_subject_type,
+                "status": row.status,
+                "version": row.version,
+            }
+            for row in tables
+        ]
+        revision_parts.extend(
+            f"tabular:{row.id}:{row.version}:{_json_value(row.updated_at)}"
+            for row in tables
+        )
+
+    if "attention" in topics:
+        variances = list((await session.scalars(
+            select(DealVarianceRow).where(
+                DealVarianceRow.tenant_id == tenant_id,
+                DealVarianceRow.deal_id == deal.id,
+                DealVarianceRow.status == "open",
+            ).order_by(DealVarianceRow.updated_at.desc()).limit(20)
+        )).all())
+        issues = list((await session.scalars(
+            select(DealDiligenceIssueRow).where(
+                DealDiligenceIssueRow.tenant_id == tenant_id,
+                DealDiligenceIssueRow.deal_id == deal.id,
+                DealDiligenceIssueRow.status.in_({"open", "in_review"}),
+            ).order_by(DealDiligenceIssueRow.updated_at.desc()).limit(20)
+        )).all())
+        production_exceptions = list((await session.scalars(
+            select(DealProductionExceptionRow).where(
+                DealProductionExceptionRow.tenant_id == tenant_id,
+                DealProductionExceptionRow.deal_id == deal.id,
+                DealProductionExceptionRow.status == "open",
+            ).order_by(DealProductionExceptionRow.updated_at.desc()).limit(20)
+        )).all())
+        payload["material_attention"] = {
+            "open_variances": [
+                {
+                    "category": row.category,
+                    "key": row.canonical_key,
+                    "materiality": row.materiality,
+                    "financial_impact": _json_value(row.financial_impact),
+                }
+                for row in variances
+            ],
+            "open_issues": [
+                {
+                    "title": row.title,
+                    "category": row.category,
+                    "severity": row.severity,
+                    "impact": row.impact,
+                }
+                for row in issues
+            ],
+            "system_exceptions": [
+                {
+                    "category": row.category,
+                    "route": row.route,
+                    "severity": row.severity,
+                    "title": row.title,
+                    "detail": row.detail,
+                }
+                for row in production_exceptions
+            ],
+        }
+        revision_parts.extend(
+            f"variance:{row.id}:{_json_value(row.updated_at)}" for row in variances
+        )
+        revision_parts.extend(
+            f"issue:{row.id}:{_json_value(row.updated_at)}" for row in issues
+        )
+        revision_parts.extend(
+            f"production_exception:{row.id}:{_json_value(row.updated_at)}"
+            for row in production_exceptions
+        )
+
+    if "economics" in topics:
+        underwriting = await session.scalar(
+            select(DealUnderwritingRunRow).where(
+                DealUnderwritingRunRow.tenant_id == tenant_id,
+                DealUnderwritingRunRow.deal_id == deal.id,
+            ).order_by(DealUnderwritingRunRow.created_at.desc()).limit(1)
+        )
+        payload["economics"] = (
+            {
+                "status": underwriting.status,
+                "readiness": underwriting.readiness,
+                "metrics": underwriting.metrics,
+                "warnings": underwriting.warnings,
+            }
+            if underwriting else None
+        )
+        if underwriting:
+            revision_parts.append(
+                f"underwriting:{underwriting.id}:{_json_value(underwriting.created_at)}"
+            )
+
+    if "decision" in topics:
+        package = await session.scalar(select(DealDecisionPackageRow).where(
+            DealDecisionPackageRow.tenant_id == tenant_id,
+            DealDecisionPackageRow.deal_id == deal.id,
+        ).order_by(DealDecisionPackageRow.created_at.desc()).limit(1))
+        decision = await session.scalar(select(DealInvestmentDecisionRow).where(
+            DealInvestmentDecisionRow.tenant_id == tenant_id,
+            DealInvestmentDecisionRow.deal_id == deal.id,
+        ).order_by(DealInvestmentDecisionRow.decided_at.desc()).limit(1))
+        payload["decision"] = {
+            "current_material": (
+                {
+                    "status": package.status,
+                    "recommendation": package.recommendation,
+                    "conditions": package.conditions,
+                }
+                if package else None
+            ),
+            "authorized_decision": (
+                {
+                    "decision": decision.decision,
+                    "rationale": decision.rationale,
+                    "conditions": decision.conditions,
+                    "decided_at": _json_value(decision.decided_at),
+                }
+                if decision else None
+            ),
+        }
+        if package:
+            revision_parts.append(f"package:{package.id}:{_json_value(package.created_at)}")
+        if decision:
+            revision_parts.append(f"decision:{decision.id}:{_json_value(decision.decided_at)}")
+
+    if "performance" in topics and prop is not None:
+        performance = await session.scalar(select(PropertyPerformancePeriodRow).where(
+            PropertyPerformancePeriodRow.tenant_id == tenant_id,
+            PropertyPerformancePeriodRow.property_id == prop.id,
+            PropertyPerformancePeriodRow.status == "approved",
+        ).order_by(PropertyPerformancePeriodRow.period_end.desc()).limit(1))
+        covenant_count = int(await session.scalar(select(func.count(
+            PropertyCovenantResultRow.id
+        )).where(
+            PropertyCovenantResultRow.tenant_id == tenant_id,
+            PropertyCovenantResultRow.property_id == prop.id,
+        )) or 0)
+        payload["performance"] = {
+            "latest_approved_period": (
+                {
+                    "period_start": _json_value(performance.period_start),
+                    "period_end": _json_value(performance.period_end),
+                    "actual_metrics": performance.actual_metrics,
+                    "budget_metrics": performance.budget_metrics,
+                }
+                if performance else None
+            ),
+            "covenant_test_count": covenant_count,
+        }
+        if performance:
+            revision_parts.append(
+                f"performance:{performance.id}:{_json_value(performance.updated_at)}"
+            )
+
+    if user_id:
+        try:
+            from cyrenza.tools.authorization import (
+                ROLE_CAPABILITIES,
+                resolve_actor_workspace_role,
+            )
+
+            workspace_role = "viewer" if share is not None else await resolve_actor_workspace_role(
+                session,
+                tenant_id=tenant_id,
+                workspace_id=workspace_id,
+                user_id=user_id,
+                tenant_role=tenant_role,
+            )
+            payload["authority"] = {
+                "workspace_role": workspace_role,
+                "capabilities": sorted(ROLE_CAPABILITIES[workspace_role]),
+            }
+        except PermissionError as exc:
+            raise DealContextNotFoundError(deal_id) from exc
+
+    del professional_context  # Tabular focus is resolved by its own provider.
+
+    revision = hashlib.sha256("|".join(sorted(revision_parts)).encode()).hexdigest()
+    content = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
+    return {
+        "payload": payload,
+        "version": revision[:16],
+        "source_hash": hashlib.sha256(content.encode()).hexdigest(),
+        "effective_at": _json_value(deal.updated_at),
+        "state": state,
+    }
 
 
 async def build_deal_context(
@@ -140,528 +483,88 @@ async def build_deal_context(
     user_id: str | None = None,
     tenant_role: str = "user",
     professional_context=None,
+    query: str = "",
 ) -> str:
-    """Return a bounded, authoritative deal snapshot for the system prompt."""
-    deal = await session.get(DealRow, deal_id)
-    if (
-        deal is None
-        or deal.tenant_id != tenant_id
-        or deal.workspace_id != workspace_id
-    ):
-        raise DealContextNotFoundError(deal_id)
-    if user_id:
-        from cyrenza.security.walls import excluded_entity_ids_for_user
-
-        excluded = await excluded_entity_ids_for_user(
-            user_id=user_id,
-            tenant_id=tenant_id,
-            entity_type="deal",
-            db=session,
-        )
-        if deal.id in excluded:
-            raise DealContextNotFoundError(deal_id)
-
-    property_row = (
-        await session.get(PropertyRow, deal.property_id)
-        if deal.property_id else None
+    """Compatibility formatter for tools; the compiler uses the projection."""
+    projection = await build_deal_context_projection(
+        session,
+        tenant_id=tenant_id,
+        workspace_id=workspace_id,
+        deal_id=deal_id,
+        user_id=user_id,
+        tenant_role=tenant_role,
+        query=query,
+        professional_context=professional_context,
     )
-    property_links = list((await session.scalars(
-        select(DealPropertyLinkRow)
-        .where(
-            DealPropertyLinkRow.tenant_id == tenant_id,
-            DealPropertyLinkRow.deal_id == deal_id,
-        )
-        .order_by(DealPropertyLinkRow.position)
-    )).all())
-    linked_properties = {
-        row.id: row
-        for row in list((await session.scalars(
-            select(PropertyRow).where(
-                PropertyRow.id.in_([link.property_id for link in property_links]),
-                PropertyRow.tenant_id == tenant_id,
-            )
-        )).all())
-    } if property_links else {}
-    professional_work = list((await session.scalars(
-        select(ProfessionalWorkRow)
-        .where(
-            ProfessionalWorkRow.tenant_id == tenant_id,
-            ProfessionalWorkRow.workspace_id == workspace_id,
-            ProfessionalWorkRow.deal_context_id == deal_id,
-            ProfessionalWorkRow.status != "cancelled",
-        )
-        .order_by(ProfessionalWorkRow.updated_at.desc())
-        .limit(50)
-    )).all())
-    work_components = list((await session.scalars(
-        select(ProfessionalWorkComponentRow).where(
-            ProfessionalWorkComponentRow.professional_work_id.in_(
-                [row.id for row in professional_work],
-            )
-        )
-    )).all()) if professional_work else []
-    components_by_work: dict[str, list[dict]] = {
-        row.id: [] for row in professional_work
-    }
-    for component in work_components:
-        component_id = (
-            component.tabular_id
-            or component.analysis_run_id
-            or component.valuation_run_id
-            or component.diligence_issue_id
-            or component.deliverable_id
-            or component.work_output_id
-            or component.document_interpretation_run_id
-            or component.work_document_interpretation_run_id
-        )
-        if component_id:
-            components_by_work[component.professional_work_id].append({
-                "component_type": component.component_type,
-                "component_id": component_id,
-                "role": component.role,
-            })
+    return "## SELECTED COMMERCIAL MATTER\n" + json.dumps(
+        projection["payload"], sort_keys=True, separators=(",", ":"), default=str,
+    )
 
-    selected_context = None
+
+async def build_active_context_manifest(
+    session,
+    *,
+    tenant_id: str,
+    workspace_id: str,
+    deal_id: str | None,
+    user_id: str,
+    professional_context=None,
+) -> dict[str, Any]:
+    """Return the small visible selection summary, not the model receipt."""
+    firm = await session.get(TenantRow, tenant_id)
+    workspace = await session.get(WorkspaceRow, workspace_id)
+    manifest: dict[str, Any] = {
+        "firm": {"firm_id": tenant_id, "name": firm.name if firm else None},
+        "workspace": {
+            "workspace_id": workspace_id,
+            "name": (
+                workspace.name
+                if workspace is not None and workspace.tenant_id == tenant_id else None
+            ),
+        },
+        "deal": None,
+        "surface": None,
+        "selection": None,
+    }
+    if not deal_id:
+        return manifest
+    try:
+        deal = await _authorize_deal(
+            session,
+            tenant_id=tenant_id,
+            workspace_id=workspace_id,
+            deal_id=deal_id,
+            user_id=user_id,
+        )
+    except DealContextNotFoundError:
+        return manifest
+    manifest["deal"] = {
+        "deal_id": deal.id,
+        "name": deal.name,
+        "deal_type": deal.deal_type,
+    }
     if professional_context is not None:
-        selected_context = (
+        value = (
             professional_context.model_dump(mode="json")
             if hasattr(professional_context, "model_dump")
             else dict(professional_context)
         )
-    documents = list((await session.scalars(
-        select(DealDocumentRow)
-        .where(
-            DealDocumentRow.tenant_id == tenant_id,
-            DealDocumentRow.deal_id == deal_id,
-        )
-        .order_by(DealDocumentRow.updated_at.desc())
-        .limit(100)
-    )).all())
-    open_variances = list((await session.scalars(
-        select(DealVarianceRow)
-        .where(
-            DealVarianceRow.tenant_id == tenant_id,
-            DealVarianceRow.deal_id == deal_id,
-            DealVarianceRow.status == "open",
-        )
-        .order_by(DealVarianceRow.materiality, DealVarianceRow.updated_at.desc())
-        .limit(30)
-    )).all())
-    diligence_issues = list((await session.scalars(
-        select(DealDiligenceIssueRow)
-        .where(
-            DealDiligenceIssueRow.tenant_id == tenant_id,
-            DealDiligenceIssueRow.deal_id == deal_id,
-            DealDiligenceIssueRow.status.in_({"open", "in_review"}),
-        )
-        .order_by(DealDiligenceIssueRow.updated_at.desc())
-        .limit(30)
-    )).all())
-    production_exceptions = list((await session.scalars(
-        select(DealProductionExceptionRow)
-        .where(
-            DealProductionExceptionRow.tenant_id == tenant_id,
-            DealProductionExceptionRow.deal_id == deal_id,
-            DealProductionExceptionRow.status == "open",
-        )
-        .order_by(DealProductionExceptionRow.updated_at.desc())
-        .limit(30)
-    )).all())
-    latest_underwriting = await session.scalar(
-        select(DealUnderwritingRunRow)
-        .where(
-            DealUnderwritingRunRow.tenant_id == tenant_id,
-            DealUnderwritingRunRow.deal_id == deal_id,
-        )
-        .order_by(DealUnderwritingRunRow.created_at.desc())
-        .limit(1)
-    )
-    latest_package = await session.scalar(
-        select(DealDecisionPackageRow)
-        .where(
-            DealDecisionPackageRow.tenant_id == tenant_id,
-            DealDecisionPackageRow.deal_id == deal_id,
-        )
-        .order_by(DealDecisionPackageRow.created_at.desc())
-        .limit(1)
-    )
-    latest_decision = await session.scalar(
-        select(DealInvestmentDecisionRow)
-        .where(
-            DealInvestmentDecisionRow.tenant_id == tenant_id,
-            DealInvestmentDecisionRow.deal_id == deal_id,
-        )
-        .order_by(DealInvestmentDecisionRow.decided_at.desc())
-        .limit(1)
-    )
-    tabular_tables = list((await session.scalars(
-        select(TabularTableRow)
-        .where(
-            TabularTableRow.tenant_id == tenant_id,
-            TabularTableRow.deal_id == deal_id,
-            TabularTableRow.status != "archived",
-        )
-        .order_by(TabularTableRow.updated_at.desc())
-        .limit(20)
-    )).all())
-    policy_evaluations = list((await session.scalars(
-        select(DealPolicyEvaluationRow)
-        .where(
-            DealPolicyEvaluationRow.tenant_id == tenant_id,
-            DealPolicyEvaluationRow.deal_id == deal_id,
-        )
-        .order_by(DealPolicyEvaluationRow.evaluated_at.desc())
-        .limit(20)
-    )).all())
-    production_deliverables = list((await session.scalars(
-        select(DealProductionDeliverableRow)
-        .where(
-            DealProductionDeliverableRow.tenant_id == tenant_id,
-            DealProductionDeliverableRow.deal_id == deal_id,
-        )
-        .order_by(DealProductionDeliverableRow.updated_at.desc())
-        .limit(20)
-    )).all())
-    firm_records = list((await session.scalars(
-        select(FirmIntelligenceRecordRow)
-        .where(
-            FirmIntelligenceRecordRow.tenant_id == tenant_id,
-            FirmIntelligenceRecordRow.deal_id == deal_id,
-        )
-        .order_by(FirmIntelligenceRecordRow.effective_at.desc().nullslast())
-        .limit(10)
-    )).all())
-
-    latest_performance = None
-    latest_surveillance = None
-    covenant_results: list[PropertyCovenantResultRow] = []
-    if property_row is not None:
-        latest_performance = await session.scalar(
-            select(PropertyPerformancePeriodRow)
-            .where(
-                PropertyPerformancePeriodRow.tenant_id == tenant_id,
-                PropertyPerformancePeriodRow.property_id == property_row.id,
-            )
-            .order_by(PropertyPerformancePeriodRow.period_end.desc())
-            .limit(1)
-        )
-        latest_surveillance = await session.scalar(
-            select(PropertySurveillanceReviewRow)
-            .where(
-                PropertySurveillanceReviewRow.tenant_id == tenant_id,
-                PropertySurveillanceReviewRow.property_id == property_row.id,
-            )
-            .order_by(PropertySurveillanceReviewRow.created_at.desc())
-            .limit(1)
-        )
-        covenant_results = list((await session.scalars(
-            select(PropertyCovenantResultRow)
-            .where(
-                PropertyCovenantResultRow.tenant_id == tenant_id,
-                PropertyCovenantResultRow.property_id == property_row.id,
-            )
-            .order_by(PropertyCovenantResultRow.tested_at.desc())
-            .limit(10)
-        )).all())
-
-    authority = None
-    if user_id:
-        try:
-            from cyrenza.tools.authorization import (
-                ROLE_CAPABILITIES,
-                resolve_actor_workspace_role,
-            )
-
-            workspace_role = await resolve_actor_workspace_role(
-                session,
-                tenant_id=tenant_id,
-                workspace_id=workspace_id,
-                user_id=user_id,
-                tenant_role=tenant_role,
-            )
-            authority = {
-                "workspace_role": workspace_role,
-                "capabilities": sorted(ROLE_CAPABILITIES[workspace_role]),
+        manifest["surface"] = {
+            "name": value.get("surface"),
+            "component_id": value.get("component_id"),
+        }
+        selection = value.get("selection")
+        if selection:
+            manifest["selection"] = {
+                "kind": selection.get("kind"),
+                "count": len(selection.get("ids") or []),
             }
-        except PermissionError:
-            authority = {"workspace_role": "none", "capabilities": []}
-
-    table_counts = {}
-    for name, model in (
-        ("rent_roll", RentRollEntryRow),
-        ("operating_statement", OperatingStatementLineRow),
-        ("leases", LeaseRecordRow),
-    ):
-        table_counts[name] = int(await session.scalar(
-            select(func.count(model.id)).where(
-                model.tenant_id == tenant_id,
-                model.deal_id == deal_id,
-            )
-        ) or 0)
-
-    document_counts: dict[str, int] = {}
-    for document in documents:
-        document_counts[document.document_kind] = (
-            document_counts.get(document.document_kind, 0) + 1
-        )
-
-    payload = {
-        "deal": {
-            "id": deal.id,
-            "name": deal.name,
-            "code": deal.deal_code,
-            "type": deal.deal_type,
-            "stage": deal.stage,
-            "status": deal.status,
-            "currency": deal.currency,
-            "target_price": _json_value(deal.target_price),
-            "as_of_date": _json_value(deal.as_of_date),
-            "target_close_date": _json_value(deal.target_close_date),
-        },
-        "property": (
-            {
-                "id": property_row.id,
-                "name": property_row.name,
-                "asset_class": property_row.asset_class,
-                "city": property_row.city,
-                "region": property_row.region,
-                "country_code": property_row.country_code,
-                "gross_leasable_area": _json_value(
-                    property_row.gross_leasable_area,
-                ),
-                "area_unit": property_row.area_unit,
-            }
-            if property_row else None
-        ),
-        "property_group": {
-            "subject_scope": (
-                "no_property" if not property_links and property_row is None
-                else "single_property"
-                if len(property_links) <= 1
-                else "multi_property"
-            ),
-            "properties": [
-                {
-                    "property_id": linked_properties[link.property_id].id,
-                    "name": linked_properties[link.property_id].name,
-                    "asset_class": linked_properties[link.property_id].asset_class,
-                    "role": link.role,
-                    "is_primary": link.is_primary,
-                }
-                for link in property_links
-                if link.property_id in linked_properties
-            ] or ([{
-                "property_id": property_row.id,
-                "name": property_row.name,
-                "asset_class": property_row.asset_class,
-                "role": "primary",
-                "is_primary": True,
-            }] if property_row else []),
-        },
-        "jurisdiction": resolve_jurisdiction_pack(
-            property_row.country_code if property_row else None,
-        ).to_dict(),
-        "documents": {
-            "count": len(documents),
-            "by_kind": document_counts,
-            "pending_extraction": sum(
-                row.extraction_status not in {
-                    "completed", "complete", "extracted", "system_validated",
-                }
-                for row in documents
-            ),
-            "awaiting_review": sum(
-                row.review_status == "unreviewed" for row in documents
-            ),
-            "items": [
-                {
-                    "document_id": row.id,
-                    "document_kind": row.document_kind,
-                    "extraction_status": row.extraction_status,
-                    "review_status": row.review_status,
-                    "interpretation": dict(row.metadata_ or {}).get(
-                        "document_interpretation"
-                    ),
-                }
-                for row in documents
-            ],
-        },
-        "tables": table_counts,
-        "tabular_tables": [
-            {
-                "tabular_id": row.id,
-                "title": row.title,
-                "table_kind": row.table_kind,
-                "native_structure_name": row.native_structure_name,
-                "status": row.status,
-                "version": row.version,
-            }
-            for row in tabular_tables
-        ],
-        "professional_work": [
-            {
-                "professional_work_id": row.id,
-                "assignment_type": row.assignment_type,
-                "title": row.title,
-                "purpose": row.purpose,
-                "status": row.status,
-                "owner_user_id": row.owner_user_id,
-                "reviewer_user_id": row.reviewer_user_id,
-                "attention_reason": row.attention_reason,
-                "next_action": row.next_action,
-                "components": components_by_work[row.id],
-            }
-            for row in professional_work
-        ],
-        "current_professional_context": selected_context,
-        "open_reconciliation_variances": [
-            {
-                "id": row.id,
-                "category": row.category,
-                "key": row.canonical_key,
-                "materiality": row.materiality,
-                "left": row.left_value,
-                "right": row.right_value,
-                "financial_impact": _json_value(row.financial_impact),
-            }
-            for row in open_variances
-        ],
-        "open_diligence_issues": [
-            {
-                "id": row.id,
-                "title": row.title,
-                "category": row.category,
-                "severity": row.severity,
-                "status": row.status,
-                "impact": row.impact,
-                "recommendation": row.recommendation,
-                "owner_user_id": row.owner_user_id,
-                "due_date": _json_value(row.due_date),
-            }
-            for row in diligence_issues
-        ],
-        "open_production_exceptions": [
-            {
-                "id": row.id,
-                "deal_document_id": row.deal_document_id,
-                "table_name": row.table_name,
-                "category": row.category,
-                "route": row.route,
-                "severity": row.severity,
-                "title": row.title,
-                "detail": row.detail,
-            }
-            for row in production_exceptions
-        ],
-        "underwriting": (
-            {
-                "run_id": latest_underwriting.id,
-                "status": latest_underwriting.status,
-                "readiness": latest_underwriting.readiness,
-                "metrics": latest_underwriting.metrics,
-                "warnings": latest_underwriting.warnings,
-            }
-            if latest_underwriting else None
-        ),
-        "decision_package": (
-            {
-                "package_id": latest_package.id,
-                "status": latest_package.status,
-                "recommendation": latest_package.recommendation,
-                "conditions": latest_package.conditions,
-            }
-            if latest_package else None
-        ),
-        "final_decision": (
-            {
-                "decision_id": latest_decision.id,
-                "decision": latest_decision.decision,
-                "rationale": latest_decision.rationale,
-                "conditions": latest_decision.conditions,
-                "decided_at": _json_value(latest_decision.decided_at),
-            }
-            if latest_decision else None
-        ),
-        "firm_policy": {
-            "latest_evaluations": [
-                {
-                    "evaluation_id": row.id,
-                    "policy_version_id": row.policy_version_id,
-                    "status": row.status,
-                    "underwriting_run_id": row.underwriting_run_id,
-                    "decision_package_id": row.decision_package_id,
-                }
-                for row in policy_evaluations
-            ],
-            "blocking_count": sum(
-                row.status != "passed" for row in policy_evaluations
-            ),
-        },
-        "professional_production": [
-            {
-                "deliverable_id": row.id,
-                "type": row.deliverable_type,
-                "title": row.title,
-                "status": row.status,
-                "responsible_user_id": row.responsible_user_id,
-            }
-            for row in production_deliverables
-        ],
-        "property_performance": (
-            {
-                "performance_period_id": latest_performance.id,
-                "period_start": _json_value(latest_performance.period_start),
-                "period_end": _json_value(latest_performance.period_end),
-                "status": latest_performance.status,
-                "actual_metrics": latest_performance.actual_metrics,
-                "budget_metrics": latest_performance.budget_metrics,
-            }
-            if latest_performance else None
-        ),
-        "covenants": [
-            {
-                "result_id": row.id,
-                "status": row.status,
-                "actual_value": _json_value(row.actual_value),
-                "threshold": _json_value(row.threshold),
-                "operator": row.operator,
-                "headroom": _json_value(row.headroom),
-            }
-            for row in covenant_results
-        ],
-        "surveillance": (
-            {
-                "surveillance_review_id": latest_surveillance.id,
-                "status": latest_surveillance.status,
-                "requires_reunderwriting": latest_surveillance.requires_reunderwriting,
-                "recommended_deal_type": latest_surveillance.recommended_deal_type,
-                "triggered_deal_id": latest_surveillance.triggered_deal_id,
-            }
-            if latest_surveillance else None
-        ),
-        "firm_intelligence": [
-            {
-                "record_id": row.id,
-                "record_type": row.record_type,
-                "title": row.title,
-                "summary": row.summary,
-                "effective_at": _json_value(row.effective_at),
-            }
-            for row in firm_records
-        ],
-        "current_user_authority": authority,
-    }
-    return (
-        "## ACTIVE DEAL\n"
-        "This is authoritative application state. Use it for this turn, "
-        "and use CRE tools before claiming any value not shown here.\n"
-        f"{json.dumps(payload, default=str, separators=(',', ':'))}"
-    )
+    return manifest
 
 
-def _json_value(value):
-    if value is None:
-        return None
-    if hasattr(value, "isoformat"):
-        return value.isoformat()
-    return str(value)
+__all__ = [
+    "DealContextNotFoundError",
+    "build_active_context_manifest",
+    "build_deal_context",
+    "build_deal_context_projection",
+]

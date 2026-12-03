@@ -13,6 +13,52 @@ def _session_factory_from(test_client):
     return test_client._transport.app.state.session_factory_test
 
 
+async def _patch_current_deal(test_client, path, *, headers, json):
+    """Ordinary lifecycle tests save the revision they actually opened."""
+    current = await test_client.get(path, headers=headers)
+    assert current.status_code == 200, current.text
+    return await test_client.patch(path, headers=headers, json={
+        **json, "expected_updated_at": current.json()["deal"]["updated_at"],
+    })
+
+
+@pytest.mark.asyncio
+async def test_deal_corrections_require_and_preserve_the_opened_revision(test_client):
+    created = await test_client.post("/v1/deals/context", headers={
+        **auth_headers(), "Idempotency-Key": "revision-controlled-context",
+    }, json={"workspace_id": "test-ws-001", "name": "Revision test", "deal_type": "refinance"})
+    assert created.status_code == 201, created.text
+    original = created.json()["deal"]
+    path = f"/v1/deals/{original['deal_id']}"
+    missing = await test_client.patch(path, headers=auth_headers(), json={"name": "Blind overwrite"})
+    assert missing.status_code == 422
+    changed = await test_client.patch(path, headers=auth_headers(), json={
+        "name": "Current correction", "expected_updated_at": original["updated_at"],
+    })
+    assert changed.status_code == 200, changed.text
+    current = changed.json()["deal"]
+    assert current["updated_at"] != original["updated_at"]
+    stale = await test_client.patch(path, headers=auth_headers(), json={
+        "name": "Stale overwrite", "status": "archived", "expected_updated_at": original["updated_at"],
+    })
+    assert stale.status_code == 409
+    retained = (await test_client.get(path, headers=auth_headers())).json()["deal"]
+    assert retained["name"] == "Current correction" and retained["status"] == "active"
+    assert retained["updated_at"] == current["updated_at"]
+
+    from cyrenza.models import WallRow
+    async with _session_factory_from(test_client)() as db:
+        db.add(WallRow(tenant_id="test-tenant-456", name="Restricted correction", entity_type="deal",
+            side_a_user_ids=["test-user-123"], side_a_entity_ids=[],
+            side_b_user_ids=[], side_b_entity_ids=[original["deal_id"]], active=True))
+        await db.commit()
+    denied = await test_client.patch(path, headers=auth_headers(), json={
+        "name": "Denied correction", "expected_updated_at": current["updated_at"],
+    })
+    assert denied.status_code == 404, denied.text
+    assert "Current correction" not in denied.text and current["updated_at"] not in denied.text
+
+
 async def _create_property(test_client) -> dict:
     response = await test_client.post(
         "/v1/properties",
@@ -104,11 +150,15 @@ async def test_property_and_deal_workspace_lifecycle(test_client) -> None:
         "capabilities",
     }
     capabilities = detail.json()["capabilities"]
-    assert capabilities["workspace_role"] == "owner"
-    assert capabilities["can_review_tables"] is True
-    assert capabilities["can_finalize_decision"] is None
+    assert capabilities == {
+        "workspace_role": "owner",
+        "can_bring_deal": True,
+        "can_attach_files": True,
+        "can_share": True,
+    }
 
-    updated = await test_client.patch(
+    updated = await _patch_current_deal(
+        test_client,
         f"/v1/deals/{deal['deal_id']}",
         headers=auth_headers(),
         json={"stage": "underwriting", "metadata": {"source": "broker"}},
@@ -125,7 +175,7 @@ async def test_property_and_deal_workspace_lifecycle(test_client) -> None:
     assert listed.status_code == 200
     assert listed.json()["count"] == 1
     assert listed.json()["deals"][0]["deal_id"] == deal["deal_id"]
-    assert listed.json()["capabilities"]["can_create_deal"] is True
+    assert listed.json()["capabilities"]["can_bring_deal"] is True
 
 
 @pytest.mark.asyncio
@@ -139,6 +189,79 @@ async def test_deal_openapi_uses_named_response_contracts(test_client) -> None:
 
     assert detail_schema["$ref"].endswith("/DealDetailResponse")
     assert list_schema["$ref"].endswith("/DealListResponse")
+    assert "post" not in schema["paths"]["/v1/deals"]
+    assert schema["paths"]["/v1/deals/context"]["post"]["responses"]["201"]["content"]["application/json"][
+        "schema"
+    ]["$ref"].endswith("/DealContextEstablishResponse")
+
+
+@pytest.mark.asyncio
+async def test_professional_brings_existing_deal_context_without_administering_it(test_client) -> None:
+    response = await test_client.post(
+        "/v1/deals/context",
+        headers={**auth_headers(),"Idempotency-Key":"controlled-context-first"},
+        json={
+            "workspace_id": "test-ws-001",
+            "name": "Northbank Refinancing",
+            "deal_type": "refinance",
+            "subject_label": "Northbank Logistics Centre",
+        },
+    )
+    assert response.status_code == 201, response.text
+    payload = response.json()
+    assert payload["deal"]["name"] == "Northbank Refinancing"
+    assert payload["deal"]["subject_label"] == "Northbank Logistics Centre"
+    assert payload["deal"]["stage"] == "identified"
+    assert payload["deal"]["metadata"] == {
+        "context_established_via": "manual_fallback",
+    }
+    assert payload["documents"] == []
+    assert "professional_work_id" not in payload
+
+    duplicate = await test_client.post(
+        "/v1/deals/context",
+        headers={**auth_headers(),"Idempotency-Key":"controlled-context-another"},
+        json={
+            "workspace_id": "test-ws-001",
+            "name": "northbank refinancing",
+            "deal_type": "refinance",
+        },
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"]["deal_id"] == payload["deal"]["deal_id"]
+
+
+@pytest.mark.asyncio
+async def test_context_retry_reuses_identity_and_rejects_changed_instruction(test_client):
+    headers={**auth_headers(),"Idempotency-Key":"controlled-context-retry"}
+    body={"workspace_id":"test-ws-001","name":"Controlled Retry Matter","deal_type":"refinance"}
+    first=await test_client.post("/v1/deals/context",headers=headers,json=body)
+    repeated=await test_client.post("/v1/deals/context",headers=headers,json=body)
+    assert first.status_code==repeated.status_code==201
+    assert first.json()["deal"]["deal_id"]==repeated.json()["deal"]["deal_id"]
+    assert "_context_establishment" not in repeated.text
+    changed=await test_client.post("/v1/deals/context",headers=headers,json={**body,"name":"Changed"})
+    assert changed.status_code==409
+    missing=await test_client.post("/v1/deals/context",headers=auth_headers(),json=body)
+    assert missing.status_code==422
+
+
+@pytest.mark.asyncio
+async def test_deal_with_direct_produced_document_cannot_be_cascade_deleted(test_client):
+    from cyrenza.models import ArtifactRow, DealRow
+    factory=test_client._transport.app.state.session_factory_test
+    async with factory() as db:
+        db.add(DealRow(id="retain-direct-output",tenant_id="test-tenant-456",workspace_id="test-ws-001",
+            name="Retained output",deal_type="acquisition",status="archived",created_by_user_id="test-user-123"))
+        await db.flush()
+        db.add(ArtifactRow(id="direct-produced-document",tenant_id="test-tenant-456",workspace_id="test-ws-001",
+            deal_id="retain-direct-output",title="Retained document",format="txt",storage_path="controlled"))
+        await db.commit()
+    response=await test_client.delete("/v1/deals/retain-direct-output",headers=auth_headers())
+    assert response.status_code==409,response.text
+    async with factory() as db:
+        assert await db.get(ArtifactRow,"direct-produced-document") is not None
+        assert await db.get(DealRow,"retain-direct-output") is not None
 
 
 @pytest.mark.asyncio
@@ -148,8 +271,9 @@ async def test_deal_contract_and_non_property_subject_creation(test_client) -> N
         params={"workspace_id": "test-ws-001"},
         headers=auth_headers(),
     )
-    assert contract.status_code == 200, contract.text
-    assert contract.json()["initial_stage_by_deal_type"] == {
+    assert contract.status_code == 404
+    from cyrenza.cre.taxonomy import DEAL_INITIAL_STAGES
+    assert DEAL_INITIAL_STAGES == {
         "acquisition": "screening",
         "refinance": "identified",
         "debt_placement": "mandate",
@@ -178,7 +302,8 @@ async def test_deal_contract_and_non_property_subject_creation(test_client) -> N
     assert deal["currency"] == "XXX"
     assert deal["assigned_user_id"] == "test-user-123"
 
-    established_economics = await test_client.patch(
+    established_economics = await _patch_current_deal(
+        test_client,
         f"/v1/deals/{deal['deal_id']}",
         headers=auth_headers(),
         json={
@@ -226,7 +351,8 @@ async def test_deal_contract_and_non_property_subject_creation(test_client) -> N
     assert Decimal(lease_deal["headline_amount"]) == Decimal("950000")
     assert lease_deal["target_price"] is None
 
-    invalid_legacy_patch = await test_client.patch(
+    invalid_legacy_patch = await _patch_current_deal(
+        test_client,
         f"/v1/deals/{lease_deal['deal_id']}",
         headers=auth_headers(),
         json={"target_price": "1000000"},
@@ -242,7 +368,8 @@ async def test_deal_record_lifecycle_preserves_commercial_state_and_activity(
     deal = await _create_deal(test_client, property_row["property_id"])
     deal_id = deal["deal_id"]
 
-    completed = await test_client.patch(
+    completed = await _patch_current_deal(
+        test_client,
         f"/v1/deals/{deal_id}",
         headers=auth_headers(),
         json={"stage": "closed"},
@@ -251,7 +378,8 @@ async def test_deal_record_lifecycle_preserves_commercial_state_and_activity(
     assert completed.json()["deal"]["stage"] == "closed"
     assert completed.json()["deal"]["status"] == "completed"
 
-    archived = await test_client.patch(
+    archived = await _patch_current_deal(
+        test_client,
         f"/v1/deals/{deal_id}",
         headers=auth_headers(),
         json={"status": "archived"},
@@ -260,7 +388,8 @@ async def test_deal_record_lifecycle_preserves_commercial_state_and_activity(
     assert archived.json()["deal"]["status"] == "archived"
     assert "_cyrenza_lifecycle" not in archived.json()["deal"]["metadata"]
 
-    restored = await test_client.patch(
+    restored = await _patch_current_deal(
+        test_client,
         f"/v1/deals/{deal_id}",
         headers=auth_headers(),
         json={"status": "active"},
@@ -268,7 +397,8 @@ async def test_deal_record_lifecycle_preserves_commercial_state_and_activity(
     assert restored.status_code == 200, restored.text
     assert restored.json()["deal"]["status"] == "completed"
 
-    reopened = await test_client.patch(
+    reopened = await _patch_current_deal(
+        test_client,
         f"/v1/deals/{deal_id}",
         headers=auth_headers(),
         json={"stage": "underwriting"},
@@ -276,18 +406,21 @@ async def test_deal_record_lifecycle_preserves_commercial_state_and_activity(
     assert reopened.status_code == 200, reopened.text
     assert reopened.json()["deal"]["status"] == "active"
 
-    held = await test_client.patch(
+    held = await _patch_current_deal(
+        test_client,
         f"/v1/deals/{deal_id}",
         headers=auth_headers(),
         json={"status": "on_hold"},
     )
     assert held.status_code == 200, held.text
-    await test_client.patch(
+    await _patch_current_deal(
+        test_client,
         f"/v1/deals/{deal_id}",
         headers=auth_headers(),
         json={"status": "archived"},
     )
-    restored_hold = await test_client.patch(
+    restored_hold = await _patch_current_deal(
+        test_client,
         f"/v1/deals/{deal_id}",
         headers=auth_headers(),
         json={"status": "active"},
@@ -418,7 +551,8 @@ async def test_only_archived_empty_deals_can_be_permanently_deleted(test_client)
         headers=auth_headers(),
     )
     assert not_archived.status_code == 409
-    await test_client.patch(
+    await _patch_current_deal(
+        test_client,
         f"/v1/deals/{empty_id}",
         headers=auth_headers(),
         json={"status": "archived"},
@@ -469,7 +603,8 @@ async def test_only_archived_empty_deals_can_be_permanently_deleted(test_client)
     )
     assert governed_work.status_code == 201, governed_work.text
     assert governed_work.json()["professional_work"]["deal_context_id"] == governed_id
-    await test_client.patch(
+    await _patch_current_deal(
+        test_client,
         f"/v1/deals/{governed_id}",
         headers=auth_headers(),
         json={"status": "archived"},

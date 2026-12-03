@@ -23,8 +23,6 @@ Usage
 
 Environment toggles
 -------------------
-    CYRENZA_ROUTING_CALIBRATED=1   include the calibrated routing-quality suite
-                                   (mirrors ci.yml's `if: vars.ROUTING_CALIBRATED`)
     CYRENZA_TEST_DB_URL=...        ephemeral Postgres URL for the real_db gate (--with-infra)
     CYRENZA_TEST_REDIS_URL=...     ephemeral Redis URL for the real_redis gate (--with-infra)
 
@@ -117,11 +115,12 @@ class Gate:
 
 
 def _ruff_argv() -> list[str]:
+    paths = ["cyrenza", "scripts", "tests", "alembic"]
     if RUFF:
-        return [RUFF, "check", "cyrenza", "scripts", "tests"]
+        return [RUFF, "check", *paths]
     # No ruff binary anywhere — degrade to `python -m ruff` so the failure is
     # explicit (ModuleNotFoundError) rather than a silently-dropped gate.
-    return [PYTHON, "-m", "ruff", "check", "cyrenza", "scripts", "tests"]
+    return [PYTHON, "-m", "ruff", "check", *paths]
 
 
 def _mypy_argv() -> list[str]:
@@ -209,6 +208,7 @@ STANDARD_GATES: list[Gate] = [
             'tests/ -m "not integration and not chaos and not real_db '
             'and not real_redis and not real_weaviate and not vault_infra '
             'and not e2e" -n 4 --dist loadfile --tb=short '
+            '--durations=25 '
             '--cov=cyrenza --cov-branch --cov-report=term '
             '--cov-fail-under=65'
         ),
@@ -220,16 +220,6 @@ STANDARD_GATES: list[Gate] = [
         argv=_pytest("tests/test_cre_transaction_e2e.py -q"),
     ),
 ]
-
-
-def _check_routing() -> tuple[bool, str]:
-    if os.environ.get("CYRENZA_ROUTING_CALIBRATED") == "1":
-        return True, ""
-    return (
-        False,
-        "CYRENZA_ROUTING_CALIBRATED != 1 (mirrors ci.yml `if: vars.ROUTING_CALIBRATED`; "
-        "calibrated routing needs a paid/rate-limited embedding + Gemini provider)",
-    )
 
 
 def _check_db() -> tuple[bool, str]:
@@ -260,19 +250,6 @@ def _check_redis() -> tuple[bool, str]:
         )
     return True, ""
 
-
-# Routing gate — included only when CYRENZA_ROUTING_CALIBRATED=1. Mirrors the
-# ci.yml `routing-quality` job (three test files) which is itself gated on the
-# repo variable ROUTING_CALIBRATED.
-ROUTING_GATE = Gate(
-    name="routing-quality",
-    mirrors="routing-quality (Routing quality (calibrated))",
-    tier="routing",
-    argv=_pytest(
-        "tests/test_routing_quality.py tests/test_routing_multilingual.py tests/test_routing_ambiguity.py -q"
-    ),
-    gate_check=_check_routing,
-)
 
 # Infra gates — included only with --with-infra AND a valid ephemeral URL.
 # These mirror ci.yml's rls-integration (real Postgres) + rate-limit-integration
@@ -315,13 +292,6 @@ def select_gates(mode: str, with_infra: bool) -> tuple[list[Gate], list[tuple[Ga
                 skipped.append((g, "not in --fast subset (run `make ci` for the full PR-tier set)"))
     else:  # full
         to_run = list(STANDARD_GATES)
-
-    # Routing gate: applies in both modes per its env toggle.
-    should_run, reason = _check_routing()
-    if should_run:
-        to_run.append(ROUTING_GATE)
-    else:
-        skipped.append((ROUTING_GATE, reason))
 
     # Infra gates: only considered with --with-infra; otherwise listed skipped.
     for g in INFRA_GATES:

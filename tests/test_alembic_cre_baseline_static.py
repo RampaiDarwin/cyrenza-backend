@@ -26,7 +26,9 @@ def test_cre_baseline_is_frozen_and_does_not_import_live_schema():
     snapshot = Path("alembic/versions/001_cre_baseline.sql").read_bytes()
     assert "Base.metadata" not in src
     assert "rls_policy_statements" not in src
-    assert hashlib.sha256(snapshot).hexdigest() in src
+    frozen_sha256 = "138fb03c2977fb100c3cbaee41bad4adc5509242f79edc5ba4391a1381b92950"
+    assert hashlib.sha256(snapshot).hexdigest() == frozen_sha256
+    assert frozen_sha256 in src
 
 
 def test_audit_table_columns_present():

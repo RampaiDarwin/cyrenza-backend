@@ -32,6 +32,7 @@ from cyrenza.cre.underwriting import (
     refresh_underwriting_workbook_review,
 )
 from cyrenza.models import (
+    DealDocumentRow,
     DealPolicyEvaluationRow,
     DealRow,
     DealUnderwritingRunRow,
@@ -65,6 +66,18 @@ async def run_governed_analysis(
 ) -> GovernedAnalysisResult:
     """Run the Deal-specific engine and bind its output to policy/production."""
 
+    from cyrenza.security.deal_access import require_deal_actor
+    from cyrenza.security.derived_access import require_material_access
+
+    auth = await require_deal_actor(session=session, deal=deal, user_id=user_id)
+    # The deterministic engines consume Deal evidence beneath both entry
+    # points. Membership in the Deal must never grant access to a restricted
+    # document that happens to be linked to it.
+    source_ids = (await session.scalars(select(DealDocumentRow.vault_file_id).where(
+        DealDocumentRow.tenant_id == deal.tenant_id, DealDocumentRow.deal_id == deal.id,
+    ))).all()
+    await require_material_access(references={("vault", identifier) for identifier in source_ids},
+        auth=auth, session=session)
     if professional_work_id:
         work = await resolve_deal_work_projection(
             session,
@@ -166,6 +179,11 @@ async def review_governed_analysis(
 ) -> DealUnderwritingRunRow:
     """Apply human professional judgment to one completed Analysis run."""
 
+    from cyrenza.security.deal_access import require_deal_actor
+    from cyrenza.security.derived_access import require_analysis_evidence_access
+
+    auth = await require_deal_actor(session=session, deal=deal, user_id=user_id)
+    await require_analysis_evidence_access(run=run, auth=auth, session=session)
     if run.deal_id != deal.id or run.tenant_id != deal.tenant_id:
         raise AnalysisReviewError("Analysis run does not belong to the active Deal.")
     if run.status != "completed":

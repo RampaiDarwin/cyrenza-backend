@@ -200,6 +200,7 @@ class GmailConnector(EmailConnectorBase):
         filter — the API expects this format, not an ISO datetime.
         """
         from cyrenza.connectors.runtime_credentials import (
+            connector_request_authorization,
             get_decrypted_credentials,
         )
         creds = await get_decrypted_credentials(ctx, self.connector_type)
@@ -211,7 +212,8 @@ class GmailConnector(EmailConnectorBase):
             q_parts.append(f"after:{since.strftime('%Y/%m/%d')}")
         q_string = " ".join(q_parts) or None
 
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(timeout=30,
+                event_hooks={"request": [connector_request_authorization(ctx, self.connector_type)]}) as client:
             if resource_ids:
                 for resource_id in resource_ids:
                     if resource_id.startswith("thread:"):
@@ -222,7 +224,7 @@ class GmailConnector(EmailConnectorBase):
                             params={"format": "full"},
                         )
                         if thread_response.status_code != 200:
-                            continue
+                            raise ValueError(f"Gmail selected thread could not be read ({thread_response.status_code})")
                         for raw in (thread_response.json() or {}).get("messages") or []:
                             yield _normalise_gmail_message(raw)
                     else:
@@ -232,8 +234,9 @@ class GmailConnector(EmailConnectorBase):
                             headers=headers,
                             params={"format": "full"},
                         )
-                        if message_response.status_code == 200:
-                            yield _normalise_gmail_message(message_response.json())
+                        if message_response.status_code != 200:
+                            raise ValueError(f"Gmail selected message could not be read ({message_response.status_code})")
+                        yield _normalise_gmail_message(message_response.json())
                 return
 
             page_token: str | None = None
@@ -254,25 +257,21 @@ class GmailConnector(EmailConnectorBase):
                 for ref in msg_refs:
                     msg_id = ref.get("id")
                     if not msg_id:
-                        continue
-                    try:
-                        msg_resp = await client.get(
-                            f"{_GMAIL_API}/messages/{msg_id}",
-                            headers=headers,
-                            params={"format": "full"},
-                        )
-                        if msg_resp.status_code != 200:
-                            continue
-                        yield _normalise_gmail_message(msg_resp.json())
-                    # rationale: per-message failure shouldn't abort
-                    # pagination — bubble to the base-class sync loop
-                    # which records the failure + continues.
-                    except Exception:
-                        continue
+                        raise ValueError("Gmail returned a message without its identity")
+                    msg_resp = await client.get(
+                        f"{_GMAIL_API}/messages/{msg_id}",
+                        headers=headers,
+                        params={"format": "full"},
+                    )
+                    if msg_resp.status_code != 200:
+                        raise ValueError(f"Gmail message could not be read ({msg_resp.status_code})")
+                    yield _normalise_gmail_message(msg_resp.json())
 
                 page_token = listed.get("nextPageToken")
                 if not page_token:
                     break
+            else:
+                raise ValueError("Gmail import is incomplete: page limit reached")
 
     # ------------------------------------------------------------------
     # Helpers.

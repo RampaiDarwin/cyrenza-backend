@@ -26,13 +26,10 @@ os.environ["ENVIRONMENT"] = "test"
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///test.db"
 os.environ["REDIS_URL"] = "redis://localhost:6379/15"
 os.environ["JWT_SECRET"] = "test-secret-key-for-testing-1234567890"
-# Ordinary tests must be network-hermetic. A fake provider key does not make
-# an SDK call safe: it still opens a real socket before the provider rejects
-# it. The calibrated routing-quality job is the only test path allowed to
-# retain externally supplied model credentials.
-if os.getenv("CYRENZA_ROUTING_CALIBRATED") != "1":
-    os.environ["ANTHROPIC_API_KEY"] = ""
-    os.environ["OPENAI_API_KEY"] = ""
+# Tests must be network-hermetic. A fake provider key does not make an SDK
+# call safe: it still opens a real socket before the provider rejects it.
+os.environ["ANTHROPIC_API_KEY"] = ""
+os.environ["OPENAI_API_KEY"] = ""
 os.environ["STORAGE_BACKEND"] = "local"
 _worker_id = os.getenv("PYTEST_XDIST_WORKER", "master")
 os.environ["LOCAL_STORAGE_PATH"] = f"/tmp/cyrenza-test-vault-{_worker_id}"
@@ -48,26 +45,21 @@ def _delete_sqlite_clone(database_path: Path) -> None:
 
 # ---------------------------------------------------------------------------
 # Hermetic settings (2026-07-02). Unit tests used to inherit the developer's
-# live .env through pydantic-settings — a dead GOOGLE_API_KEY made the routing
-# LLM tiebreak fire a REAL Gemini call (timeout -> different route -> a replay
-# fixture flipped red), and ANTHROPIC_TRANSPORT=bedrock pointed provider
-# construction at live AWS. Env-var overrides don't reliably win (pydantic
-# ignores empty env values), so mutate the lru_cached Settings instance
-# directly: the mocked suite must never see a live provider credential. The
-# calibrated routing benchmark opts back in via CYRENZA_ROUTING_CALIBRATED=1.
-if os.getenv("CYRENZA_ROUTING_CALIBRATED") != "1":
-    from cyrenza.config import get_settings as _get_settings
+# live .env through pydantic-settings. Mutate the lru-cached Settings instance
+# directly because pydantic does not consistently let empty environment values
+# override a populated repository setting.
+from cyrenza.config import get_settings as _get_settings  # noqa: E402
 
-    _hermetic_settings = _get_settings()
-    _hermetic_settings.google_api_key = ""
-    _hermetic_settings.anthropic_api_key = ""
-    _hermetic_settings.openai_api_key = ""
-    _hermetic_settings.openai_base_url = ""
-    _hermetic_settings.chat_provider = ""
-    _hermetic_settings.anthropic_transport = "api"
-    _hermetic_settings.embedding_provider = "openai"
-    _hermetic_settings.local_model = ""
-    _hermetic_settings.auth_provider = "local"
+_hermetic_settings = _get_settings()
+_hermetic_settings.google_api_key = ""
+_hermetic_settings.anthropic_api_key = ""
+_hermetic_settings.openai_api_key = ""
+_hermetic_settings.openai_base_url = ""
+_hermetic_settings.chat_provider = ""
+_hermetic_settings.anthropic_transport = "api"
+_hermetic_settings.embedding_provider = "openai"
+_hermetic_settings.local_model = ""
+_hermetic_settings.auth_provider = "local"
 
 
 @pytest_asyncio.fixture(scope="session")
@@ -164,6 +156,89 @@ async def db_session(sqlite_database_templates, tmp_path):
         _delete_sqlite_clone(database_path)
 
 
+@pytest.fixture(autouse=True)
+def isolated_provider_circuits():
+    """An intentional outage in one test must not skip calls in another."""
+    from cyrenza.observability.circuit_breaker import reset_all_breakers
+
+    reset_all_breakers()
+    try:
+        yield
+    finally:
+        reset_all_breakers()
+
+
+@pytest.fixture
+def controlled_prose_review(monkeypatch):
+    """Transport/lifecycle tests use an explicit controlled reviewer response.
+
+    This is NOT professional-quality evidence. Dedicated reviewer tests cover
+    rejection/unavailability and live assignment diagnostics use the real model.
+    """
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr("cyrenza.pipeline._chat_reviewer._judge_stream",
+        AsyncMock(return_value='{"passed":true,"issues":[]}'))
+
+
+@pytest.fixture
+def seed_storage_identity():
+    """Explicit actor fixture for direct storage tests, without bypassing checks."""
+    async def seed(session, *, tenant_id, user_id, workspace_id):
+        from cyrenza.models import TenantRow, UserRow, WorkspaceRow
+
+        if await session.get(TenantRow, tenant_id) is None:
+            session.add(TenantRow(id=tenant_id, name=tenant_id, slug=tenant_id))
+            await session.flush()
+        if await session.get(UserRow, user_id) is None:
+            session.add(UserRow(id=user_id, tenant_id=tenant_id, email=f"{user_id}@example.test",
+                               role="user", status="active"))
+            await session.flush()
+        if await session.get(WorkspaceRow, workspace_id) is None:
+            session.add(WorkspaceRow(id=workspace_id, tenant_id=tenant_id, owner_id=user_id,
+                                    name=workspace_id, slug=workspace_id, is_personal=True))
+        await session.commit()
+    return seed
+
+
+@pytest_asyncio.fixture
+async def firm_admin_actor(test_client):
+    """Explicit firm authority; a token claim alone is not a test identity."""
+    from cyrenza.models import UserRow
+
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as db:
+        user = await db.get(UserRow, "test-user-123")
+        user.role = "admin"
+        await db.commit()
+
+
+@pytest_asyncio.fixture
+async def pipeline_identity(db_session,auth_context,seed_storage_identity):
+    """Real active actor for direct pipeline tests, without request middleware."""
+    await seed_storage_identity(db_session,tenant_id=auth_context.tenant_id,
+        user_id=auth_context.user_id,workspace_id="test-ws")
+
+
+@pytest_asyncio.fixture
+async def receipt_store(db_session, monkeypatch):
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from cyrenza.db import _current_tenant_id
+    from cyrenza.llm import usage
+    from cyrenza.models import TenantRow
+
+    token = _current_tenant_id.set("firm-1")
+    factory = async_sessionmaker(db_session.bind, expire_on_commit=False)
+    db_session.add(TenantRow(id="firm-1", name="Firm One", slug="firm-one", settings={}))
+    await db_session.commit()
+    monkeypatch.setattr(usage, "get_session_factory", lambda: factory)
+    try:
+        yield factory
+    finally:
+        _current_tenant_id.reset(token)
+
+
 @pytest_asyncio.fixture
 async def mock_redis():
     """Mock Redis client."""
@@ -186,165 +261,39 @@ def agent_registry(tmp_path_factory):
     agent_dir = tmp_path_factory.mktemp("test-agents")
 
     test_agent = {
-        "agent_id": "test-analyst",
-        "name": "Test CRE Analyst",
-        "description": "A test agent for commercial real estate analysis",
+        "agent_id": "assistant",
+        "name": "Assistant",
+        "description": "The single test Assistant for commercial real estate work",
         "version": "1.0.0",
         "archetype": "underwriting",
         "industry": "commercial_real_estate",
         "status": "active",
-        "routing_profile": "commercial real estate analysis credit risk valuation portfolio assessment",
         "tags": ["commercial_real_estate", "analysis", "credit", "valuation"],
         "mission": "Provide expert commercial real estate analysis",
         "model": {"capability_tier": "expert", "temperature": 0.15, "max_tokens": 12000},
         "tools": [
-            {"tool_id": "deal_intake"},
-            {"tool_id": "deal_state"},
+            {"tool_id": "deal_context"},
             {"tool_id": "vault_evidence"},
             {"tool_id": "document_intelligence"},
             {"tool_id": "evidence_review"},
             {"tool_id": "tabular"},
-            {"tool_id": "deal_analysis"},
-            {"tool_id": "deal_valuation"},
-            {"tool_id": "deal_decision"},
-            {"tool_id": "professional_work"},
+            {"tool_id": "transaction_analysis"},
+            {"tool_id": "decision_material"},
             {"tool_id": "professional_production"},
             {"tool_id": "property_surveillance"},
             {"tool_id": "firm_intelligence"},
             {"tool_id": "market_data"},
             {"tool_id": "request_user_action"},
         ],
-        "system_prompt": "You are a test commercial real estate analyst agent.",
+        "system_prompt": "You are the Assistant within the test Cyrenza runtime.",
     }
 
     import yaml
     (agent_dir / "test_analyst.yaml").write_text(yaml.dump(test_agent))
 
-    # Minimal system fallback used by routing tests.
-    general = {
-        "agent_id": "general-assistant",
-        "name": "CRE General Assistant",
-        "description": "General commercial real estate assistant",
-        "version": "1.0.0",
-        "archetype": "operations",
-        "industry": "commercial_real_estate",
-        "status": "active",
-        "routing_profile": "general commercial real estate questions help tasks",
-        "tags": ["general", "commercial_real_estate", "help"],
-        "tools": [{"tool_id": "deal_state"}, {"tool_id": "market_data"}],
-        "system_prompt": "You are a general commercial real estate assistant.",
-    }
-    (agent_dir / "general_assistant.yaml").write_text(yaml.dump(general))
-
-    # Minimal CRE capability used by routing tests.
-    cre = {
-        "agent_id": "cre-valuation",
-        "name": "CRE Valuation Agent",
-        "description": "Commercial real estate valuation",
-        "version": "1.0.0",
-        "archetype": "valuation",
-        "industry": "commercial_real_estate",
-        "status": "active",
-        "routing_profile": "commercial real estate property valuation cap rate NOI",
-        "tags": ["real_estate", "commercial", "valuation", "cap_rate"],
-        "tools": [{"tool_id": "deal_analysis"}, {"tool_id": "market_data"}],
-        "system_prompt": "You are a CRE valuation agent.",
-    }
-    (agent_dir / "cre_valuation.yaml").write_text(yaml.dump(cre))
-
     registry = AgentRegistry(str(agent_dir))
     registry.load()
     return registry
-
-
-@pytest.fixture(scope="session")
-def real_agent_registry():
-    """Registry loaded with the real CRE capability packs.
-
-    Session-scoped so all tests in the quality regression suite share
-    the same registry — avoids re-parsing 80 YAML files per test.
-    Read-only from the perspective of the tests.
-    """
-    from pathlib import Path
-
-    from cyrenza.agents.registry import AgentRegistry
-
-    # Walk up from tests/ to find cyrenza/agents/definitions
-    here = Path(__file__).resolve().parent
-    repo_root = here.parent
-    definitions_path = repo_root / "cyrenza" / "agents" / "definitions"
-    if not definitions_path.exists():
-        pytest.skip(
-            f"Real agent definitions not found at {definitions_path}"
-        )
-
-    registry = AgentRegistry(str(definitions_path))
-    registry.load()
-    if registry.count != 7:
-        pytest.skip(
-            f"Real capability registry loaded {registry.count}; expected 7"
-        )
-    return registry
-
-
-@pytest.fixture(scope="session")
-def real_agent_registry_with_embeddings(real_agent_registry):
-    """Real registry with embeddings precomputed.
-
-    Session-scoped because embedding computation is expensive (one
-    embedding call per agent). This is a CALIBRATED quality benchmark, so
-    it opts in EXPLICITLY via CYRENZA_ROUTING_CALIBRATED=1 (mirroring the
-    real_db / real_redis convention) and SKIPS CLEAN otherwise — running it
-    against a non-calibrated provider (e.g. gemini 768d vs the OpenAI-1536d
-    distribution the thresholds + ground truth were built for) would grade
-    the wrong vector space and produce meaningless failures.
-    """
-    import os
-
-    from cyrenza.agents.router import compute_agent_embeddings
-    from cyrenza.agents.routing_pre_and_post import is_embeddings_ready
-    from cyrenza.rag.embeddings import embed_batch
-
-    # Explicit opt-in for the calibrated routing stack. CI runs this in a
-    # dedicated job that sets CYRENZA_ROUTING_CALIBRATED=1 alongside the
-    # calibrated embedding provider + a live router-LLM key. Locally and in
-    # the default CI matrix it skips clean — never silently grading a
-    # mismatched provider against an OpenAI-calibrated ground truth. (The
-    # source!=fallback assertion in the suite is the canary that catches a
-    # broken router-LLM tiebreak, so it stays armed under the calibrated run.)
-    if os.getenv("CYRENZA_ROUTING_CALIBRATED") != "1":
-        pytest.skip(
-            "routing-quality benchmark requires a calibrated embedding+LLM "
-            "stack; set CYRENZA_ROUTING_CALIBRATED=1 (with the calibrated "
-            "provider + a live router-LLM key) to run. Skipping clean."
-        )
-
-    try:
-        compute_agent_embeddings(real_agent_registry, embed_fn=embed_batch)
-    except Exception as e:
-        pytest.skip(f"Failed to compute agent embeddings: {e}")
-
-    if not is_embeddings_ready():
-        pytest.skip(
-            "Embeddings did not become ready after compute — see "
-            "routing_pre_and_post logs"
-        )
-
-    return real_agent_registry
-
-
-@pytest.fixture
-def permissive_tenant_context():
-    """Build an unrestricted CRE tenant context."""
-    from cyrenza.agents.router import TenantContext
-    return TenantContext(
-        tenant_id="test-tenant-quality",
-        disabled_agents=[],
-        workspace_id="test-workspace",
-        workspace_default_agent=None,
-        user_id="test-user",
-        conversation_id=None,
-    )
 
 
 @pytest.fixture
@@ -374,6 +323,7 @@ def make_test_token(
         "tenant_id": tenant_id,
         "email": email,
         "role": role,
+        "iat": datetime.now(UTC).timestamp(),
         "exp": datetime.now(UTC) + timedelta(minutes=expires_minutes),
     }
     return pyjwt.encode(payload, TEST_JWT_SECRET, algorithm="HS256")
@@ -794,23 +744,15 @@ def mock_vector_store():
 def mock_embeddings():
     """Patches async_embed_text and async_embed_batch with deterministic vectors."""
 
-    async def _mock_embed_text(text: str) -> list[float]:
+    async def _mock_embed_text(text: str, **_kwargs) -> list[float]:
         return _deterministic_vector(text)
 
-    async def _mock_embed_batch(texts: list[str]) -> list[list[float]]:
-        return [_deterministic_vector(t) for t in texts]
-
-    def _mock_sync_embed_text(text: str) -> list[float]:
-        return _deterministic_vector(text)
-
-    def _mock_sync_embed_batch(texts: list[str]) -> list[list[float]]:
+    async def _mock_embed_batch(texts: list[str], **_kwargs) -> list[list[float]]:
         return [_deterministic_vector(t) for t in texts]
 
     patches = [
         patch("cyrenza.rag.embeddings.async_embed_text", side_effect=_mock_embed_text),
         patch("cyrenza.rag.embeddings.async_embed_batch", side_effect=_mock_embed_batch),
-        patch("cyrenza.rag.embeddings.embed_text", side_effect=_mock_sync_embed_text),
-        patch("cyrenza.rag.embeddings.embed_batch", side_effect=_mock_sync_embed_batch),
     ]
     mocks = [p.start() for p in patches]
     yield mocks

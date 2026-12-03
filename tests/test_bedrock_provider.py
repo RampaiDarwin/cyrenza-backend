@@ -102,7 +102,7 @@ def test_default_api_transport_unchanged(monkeypatch):
     events = _drive(provider)
 
     client = _FakeClient.instances[0]
-    assert client.init_kwargs == {"api_key": "test-key"}
+    assert client.init_kwargs == {"api_key": "test-key", "max_retries": 0}
     assert client.stream_kwargs[0]["model"] == "claude-sonnet-4-6"
     assert events and events[-1].input_tokens == 7
 
@@ -126,7 +126,7 @@ def test_bedrock_transport_constructs_bedrock_client(monkeypatch):
     client = provider._get_client()
 
     assert isinstance(client, _FakeBedrock)
-    assert captured == {"aws_region": "af-south-1"}
+    assert captured == {"aws_region": "af-south-1", "max_retries": 0}
     # cached — second call returns the same client
     assert provider._get_client() is client
 

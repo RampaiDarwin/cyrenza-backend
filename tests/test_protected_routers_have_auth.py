@@ -40,6 +40,14 @@ PUBLIC_ROUTES: set[str] = {
     "/v1/connectors/oauth/callback",
 }
 
+# Not public/user-authenticated: exact POST callbacks use provider credentials,
+# checked by the live route matrix in test_mail_notifications.py. Management
+# and instruction endpoints MUST remain in the ordinary user-auth matrix.
+PROVIDER_AUTH_ROUTES = {
+    ("POST", "/v1/email/notifications/gmail"),
+    ("POST", "/v1/email/notifications/outlook"),
+}
+
 
 def _route_uses_auth(route, get_current_user) -> bool:
     """True if ``get_current_user`` appears anywhere in the route's dependency tree."""
@@ -75,6 +83,9 @@ def test_every_protected_v1_route_depends_on_get_current_user():
             continue
         if path in PUBLIC_ROUTES:
             continue
+        methods = getattr(route, "methods", set())
+        if methods and all((method, path) in PROVIDER_AUTH_ROUTES for method in methods):
+            continue
         if not _route_uses_auth(route, get_current_user):
             methods = ",".join(sorted(getattr(route, "methods", []) or ["?"]))
             unprotected.append(f"{methods} {path}")
@@ -109,3 +120,12 @@ def test_public_allowlist_routes_actually_exist():
         f"PUBLIC_ROUTES contains entries that no longer exist: {stale}. "
         "Either remove them or fix the path."
     )
+
+
+def test_provider_auth_exceptions_are_exact_post_routes_not_a_prefix():
+    from cyrenza.app import create_app
+
+    actual = {(method, route.path) for route in create_app().routes if hasattr(route, "methods") for method in route.methods}
+    assert PROVIDER_AUTH_ROUTES <= actual
+    assert all(method == "POST" for method, _ in PROVIDER_AUTH_ROUTES)
+    assert ("POST", "/v1/email/notifications/manage") not in PROVIDER_AUTH_ROUTES

@@ -2,13 +2,34 @@
 
 **Status:** In progress
 
+## Current release boundary — 8 October 2026
+
+This file records architecture preparation, not a declaration that the product
+or a customer environment is ready. The current first-release gate is section 6
+of the [fundraising readiness definition](../strategy/cyrenza_fundraising_readiness_definition_2026-08-22.md).
+It requires two complete Assistant journeys: financing comparison/recommendation
+and non-Deal actual-versus-budget analysis, each through source correction and
+revised outputs. Actual-model completion, application intake, browser continuity,
+firm/source authorization, bounded recovery and a reproducible frozen version
+are required together. The current product constitution governs their UI and
+ownership; architecture completion does not replace these acceptance results.
+
+The local fundraising candidate and a real-firm pilot have separate gates.
+Hosted identity/provider approval, customer retention rules, operational
+restoration and permissioned independent professional acceptance apply before
+the relevant customer operation. They do not require inventing more visible
+product modules or delaying every truthful local demonstration. No deployment
+is authorized by either document. Existing open architecture obligations below
+remain open until their own recorded proof; older checkmarks do not certify a
+current release.
+
 Phase 0 is complete only when the target architecture is coherent enough to
 govern implementation and contradictory legacy material cannot be mistaken for
 current capability.
 
 ## Completed
 
-- [x] Product definition and four-section boundary
+- [x] Canonical Assistant interaction and optional Collection continuity defined
 - [x] Modular-monolith engineering model
 - [x] Authoritative CRE domain and state-ownership principles
 - [x] Initial subsystem disposition register
@@ -27,7 +48,7 @@ current capability.
 - [x] Select native Weaviate tenant isolation as the code-level vector contract
 - [x] Approve Auth0 Organizations and code-level identity contract
 - [ ] Approve Auth0 enterprise connection and provisioning operations
-- [ ] Approve canonical Deal capability matrix with product stakeholders
+- [ ] Verify the first-release transaction and non-Deal assignment boundaries
 - [x] Select ClamAV as the deployed malware decision service
 - [ ] Select the hostile-document parser sandbox
 - [ ] Define initial customer data classes, retention defaults and legal holds
@@ -35,7 +56,7 @@ current capability.
 - [ ] Assign owners for security, privacy, infrastructure and incident response
 - [ ] Build the threat and control register with implementation evidence IDs
 - [ ] Reconcile or archive contradictory infrastructure and compliance documents
-- [ ] Generate and review the versioned OpenAPI contract for the four sections
+- [ ] Verify the reviewed OpenAPI contract on the frozen backend/frontend candidate
 
 ## Phase 1 Entry Gate
 

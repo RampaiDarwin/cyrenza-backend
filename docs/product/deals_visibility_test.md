@@ -16,8 +16,10 @@
 A Deal is one named CRE transaction or capital matter whose evidence,
 instructions, Tabular work, produced documents and human decisions must remain
 connected after any single conversation ends. It is neither the work itself nor
-a long-running instruction. One Deal can contain many bounded instructions;
-one instruction can also exist without a Deal.
+a long-running instruction. The matter already exists outside Cyrenza; the
+product preserves its context so the Assistant can work on it. One Deal can
+contain many bounded instructions; one instruction can also exist without a
+Deal.
 
 The visible section has exactly one job: let an authorized professional find
 and reopen that named transaction. This is a product decision, not a decision
@@ -31,7 +33,7 @@ delegated to an A/B test.
 - Cyrenza may resolve a Deal from an instruction, but the professional never
   has to remember the exact phrasing of a prior conversation to recover a
   transaction.
-- Creating, finding or reopening a Deal must not expose workflow administration
+- Bringing, finding or reopening a Deal must not expose workflow administration
   or require duplicate entry of facts already established from evidence.
 
 ## What the visible section is not
@@ -40,6 +42,9 @@ It is not a dashboard, pipeline manager, CRM, project tracker, data room,
 Professional Work register or collection of production modules. It must not ask
 professionals to reproduce the real-world management of a transaction in
 Cyrenza.
+
+It is also not a Deal maker. Cyrenza establishes a durable context record only
+after the professional has brought an existing matter and its available data.
 
 Opening a Deal resumes the Assistant with that transaction already understood.
 Any existing or new Tabular result remains part of that same interaction.

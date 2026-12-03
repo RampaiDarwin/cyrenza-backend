@@ -1,6 +1,7 @@
 # New Cyrenza Engineer Onboarding
 
-Status: current engineering operating contract.
+Status: engineering entry point; remaining acceptance is tracked in the
+existing platform remediation ledger. Reviewed 6 September 2026.
 
 Repository access does not grant access to customer data, hosted production,
 identity administration, billing, or provider accounts. Those remain separate,
@@ -28,16 +29,24 @@ exporting data from a more privileged environment.
 Read, in order:
 
 1. `AGENTS.md` — the company, product, CRE, and engineering constitution.
-2. `docs/product/cyrenza_platform_lifecycle.md` — firm, identity, workspace,
-   context, memory, and institutional-learning boundaries.
+2. `docs/product/cyrenza_product_constitution.md` — the controlling product
+   promise. One Assistant; Tabular is its structured work, not a second product.
 3. `docs/architecture/enterprise_cre_platform.md` — the one-service system and
    professional-production path.
 4. `docs/architecture/database_roles.md` — database identity and privilege
    boundaries.
 5. `docs/architecture/security_control_register.md` — what is code-tested,
    what still needs operating evidence, and what Cyrenza cannot claim.
-6. `docs/api/four_section_contract.md` — the public backend boundary for Home,
-   Deals, Vault, and Firm Intelligence.
+6. `docs/frontend/workspace_integration_handoff.md` — tested backend/frontend
+   boundaries and explicit remaining proof.
+7. `cyrenza/security/platform_remediation_ledger.json` and
+   `docs/architecture/canonical_convergence_register.md` — current closure
+   records and remaining executable compatibility paths.
+
+The older platform lifecycle document describes the implemented workspace
+model, not a mandate to ship a Spaces product. Deal-level invitations are under
+product discussion; do not implement a new sharing model by inference. Current
+security boundaries remain in force until their replacement is proved.
 
 Internal CRE experts define and validate Cyrenza's methods. They never become
 a manual client-work queue. Engineers must preserve source facts, assumptions,
@@ -54,7 +63,10 @@ different states.
 5. Run `make doctor`. Do not continue until every required check passes.
 6. Start PostgreSQL with `make postgres-up` only if a suitable local server is
    not already listening on port 5433.
-7. Run `make db-rebuild CONFIRM=cyrenza_cre_enterprise`.
+7. Only for an explicitly disposable database, use
+   `make db-rebuild CONFIRM=cyrenza_cre_enterprise`. Back up and verify recovery
+   before replacing existing development work. Do not rebuild a working local
+   database just to onboard another engineer.
 8. Run `make infra-up` and `make dev`.
 9. Install frontend packages and run
    `pnpm --filter @cyrenza/workspace dev` in the sibling repository.
@@ -63,9 +75,14 @@ The database rebuild is destructive by design, but narrowly guarded. Never
 alter the command to accept a wildcard, unresolved variable, remote host,
 production name, or broad database target.
 
+The founder's current development workspace must remain empty unless reseeding
+is explicitly requested. Use isolated test databases for acceptance fixtures;
+never repopulate the active workspace merely to execute a test. Local test
+success is not hosted Auth0, connector or customer-data release approval.
+
 ## Make the first change
 
-Before editing, identify which product boundary the change serves: Home,
+Before editing, identify which product boundary the change serves: New instruction,
 Deals, Vault, Firm Intelligence, CRE production, or platform security.
 
 1. Reproduce the current behaviour.
@@ -79,10 +96,10 @@ Deals, Vault, Firm Intelligence, CRE production, or platform security.
    generated diff in both repositories.
 7. Run `make ci` before merge.
 
-Model changes must update the clean baseline and pass against an empty
-PostgreSQL database. Do not add historical compatibility migrations until a
-real production database exists and the repository adopts sequential
-production migrations deliberately.
+Model changes require an additive Alembic revision and verification against
+an empty PostgreSQL database. Revision `001` and its SQL checksum are frozen.
+Verify that changes to existing tables also upgrade an earlier database
+without losing work or weakening its access boundaries.
 
 ## Working safely
 

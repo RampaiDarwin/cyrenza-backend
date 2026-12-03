@@ -7,11 +7,8 @@ block other steps.
 
 Sweeps performed (each returns a count):
 
-* :func:`sweep_orphan_pending_rows` — hard-delete ``VaultFileRow`` rows
-  stuck at ``status='pending'`` for longer than ``max_age_minutes``
-  (default 60). Implies the upload crashed between B2 Step 1 and Step
-  3; the blob may or may not exist. Step's cost is tiny (one indexed
-  scan + delete).
+* :func:`sweep_orphan_pending_rows` — mark abandoned reservations failed,
+  preserving their identity and object location for explicit retry/cleanup.
 * :func:`sweep_expired_purge_locks` — drop ``gdpr_purge_locks`` rows
   where ``lease_expires_at < now()``. Recovers from a purge process
   that crashed without releasing its lock. Implements B4's safety
@@ -20,9 +17,7 @@ Sweeps performed (each returns a count):
 Additional implemented sweeps remove orphan Weaviate sources and requeue
 recoverable ingestion rows.
 
-Every sweep is tenant-agnostic: the reconciler runs with a single
-shared session and scans globally. This keeps scheduler overhead
-constant regardless of tenant count.
+Every sweep runs inside the worker's bound firm and ordinary PostgreSQL RLS.
 """
 
 from __future__ import annotations
@@ -44,7 +39,7 @@ logger = structlog.get_logger(__name__)
 class ReconcilerReport:
     """Aggregated result of a single reconciler run."""
 
-    pending_rows_deleted: int = 0
+    pending_rows_failed: int = 0
     expired_locks_deleted: int = 0
     orphan_vector_sources_deleted: int = 0
     ingestions_requeued: int = 0
@@ -52,7 +47,7 @@ class ReconcilerReport:
 
     def as_log_fields(self) -> dict:
         return {
-            "pending_rows_deleted": self.pending_rows_deleted,
+            "pending_rows_failed": self.pending_rows_failed,
             "expired_locks_deleted": self.expired_locks_deleted,
             "orphan_vector_sources_deleted": self.orphan_vector_sources_deleted,
             "ingestions_requeued": self.ingestions_requeued,
@@ -63,38 +58,24 @@ class ReconcilerReport:
 async def sweep_orphan_pending_rows(
     db: AsyncSession, *, max_age_minutes: int = 60,
 ) -> int:
-    """Hard-delete ``VaultFileRow`` rows stuck at ``status='pending'``
-    for longer than *max_age_minutes*.
-
-    Any row inserted in B2 Step 1 but not flipped to ``'ready'`` in
-    Step 3 is either (a) genuinely orphaned (caller crashed or timed
-    out between steps) or (b) in-progress (caller is still uploading a
-    very large file). The age gate is conservative enough that (b) is
-    impossible by the time the sweep runs — 60 minutes is far longer
-    than any realistic single-file upload.
-
-    Returns the number of rows deleted.
-    """
+    """Retain stale upload reservations as failed; skip actively locked writes."""
     cutoff = datetime.now(UTC) - timedelta(minutes=max_age_minutes)
-    # ``synchronize_session=False`` tells SQLAlchemy to execute the
-    # DELETE at the DB level without evaluating the predicate in
-    # Python. Critical here because SQLite drops tzinfo on write, so
-    # the in-Python comparison ``row.created_at < aware_cutoff`` would
-    # raise TypeError; pushing the compare to the DB sidesteps the
-    # issue on every backend.
-    stmt = delete(VaultFileRow).where(
+    stmt = select(VaultFileRow).where(
         VaultFileRow.status == "pending",
         VaultFileRow.created_at < cutoff,
-    ).execution_options(synchronize_session=False)
-    result = await db.execute(stmt)
+    ).order_by(VaultFileRow.created_at).limit(100).with_for_update(skip_locked=True)
+    rows = list((await db.scalars(stmt)).all())
+    for row in rows:
+        row.status = "failed"
+        row.indexing_status = "failed"
+        row.indexing_error = "Upload interrupted before processing; retry with the original source"
     await db.commit()
-    deleted = affected_rows(result)
-    if deleted:
+    if rows:
         logger.info(
             "vault_reconciler_orphan_pending_swept",
-            deleted=deleted, cutoff_minutes=max_age_minutes,
+            failed=len(rows), cutoff_minutes=max_age_minutes,
         )
-    return deleted
+    return len(rows)
 
 
 async def sweep_expired_purge_locks(db: AsyncSession) -> int:
@@ -170,11 +151,8 @@ async def sweep_orphan_vectors(
     # (live-caught: platform-wide chunk count hit 0 twice in one day
     # while Postgres still showed the files as indexed).
     if db.bind is not None and db.bind.dialect.name == "postgresql":
-        from sqlalchemy import text as _text
-        await db.execute(
-            _text("SELECT set_config('app.current_tenant_id', :tid, false)"),
-            {"tid": tenant_id},
-        )
+        from cyrenza.db import bind_tenant_to_session
+        await bind_tenant_to_session(db, tenant_id)
 
     stmt = select(VaultFileRow.id).where(
         VaultFileRow.tenant_id == tenant_id,
@@ -237,12 +215,13 @@ async def run_reconciler(
     report = ReconcilerReport()
 
     try:
-        report.pending_rows_deleted = await sweep_orphan_pending_rows(
+        report.pending_rows_failed = await sweep_orphan_pending_rows(
             db, max_age_minutes=pending_max_age_minutes,
         )
     # rationale: reconciler best-effort; partial reconciliation better than aborted sweep
     except Exception as e:
         msg = f"sweep_orphan_pending_rows failed: {e}"
+        await db.rollback()
         report.errors.append(msg)
         logger.warning("vault_reconciler_step_failed", step="pending", error=str(e))
 
@@ -251,6 +230,7 @@ async def run_reconciler(
     # rationale: reconciler best-effort; partial reconciliation better than aborted sweep
     except Exception as e:
         msg = f"sweep_expired_purge_locks failed: {e}"
+        await db.rollback()
         report.errors.append(msg)
         logger.warning("vault_reconciler_step_failed", step="locks", error=str(e))
 
@@ -274,6 +254,7 @@ async def run_reconciler(
             # rationale: reconciler best-effort; partial reconciliation better than aborted sweep
             except Exception as e:
                 msg = f"sweep_orphan_vectors[{tenant_id}] failed: {e}"
+                await db.rollback()
                 report.errors.append(msg)
                 logger.warning(
                     "vault_reconciler_step_failed",

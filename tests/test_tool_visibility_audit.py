@@ -3,22 +3,17 @@
 from cyrenza.tools.registry import get_tool_registry
 
 EXPECTED_VISIBLE = frozenset({
-    "deal_intake",
+    "deal_context",
     "vault_evidence",
-    "document_intelligence",
-    "evidence_review",
     "tabular",
-    "deal_analysis",
-    "deal_valuation",
-    "deal_decision",
+    "transaction_analysis",
+    "decision_material",
     "professional_production",
-    "property_surveillance",
     "firm_intelligence",
     "market_data",
 })
 
 EXPECTED_SILENT = frozenset({
-    "deal_state",          # context read, not performative work
     "request_user_action", # the frontend affordance is the surface
 })
 

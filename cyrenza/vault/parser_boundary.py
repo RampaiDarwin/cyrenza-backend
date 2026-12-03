@@ -327,6 +327,13 @@ async def extract_quality_bytes_isolated(
     )
 
 
+async def inspect_pdf_safety_isolated(raw_bytes: bytes) -> dict:
+    """Inspect quarantined PDF structure without extracting or executing it."""
+    return await _extract_bytes_isolated(
+        raw_bytes, "pdf", pages=None, strategy=None, mode="pdf_safety",
+    )
+
+
 async def _extract_bytes_isolated(
     raw_bytes: bytes,
     document_type: str,
@@ -350,7 +357,10 @@ async def _extract_bytes_isolated(
         input_path.write_bytes(raw_bytes)
         input_path.chmod(0o400)
 
-        timeout_seconds = _parser_timeout_seconds(settings, document_type)
+        timeout_seconds = (
+            int(settings.vault_parser_timeout_seconds) if mode == "pdf_safety"
+            else _parser_timeout_seconds(settings, document_type)
+        )
         environment = _restricted_environment(
             settings, mode=mode, timeout_seconds=timeout_seconds,
         )

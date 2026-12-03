@@ -86,6 +86,63 @@ async def test_workspace_credential_loader_rejects_missing_connection() -> None:
 
 
 @pytest.mark.asyncio
+async def test_active_import_refreshes_credentials_and_stops_after_disconnect(test_client, monkeypatch):
+    import httpx
+
+    from cyrenza.connectors.runtime_credentials import connector_request_authorization
+    from cyrenza.models import ConnectorConfigRow
+
+    key = generate_encryption_key()
+    from cyrenza.config import get_settings
+    monkeypatch.setattr(get_settings(), "connector_encryption_key", key)
+    factory = test_client._transport.app.state.session_factory_test
+    first, wrapped, version = encrypt_credentials({"access_token": "first-token"}, key)
+    async with factory() as db:
+        db.add(ConnectorConfigRow(id="rotating-import", tenant_id="test-tenant-456",
+            workspace_id="test-ws-001", connector_type="google_drive", created_by="test-user-123",
+            credentials_encrypted=first, dek_wrapped=wrapped, key_version=version))
+        await db.commit()
+    async with factory() as running:
+        ctx = ConnectorContext(tenant_id="test-tenant-456", workspace_id="test-ws-001",
+            user_id="test-user-123", connector_id="rotating-import", encryption_key=key,
+            db=running, redis=AsyncMock())
+        cached_row = await running.get(ConnectorConfigRow, ctx.connector_id)
+        authorize = connector_request_authorization(ctx, "google_drive")
+        request = httpx.Request("GET", "https://www.googleapis.com/drive/v3/files",
+            headers={"Authorization": "Bearer stale-header"})
+        await authorize(request)
+        assert request.headers["authorization"] == "Bearer first-token"
+        async with factory() as writer:
+            row = await writer.get(ConnectorConfigRow, ctx.connector_id)
+            row.credentials_encrypted, row.dek_wrapped, row.key_version = encrypt_credentials(
+                {"access_token": "rotated-token"}, key)
+            await writer.commit()
+        await authorize(request)
+        assert request.headers["authorization"] == "Bearer rotated-token"
+        assert cached_row.credentials_encrypted != first
+        signed = httpx.Request("GET", "https://download.test/file?sig=private")
+        await authorize(signed)
+        assert "authorization" not in signed.headers
+        async with factory() as writer:
+            row = await writer.get(ConnectorConfigRow, ctx.connector_id)
+            row.is_active = False
+            row.credentials_encrypted = None
+            await writer.commit()
+        with pytest.raises(ConnectorError):
+            await authorize(request)
+        with pytest.raises(ConnectorError):
+            await authorize(signed)
+
+
+@pytest.mark.asyncio
+async def test_runtime_credentials_never_fall_back_to_another_workspace(db_session):
+    from cyrenza.connectors.runtime_credentials import load_credentials_for_tenant
+
+    with pytest.raises(ConnectorError, match="workspace"):
+        await load_credentials_for_tenant(tenant_id="firm", connector_id="costar", db=db_session, workspace_id="")
+
+
+@pytest.mark.asyncio
 async def test_runtime_credentials_are_scoped_to_active_workspace_connection(
     db_session,
     monkeypatch,

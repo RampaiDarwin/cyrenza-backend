@@ -3,20 +3,20 @@ Postgres + Redis connections. Async, pooled, one place.
 Includes tenant context propagation for PostgreSQL Row-Level Security.
 """
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 
 import redis.asyncio as aioredis
 import structlog
-from sqlalchemy import event, text
+from sqlalchemy import event, select, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.orm import DeclarativeBase, Session
 
 from cyrenza.config import get_settings
 
@@ -72,12 +72,91 @@ async def bind_tenant_to_session(
     Updating only the ContextVar cannot retroactively fire the begin hook.
     """
 
+    pinned = session.info.get("worker_tenant_id")
+    if pinned is not None and pinned != tenant_id:
+        raise ValueError("A worker session cannot change tenant")
     set_current_tenant(tenant_id)
     if session.get_bind().dialect.name == "postgresql":
         await session.execute(
             text("SELECT set_config('app.current_tenant_id', :tenant_id, true)"),
             {"tenant_id": tenant_id},
         )
+
+
+class _TenantWorkerSyncSession(Session):
+    """A worker unit of work has one tenant for its whole session lifetime."""
+
+    def __init__(self, *args, **kwargs):
+        tenant_id = get_current_tenant()
+        if not tenant_id:
+            raise ValueError("Worker execution requires a tenant before opening a session")
+        super().__init__(*args, **kwargs)
+        self.info["worker_tenant_id"] = tenant_id
+
+
+class TenantWorkerSession(AsyncSession):
+    sync_session_class = _TenantWorkerSyncSession
+
+
+@event.listens_for(_TenantWorkerSyncSession, "after_begin")
+def _pin_worker_transaction(session, transaction, connection):
+    if connection.dialect.name == "postgresql":
+        connection.execute(
+            text("SELECT set_config('app.current_tenant_id', :tenant, true)"),
+            {"tenant": session.info["worker_tenant_id"]},
+        )
+
+
+async def run_tenant_maintenance(operation: Callable[[], Awaitable[object]]) -> None:
+    """Discover only firm IDs, then run existing maintenance within each firm.
+
+    Discovery uses the existing identity connection, never the production
+    worker's data privileges. Pages release that read connection before work.
+    Spawned tasks inherit the firm context; the caller's context is restored.
+    """
+    from cyrenza.models import TenantRow
+
+    cursor = ""
+    failures = 0
+    while True:
+        async with get_identity_session_factory()() as discovery:
+            tenant_ids = list((await discovery.scalars(
+                select(TenantRow.id).where(TenantRow.id > cursor).order_by(TenantRow.id).limit(100)
+            )).all())
+        if not tenant_ids:
+            break
+        for tenant_id in tenant_ids:
+            token = _current_tenant_id.set(tenant_id)
+            try:
+                await _run_exclusive_maintenance(operation, tenant_id)
+            # rationale: one failing firm must not starve other firms; surface
+            # aggregate failure after restoring each isolated tenant context.
+            except Exception as exc:
+                failures += 1
+                logger.error("tenant_maintenance_failed", tenant_id=tenant_id, error_type=type(exc).__name__)
+            finally:
+                _current_tenant_id.reset(token)
+        cursor = tenant_ids[-1]
+    if failures:
+        raise RuntimeError(f"Tenant maintenance failed for {failures} firm(s)")
+
+
+async def _run_exclusive_maintenance(operation: Callable[[], Awaitable[object]], tenant_id: str) -> None:
+    """One active callback per firm across processes, using the existing DB.
+
+    The coordination transaction owns only an advisory lock, no data rows.
+    Its connection is released on failure/cancellation/process death. Durable
+    work spawned by the callback still owns its existing per-job leases.
+    """
+    import hashlib
+
+    async with get_worker_session_factory()() as coordination:
+        if coordination.get_bind().dialect.name=="postgresql":
+            identity=f"maintenance:{tenant_id}:{operation.__module__}.{operation.__qualname__}"
+            key=int.from_bytes(hashlib.sha256(identity.encode()).digest()[:8],"big",signed=True)
+            if not await coordination.scalar(text("SELECT pg_try_advisory_xact_lock(:key)"),{"key":key}):
+                return
+        await operation()
 
 
 def _register_rls_hooks(engine: AsyncEngine) -> None:
@@ -165,7 +244,7 @@ async def init_db() -> None:
         _identity_engine, expire_on_commit=False,
     )
     _worker_session_factory = async_sessionmaker(
-        _worker_engine, expire_on_commit=False,
+        _worker_engine, class_=TenantWorkerSession, expire_on_commit=False,
     )
     _platform_session_factory = async_sessionmaker(
         _platform_engine, expire_on_commit=False,

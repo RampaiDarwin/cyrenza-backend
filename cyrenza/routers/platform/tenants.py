@@ -237,12 +237,12 @@ async def provision_tenant(
 
         workspace = WorkspaceRow(
             tenant_id=tenant.id,
-            name=f"{name} Firm Workspace",
+            name=f"{name} Firm Knowledge",
             slug="firm",
             owner_id=owner.id,
             is_personal=False,
             is_active=True,
-            settings={"system_managed": True},
+            settings={"system_managed": True, "firm_knowledge_store": True},
         )
         session.add(workspace)
         await session.flush()

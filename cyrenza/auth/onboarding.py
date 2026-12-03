@@ -51,7 +51,7 @@ async def get_firm_invitation(
     token: str,
 ) -> dict[str, Any] | None:
     """Resolve a capability-bearing invitation link to its onboarding summary."""
-    from cyrenza.models import InvitationRow, TenantRow, UserRow, WorkspaceRow
+    from cyrenza.models import InvitationRow, TenantRow, UserRow
 
     clean_token = token.strip()
     if not clean_token or len(clean_token) > 100:
@@ -102,38 +102,11 @@ async def get_firm_invitation(
         )))
         or (inviter.email if inviter else "")
     )
-    workspace_assignments: list[dict[str, str]] = []
-    for assignment in invitation.workspace_assignments or []:
-        if not isinstance(assignment, dict):
-            continue
-        workspace_id = str(assignment.get("workspace_id") or "").strip()
-        role = str(assignment.get("role") or "viewer").strip().lower()
-        if not workspace_id:
-            continue
-        workspace = await session.get(WorkspaceRow, workspace_id)
-        available = (
-            workspace is not None
-            and workspace.tenant_id == invitation.tenant_id
-            and not workspace.is_personal
-            and workspace.is_active
-        )
-        workspace_name = (
-            workspace.name
-            if workspace is not None and available
-            else "Unavailable workspace"
-        )
-        workspace_assignments.append({
-            "workspace_id": workspace_id,
-            "workspace_name": workspace_name,
-            "role": role,
-            "status": "available" if available else "unavailable",
-        })
     return {
         **_firm_identity(invited_tenant),
         "invited_email": invitation.email,
         "inviter_name": inviter_name,
         "role": invitation.role,
-        "workspace_assignments": workspace_assignments,
         "status": status,
         "expires_at": invitation.expires_at,
     }

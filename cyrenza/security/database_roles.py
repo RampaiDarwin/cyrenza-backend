@@ -42,7 +42,9 @@ PLATFORM_TABLE_PRIVILEGES = {
     "usage_events": ("SELECT",),
     "upload_byte_ledger": ("SELECT",),
     "connector_configs": ("SELECT", "UPDATE"),
-    "connector_sync_logs": ("SELECT",),
+    # Cyrenza-owned mailbox transport receipts contain provider IDs/status,
+    # never client instructions or work. Customer work tables remain absent.
+    "connector_sync_logs": ("SELECT", "INSERT", "UPDATE"),
 }
 
 

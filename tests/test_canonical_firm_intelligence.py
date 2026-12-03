@@ -23,7 +23,10 @@ from cyrenza.models import (
 )
 from cyrenza.routers.cre_precedents import _largest_performance_variance
 from cyrenza.tools.base import ToolContext
-from cyrenza.tools.firm_intelligence import FirmIntelligenceTool, _largest_variance
+from cyrenza.tools.firm_intelligence import (
+    FirmIntelligenceOperations,
+    _largest_variance,
+)
 from tests.conftest import auth_headers
 
 
@@ -99,7 +102,7 @@ async def test_published_standard_is_firm_wide_and_assistant_canonical(
         applicable = await active_policy_versions_for_deal(session, deal=deal)
         assert [row.id for row in applicable] == [version.id]
 
-        result = await FirmIntelligenceTool().safe_execute(
+        result = await FirmIntelligenceOperations().safe_execute(
             {"action": "search", "family": "standards", "limit": 10},
             ToolContext(
                 tenant_id="test-tenant-456",
@@ -111,7 +114,7 @@ async def test_published_standard_is_firm_wide_and_assistant_canonical(
                 enforce_authorization=True,
             ),
         )
-        all_result = await FirmIntelligenceTool().safe_execute(
+        all_result = await FirmIntelligenceOperations().safe_execute(
             {"action": "search", "limit": 10},
             ToolContext(
                 tenant_id="test-tenant-456",

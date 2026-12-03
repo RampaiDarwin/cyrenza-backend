@@ -102,7 +102,7 @@ async def test_live_public_assistant_produces_cre_response(live_db_session):
     event_types = {event.get("event") for event in events}
     assert {"message_start", "content_block_delta", "message_stop"} <= event_types
     started = next(event for event in events if event["event"] == "message_start")
-    assert started["data"]["message"]["agent_id"] == "cyrenza"
+    assert started["data"]["message"]["agent_id"] == "assistant"
     text = "".join(
         event.get("data", {}).get("delta", {}).get("text", "")
         for event in events if event.get("event") == "content_block_delta"

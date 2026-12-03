@@ -67,6 +67,12 @@ def _validate_anthropic_tool_schema(tool: BaseTool) -> None:
         raise ToolSchemaError(
             f"{type(tool).__name__} 'input_schema.type' must be 'object', got {input_schema.get('type')!r}"
         )
+    unsupported = {"oneOf", "allOf", "anyOf"} & input_schema.keys()
+    if unsupported:
+        raise ToolSchemaError(
+            f"{type(tool).__name__} input_schema cannot use top-level {', '.join(sorted(unsupported))}; "
+            "providers reject these alternatives before any Assistant work can run."
+        )
     if "properties" in input_schema and not isinstance(input_schema["properties"], dict):
         raise ToolSchemaError(f"{type(tool).__name__} 'input_schema.properties' must be a dict")
     if "required" in input_schema and not isinstance(input_schema["required"], list):
@@ -113,6 +119,7 @@ class ToolRegistry:
         db: AsyncSession,
         redis: Redis,
         conversation_id: str | None = None,
+        collection_id: str | None = None,
         message_id: str | None = None,
         deal_id: str | None = None,
         professional_work_id: str | None = None,
@@ -120,6 +127,7 @@ class ToolRegistry:
         active_surface: str | None = None,
         active_component_id: str | None = None,
         active_selection: dict[str, Any] | None = None,
+        user_instruction: str = "",
         accumulated_text: str = "",
         agent_prompt: str = "",
         agent_name: str = "",
@@ -161,6 +169,7 @@ class ToolRegistry:
             workspace_role=workspace_role,
             enforce_authorization=enforce_authorization,
             conversation_id=conversation_id,
+            collection_id=collection_id,
             message_id=message_id,
             deal_id=deal_id,
             professional_work_id=professional_work_id,
@@ -168,6 +177,7 @@ class ToolRegistry:
             active_surface=active_surface,
             active_component_id=active_component_id,
             active_selection=active_selection,
+            user_instruction=user_instruction,
             accumulated_text=accumulated_text,
             agent_prompt=agent_prompt,
             agent_name=agent_name,
@@ -208,34 +218,25 @@ def init_tool_registry() -> ToolRegistry:
     """Initialize and register all built-in tools."""
     global _registry
 
-    from cyrenza.tools.deal_analysis import DealAnalysisTool
-    from cyrenza.tools.deal_decision import DealDecisionTool
-    from cyrenza.tools.deal_intake import DealIntakeTool
-    from cyrenza.tools.deal_valuation import DealValuationTool
-    from cyrenza.tools.deal_workspace import DealStateTool
+    from cyrenza.tools.deal_context import DealContextTool
+    from cyrenza.tools.decision_material import DecisionMaterialTool
     from cyrenza.tools.dialogue_tools import RequestUserActionTool
-    from cyrenza.tools.document_intelligence import DocumentIntelligenceTool
     from cyrenza.tools.firm_intelligence import FirmIntelligenceTool
     from cyrenza.tools.market_data import MarketDataTool
     from cyrenza.tools.professional_production import ProfessionalProductionTool
-    from cyrenza.tools.property_surveillance import PropertySurveillanceTool
-    from cyrenza.tools.review_tools import EvidenceReviewTool, TabularAssistantTool
+    from cyrenza.tools.review_tools import TabularAssistantTool
+    from cyrenza.tools.transaction_analysis import TransactionAnalysisTool
     from cyrenza.tools.vault_evidence import VaultEvidenceTool
 
     _registry = ToolRegistry()
 
     tool_classes: tuple[type[BaseTool], ...] = (
-        DealIntakeTool,
-        DealStateTool,
+        DealContextTool,
         VaultEvidenceTool,
-        DocumentIntelligenceTool,
-        EvidenceReviewTool,
         TabularAssistantTool,
-        DealAnalysisTool,
-        DealValuationTool,
-        DealDecisionTool,
+        TransactionAnalysisTool,
+        DecisionMaterialTool,
         ProfessionalProductionTool,
-        PropertySurveillanceTool,
         FirmIntelligenceTool,
         MarketDataTool,
         RequestUserActionTool,

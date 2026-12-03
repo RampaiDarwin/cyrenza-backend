@@ -145,18 +145,11 @@ class TestDefaults:
 
 
 class TestNamingConvention:
-    """Enforce agent_id naming convention across the active CRE fleet."""
+    """Enforce the one Assistant definition's internal identifier."""
 
-    def test_all_agent_ids_follow_convention(self, real_agent_registry):
-        """Every agent_id: lowercase, hyphens only, no version suffix, no -agent infix."""
-        import re
-        violations = []
-        for agent in real_agent_registry.list_all():
-            aid = agent.agent_id
-            if not re.match(r"^[a-z][a-z0-9-]*$", aid):
-                violations.append(f"{aid}: contains invalid characters (underscores or uppercase)")
-            if aid.endswith(("-v3", "-v4", "-v5")):
-                violations.append(f"{aid}: has version suffix")
-            if "-agent" in aid and not aid.startswith("delegate"):
-                violations.append(f"{aid}: contains '-agent' infix")
-        assert not violations, "Naming violations:\n" + "\n".join(violations)
+    def test_assistant_has_one_stable_identifier(self):
+        from cyrenza.agents.registry import AgentRegistry
+
+        registry = AgentRegistry("cyrenza/agents/definitions")
+        registry.load()
+        assert [agent.agent_id for agent in registry.list_all()] == ["assistant"]

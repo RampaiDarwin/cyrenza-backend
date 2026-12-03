@@ -18,6 +18,7 @@ from cyrenza.models import (
     DealInvestmentDecisionRow,
     DealOriginRow,
     DealParticipantRow,
+    DealProductionDeliverableRow,
     DealProductionExceptionRow,
     DealReviewTableRow,
     DealRow,
@@ -40,34 +41,16 @@ async def fetch_deliverable_work_ids(session, deliverable_ids: list[str]) -> dic
         return {}
     rows = (await session.execute(
         select(
-            ProfessionalWorkComponentRow.deliverable_id,
-            ProfessionalWorkComponentRow.professional_work_id,
+            DealProductionDeliverableRow.id,
+            DealProductionDeliverableRow.professional_work_id,
         )
         .where(
-            ProfessionalWorkComponentRow.deliverable_id.in_(deliverable_ids),
-            ProfessionalWorkComponentRow.role == "output",
+            DealProductionDeliverableRow.id.in_(deliverable_ids),
         )
     )).all()
     return {
         str(deliverable_id): str(work_id)
         for deliverable_id, work_id in rows if deliverable_id and work_id
-    }
-
-
-async def fetch_analysis_work_ids(session, run_ids: list[str]) -> dict[str, str]:
-    """Resolve analysis runs to their one internal authority identity."""
-    if not run_ids:
-        return {}
-    rows = (await session.execute(
-        select(
-            ProfessionalWorkComponentRow.analysis_run_id,
-            ProfessionalWorkComponentRow.professional_work_id,
-        )
-        .where(ProfessionalWorkComponentRow.analysis_run_id.in_(run_ids))
-    )).all()
-    return {
-        str(run_id): str(work_id)
-        for run_id, work_id in rows if run_id and work_id
     }
 
 
@@ -127,14 +110,20 @@ async def fetch_deal_list(
     offset: int,
     limit: int,
     excluded_deal_ids: frozenset[str] = frozenset(),
+    shared_deal_ids: frozenset[str] = frozenset(),
 ) -> tuple[int, list[tuple[DealRow, PropertyRow | None]]]:
     """Return a paginated, server-filtered Deal index foundation."""
+    # A read grant covers the commercial record and selected files, not private
+    # diligence/production. Filters and sorting must not become a side channel.
+    if any((origin_channel, counterparty, critical_date_type, critical_from, critical_to,
+            attention_only, attention_user_id)):
+        shared_deal_ids = frozenset()
     stmt = select(DealRow, PropertyRow).outerjoin(
         PropertyRow,
         PropertyRow.id == DealRow.property_id,
     ).where(
         DealRow.tenant_id == tenant_id,
-        DealRow.workspace_id == workspace_id,
+        or_(DealRow.workspace_id == workspace_id, DealRow.id.in_(shared_deal_ids)),
     )
     if excluded_deal_ids:
         stmt = stmt.where(DealRow.id.not_in(excluded_deal_ids))
@@ -226,6 +215,7 @@ async def fetch_deal_list(
             PropertyRow.city.ilike(search),
             PropertyRow.region.ilike(search),
             select(DealParticipantRow.id).where(
+                DealRow.workspace_id == workspace_id,
                 DealParticipantRow.tenant_id == tenant_id,
                 DealParticipantRow.deal_id == DealRow.id,
                 DealParticipantRow.name.ilike(search),
@@ -349,7 +339,7 @@ async def fetch_deal_list(
     ).correlate(DealRow).scalar_subquery()
     sort_column = {
         "name": DealRow.name,
-        "critical_date": next_typed_critical_date,
+        "critical_date": case((DealRow.workspace_id == workspace_id, next_typed_critical_date), else_=None),
         "headline_amount": DealRow.headline_amount,
         "target_price": DealRow.target_price,
         "latest_activity": DealRow.updated_at,

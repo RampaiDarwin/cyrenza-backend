@@ -1,4 +1,4 @@
-"""Durable pre-Deal intake actions for the Cyrenza Assistant."""
+"""Durable establishment of Deal context for the Assistant."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
 
 class DealIntakeTool(BaseTool):
-    """Create and prepare Deal intake without conversational shadow state."""
+    """Prepare existing commercial context without conversational shadow state."""
 
     @property
     def name(self) -> str:
@@ -32,11 +32,11 @@ class DealIntakeTool(BaseTool):
     @property
     def description(self) -> str:
         return (
-            "Create and advance the durable intake that exists before a CRE Deal is "
-            "confirmed. Add canonical Vault files, prepare a reviewable Property/Deal "
-            "proposal and inspect attention items for user confirmation. Use this when "
-            "the user asks Cyrenza to create a Deal from evidence; never create a "
-            "parallel conversational Deal record."
+            "Establish the durable context for an existing CRE Deal that a professional "
+            "has brought to Cyrenza. Add canonical Vault files, identify the commercial "
+            "matter, prepare a reviewable context proposal, and inspect only material "
+            "attention items before confirmation. This records context for Assistant "
+            "work; it does not create or manage the real-world Deal."
         )
 
     @property
@@ -99,7 +99,7 @@ class DealIntakeTool(BaseTool):
         if action == "create":
             if not ctx.conversation_id:
                 return ToolResult.error(
-                    "Assistant-led Deal creation requires a durable conversation.",
+                    "Bringing a Deal to Cyrenza requires a durable conversation.",
                     code=ErrorCode.VALIDATION,
                 )
             idempotency_key = str(args.get("idempotency_key") or "").strip()
@@ -143,7 +143,7 @@ class DealIntakeTool(BaseTool):
             await ctx.db.commit()
             return ToolResult.success(
                 await _detail(ctx.db, existing),
-                preview_text="Deal intake created",
+                preview_text="Deal context received",
             )
         if action == "list":
             limit = min(max(int(args.get("limit") or 25), 1), 100)
@@ -220,9 +220,9 @@ class DealIntakeTool(BaseTool):
             await ctx.db.commit()
             return ToolResult.success(
                 await _detail(ctx.db, intake),
-                preview_text="Deal proposal prepared",
+                preview_text="Deal context prepared",
             )
-        return ToolResult.error("Unsupported Deal Intake action.", code=ErrorCode.VALIDATION)
+        return ToolResult.error("Unsupported Deal context action.", code=ErrorCode.VALIDATION)
 
     async def _attach_files(
         self,
