@@ -39,6 +39,7 @@ def test_issue_and_verify_round_trip():
     assert exp > time.time()
     claims = verify_signed_url_token(
         token, expected_tenant_id="t-1", expected_file_id="f-1",
+        expected_user_id="u-1",
     )
     assert claims.tenant_id == "t-1"
     assert claims.user_id == "u-1"
@@ -54,6 +55,7 @@ def test_verify_rejects_wrong_tenant():
         verify_signed_url_token(
             token, expected_tenant_id="t-OTHER",
             expected_file_id="f-1",
+            expected_user_id="u-1",
         )
 
 
@@ -65,6 +67,20 @@ def test_verify_rejects_wrong_file():
         verify_signed_url_token(
             token, expected_tenant_id="t-1",
             expected_file_id="f-OTHER",
+            expected_user_id="u-1",
+        )
+
+
+def test_verify_rejects_wrong_user():
+    token, _ = issue_signed_url_token(
+        tenant_id="t-1", user_id="u-1", file_id="f-1",
+    )
+    with pytest.raises(SignedUrlError, match="user"):
+        verify_signed_url_token(
+            token,
+            expected_tenant_id="t-1",
+            expected_file_id="f-1",
+            expected_user_id="u-OTHER",
         )
 
 
@@ -83,6 +99,7 @@ def test_verify_rejects_tampered_signature():
         verify_signed_url_token(
             tampered, expected_tenant_id="t-1",
             expected_file_id="f-1",
+            expected_user_id="u-1",
         )
 
 
@@ -119,6 +136,7 @@ def test_verify_rejects_expired_token(monkeypatch):
     try:
         verify_signed_url_token(
             token, expected_tenant_id="t-1", expected_file_id="f-1",
+            expected_user_id="u-1",
         )
     except SignedUrlError:
         return  # Expected
@@ -127,5 +145,6 @@ def test_verify_rejects_expired_token(monkeypatch):
     # is exercised.
     claims = verify_signed_url_token(
         token, expected_tenant_id="t-1", expected_file_id="f-1",
+        expected_user_id="u-1",
     )
     assert claims.expires_at > 0

@@ -9,8 +9,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -24,54 +26,217 @@ os.environ["ENVIRONMENT"] = "test"
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///test.db"
 os.environ["REDIS_URL"] = "redis://localhost:6379/15"
 os.environ["JWT_SECRET"] = "test-secret-key-for-testing-1234567890"
-os.environ["ANTHROPIC_API_KEY"] = "test-key"
-# Stub the OpenAI key for the default (mocked) test runs so nothing makes a
-# real call. The calibrated routing-quality benchmark is the one path that
-# needs a real embedding key, so leave an env-provided key intact when
-# CYRENZA_ROUTING_CALIBRATED=1 (the CI routing-quality job sets both).
-if os.getenv("CYRENZA_ROUTING_CALIBRATED") != "1":
-    os.environ["OPENAI_API_KEY"] = "test-key"
+# Tests must be network-hermetic. A fake provider key does not make an SDK
+# call safe: it still opens a real socket before the provider rejects it.
+os.environ["ANTHROPIC_API_KEY"] = ""
+os.environ["OPENAI_API_KEY"] = ""
 os.environ["STORAGE_BACKEND"] = "local"
-os.environ["LOCAL_STORAGE_PATH"] = "/tmp/cyrenza-test-vault"
+_worker_id = os.getenv("PYTEST_XDIST_WORKER", "master")
+os.environ["LOCAL_STORAGE_PATH"] = f"/tmp/cyrenza-test-vault-{_worker_id}"
 
 TEST_JWT_SECRET = os.environ["JWT_SECRET"]
 
+
+def _delete_sqlite_clone(database_path: Path) -> None:
+    """Release one per-test database immediately instead of at session exit."""
+
+    for suffix in ("", "-journal", "-wal", "-shm"):
+        Path(f"{database_path}{suffix}").unlink(missing_ok=True)
+
 # ---------------------------------------------------------------------------
 # Hermetic settings (2026-07-02). Unit tests used to inherit the developer's
-# live .env through pydantic-settings — a dead GOOGLE_API_KEY made the routing
-# LLM tiebreak fire a REAL Gemini call (timeout -> different route -> a replay
-# fixture flipped red), and ANTHROPIC_TRANSPORT=bedrock pointed provider
-# construction at live AWS. Env-var overrides don't reliably win (pydantic
-# ignores empty env values), so mutate the lru_cached Settings instance
-# directly: the mocked suite must never see a live provider credential. The
-# calibrated routing benchmark opts back in via CYRENZA_ROUTING_CALIBRATED=1.
-if os.getenv("CYRENZA_ROUTING_CALIBRATED") != "1":
-    from cyrenza.config import get_settings as _get_settings
+# live .env through pydantic-settings. Mutate the lru-cached Settings instance
+# directly because pydantic does not consistently let empty environment values
+# override a populated repository setting.
+from cyrenza.config import get_settings as _get_settings  # noqa: E402
 
-    _hermetic_settings = _get_settings()
-    _hermetic_settings.google_api_key = ""
-    _hermetic_settings.anthropic_transport = "api"
-    _hermetic_settings.embedding_provider = "openai"
-    _hermetic_settings.local_model = ""
+_hermetic_settings = _get_settings()
+_hermetic_settings.google_api_key = ""
+_hermetic_settings.anthropic_api_key = ""
+_hermetic_settings.openai_api_key = ""
+_hermetic_settings.openai_base_url = ""
+_hermetic_settings.chat_provider = ""
+_hermetic_settings.anthropic_transport = "api"
+_hermetic_settings.embedding_provider = "openai"
+_hermetic_settings.local_model = ""
+_hermetic_settings.auth_provider = "local"
 
 
-@pytest_asyncio.fixture
-async def db_session():
-    """In-memory async SQLite session for testing."""
+@pytest_asyncio.fixture(scope="session")
+async def sqlite_database_templates(tmp_path_factory):
+    """Build the SQLite schema once, then clone isolated databases per test.
+
+    The former endpoint fixture created all application tables and performed a
+    bcrypt hash for every test. With thousands of endpoint cases, setup rather
+    than application behavior dominated the suite. Immutable template files
+    preserve function-level isolation while paying schema and identity setup
+    once per pytest worker.
+    """
+
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
     import cyrenza.models  # noqa: F401 — create_all only sees imported models
     from cyrenza.db import Base
+    from cyrenza.models import (
+        TenantRow,
+        UserRow,
+        WorkspaceMemberRow,
+        WorkspaceRow,
+    )
 
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    root = tmp_path_factory.mktemp("sqlite-templates")
+    blank_path = root / "blank.db"
+    seeded_path = root / "seeded.db"
+    engine = create_async_engine(f"sqlite+aiosqlite:///{blank_path}")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    await engine.dispose()
+
+    shutil.copyfile(blank_path, seeded_path)
+    seeded_engine = create_async_engine(f"sqlite+aiosqlite:///{seeded_path}")
+    session_factory = async_sessionmaker(seeded_engine, expire_on_commit=False)
+    import bcrypt
+
+    password_hash = bcrypt.hashpw(b"TestPass123!", bcrypt.gensalt()).decode()
+    async with session_factory() as session:
+        session.add_all([
+            TenantRow(
+                id="test-tenant-456",
+                name="Test Tenant",
+                slug="test-tenant",
+                plan="enterprise",
+            ),
+            UserRow(
+                id="test-user-123",
+                tenant_id="test-tenant-456",
+                email="test@cyrenza.com",
+                username="testuser",
+                password_hash=password_hash,
+                role="user",
+                status="active",
+                email_verified=True,
+            ),
+            WorkspaceRow(
+                id="test-ws-001",
+                tenant_id="test-tenant-456",
+                name="Test Workspace",
+                slug="test-workspace",
+                owner_id="test-user-123",
+                is_personal=True,
+            ),
+            WorkspaceMemberRow(
+                id="test-wm-001",
+                tenant_id="test-tenant-456",
+                workspace_id="test-ws-001",
+                user_id="test-user-123",
+                role="owner",
+            ),
+        ])
+        await session.commit()
+    await seeded_engine.dispose()
+    return {"blank": blank_path, "seeded": seeded_path}
+
+
+@pytest_asyncio.fixture
+async def db_session(sqlite_database_templates, tmp_path):
+    """Isolated async SQLite session cloned from a prepared schema."""
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    database_path = tmp_path / "unit.db"
+    shutil.copyfile(sqlite_database_templates["blank"], database_path)
+    engine = create_async_engine(f"sqlite+aiosqlite:///{database_path}")
 
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
-    async with session_factory() as session:
-        yield session
+    try:
+        async with session_factory() as session:
+            yield session
+    finally:
+        await engine.dispose()
+        _delete_sqlite_clone(database_path)
 
-    await engine.dispose()
+
+@pytest.fixture(autouse=True)
+def isolated_provider_circuits():
+    """An intentional outage in one test must not skip calls in another."""
+    from cyrenza.observability.circuit_breaker import reset_all_breakers
+
+    reset_all_breakers()
+    try:
+        yield
+    finally:
+        reset_all_breakers()
+
+
+@pytest.fixture
+def controlled_prose_review(monkeypatch):
+    """Transport/lifecycle tests use an explicit controlled reviewer response.
+
+    This is NOT professional-quality evidence. Dedicated reviewer tests cover
+    rejection/unavailability and live assignment diagnostics use the real model.
+    """
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr("cyrenza.pipeline._chat_reviewer._judge_stream",
+        AsyncMock(return_value='{"passed":true,"issues":[]}'))
+
+
+@pytest.fixture
+def seed_storage_identity():
+    """Explicit actor fixture for direct storage tests, without bypassing checks."""
+    async def seed(session, *, tenant_id, user_id, workspace_id):
+        from cyrenza.models import TenantRow, UserRow, WorkspaceRow
+
+        if await session.get(TenantRow, tenant_id) is None:
+            session.add(TenantRow(id=tenant_id, name=tenant_id, slug=tenant_id))
+            await session.flush()
+        if await session.get(UserRow, user_id) is None:
+            session.add(UserRow(id=user_id, tenant_id=tenant_id, email=f"{user_id}@example.test",
+                               role="user", status="active"))
+            await session.flush()
+        if await session.get(WorkspaceRow, workspace_id) is None:
+            session.add(WorkspaceRow(id=workspace_id, tenant_id=tenant_id, owner_id=user_id,
+                                    name=workspace_id, slug=workspace_id, is_personal=True))
+        await session.commit()
+    return seed
+
+
+@pytest_asyncio.fixture
+async def firm_admin_actor(test_client):
+    """Explicit firm authority; a token claim alone is not a test identity."""
+    from cyrenza.models import UserRow
+
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as db:
+        user = await db.get(UserRow, "test-user-123")
+        user.role = "admin"
+        await db.commit()
+
+
+@pytest_asyncio.fixture
+async def pipeline_identity(db_session,auth_context,seed_storage_identity):
+    """Real active actor for direct pipeline tests, without request middleware."""
+    await seed_storage_identity(db_session,tenant_id=auth_context.tenant_id,
+        user_id=auth_context.user_id,workspace_id="test-ws")
+
+
+@pytest_asyncio.fixture
+async def receipt_store(db_session, monkeypatch):
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from cyrenza.db import _current_tenant_id
+    from cyrenza.llm import usage
+    from cyrenza.models import TenantRow
+
+    token = _current_tenant_id.set("firm-1")
+    factory = async_sessionmaker(db_session.bind, expire_on_commit=False)
+    db_session.add(TenantRow(id="firm-1", name="Firm One", slug="firm-one", settings={}))
+    await db_session.commit()
+    monkeypatch.setattr(usage, "get_session_factory", lambda: factory)
+    try:
+        yield factory
+    finally:
+        _current_tenant_id.reset(token)
 
 
 @pytest_asyncio.fixture
@@ -81,196 +246,54 @@ async def mock_redis():
     redis.get = AsyncMock(return_value=None)
     redis.set = AsyncMock(return_value=True)
     redis.delete = AsyncMock(return_value=True)
+    redis.incr = AsyncMock(return_value=1)
+    redis.expire = AsyncMock(return_value=True)
+    redis.ping = AsyncMock(return_value=True)
     return redis
 
 
-@pytest.fixture
-def agent_registry(tmp_path):
+@pytest.fixture(scope="session")
+def agent_registry(tmp_path_factory):
     """Registry loaded with test agent YAMLs."""
     from cyrenza.agents.registry import AgentRegistry
 
     # Create a minimal test agent YAML
-    agent_dir = tmp_path / "agents"
-    agent_dir.mkdir()
+    agent_dir = tmp_path_factory.mktemp("test-agents")
 
     test_agent = {
-        "agent_id": "test-analyst",
-        "name": "Test Financial Analyst",
-        "description": "A test agent for financial analysis",
+        "agent_id": "assistant",
+        "name": "Assistant",
+        "description": "The single test Assistant for commercial real estate work",
         "version": "1.0.0",
-        "archetype": "analysis",
-        "industry": "finance",
+        "archetype": "underwriting",
+        "industry": "commercial_real_estate",
         "status": "active",
-        "routing_profile": "financial analysis credit risk valuation portfolio assessment",
-        "tags": ["finance", "analysis", "credit", "valuation"],
-        "mission": "Provide expert financial analysis",
-        "non_objectives": ["Do not provide personal financial advice"],
+        "tags": ["commercial_real_estate", "analysis", "credit", "valuation"],
+        "mission": "Provide expert commercial real estate analysis",
         "model": {"capability_tier": "expert", "temperature": 0.15, "max_tokens": 12000},
-        "tool_usage_guidance": "Use calculator for all math. Use vault_search to find documents.",
         "tools": [
-            {"tool_id": "web_search"},
-            {"tool_id": "calculator"},
-            {"tool_id": "vault_search"},
-            {"tool_id": "vault_fetch"},
-            {"tool_id": "create_artifact"},
+            {"tool_id": "deal_context"},
+            {"tool_id": "vault_evidence"},
+            {"tool_id": "document_intelligence"},
+            {"tool_id": "evidence_review"},
+            {"tool_id": "tabular"},
+            {"tool_id": "transaction_analysis"},
+            {"tool_id": "decision_material"},
+            {"tool_id": "professional_production"},
+            {"tool_id": "property_surveillance"},
+            {"tool_id": "firm_intelligence"},
+            {"tool_id": "market_data"},
+            {"tool_id": "request_user_action"},
         ],
-        "system_prompt": "You are a test financial analyst agent.",
-        "few_shot_examples": [
-            {
-                "input": "What is the debt to equity ratio for a company with $100M debt and $200M equity?",
-                "output": "The debt-to-equity ratio is 0.5x ($100M / $200M).",
-            },
-            {
-                "input": "Calculate the EBITDA margin for a company with $500M revenue and $75M EBITDA.",
-                "output": "EBITDA margin is 15% ($75M / $500M).",
-            },
-        ],
+        "system_prompt": "You are the Assistant within the test Cyrenza runtime.",
     }
 
     import yaml
     (agent_dir / "test_analyst.yaml").write_text(yaml.dump(test_agent))
 
-    # General assistant — Phase 2 validator requires >=2 few_shot_examples.
-    general = {
-        "agent_id": "general-assistant",
-        "name": "Cy General Assistant",
-        "description": "General purpose assistant",
-        "version": "1.0.0",
-        "archetype": "hybrid",
-        "industry": "business",
-        "status": "active",
-        "routing_profile": "general questions help tasks business operations",
-        "tags": ["general", "business", "help"],
-        "tools": [{"tool_id": "web_search"}, {"tool_id": "calculator"}],
-        "system_prompt": "You are a general assistant.",
-        "few_shot_examples": [
-            {"input": "What can you help with?", "output": "I handle general business questions and basic calculations."},
-            {"input": "What is 12% of $50k?", "output": "12% of $50,000 is $6,000."},
-        ],
-    }
-    (agent_dir / "general_assistant.yaml").write_text(yaml.dump(general))
-
-    # CRE agent — Phase 2 validator requires >=2 few_shot_examples.
-    cre = {
-        "agent_id": "cre-valuation",
-        "name": "CRE Valuation Agent",
-        "description": "Commercial real estate valuation",
-        "version": "1.0.0",
-        "archetype": "analysis",
-        "industry": "commercial_real_estate",
-        "status": "active",
-        "routing_profile": "commercial real estate property valuation cap rate NOI",
-        "tags": ["real_estate", "commercial", "valuation", "cap_rate"],
-        "tools": [{"tool_id": "calculator"}, {"tool_id": "web_search"}],
-        "system_prompt": "You are a CRE valuation agent.",
-        "few_shot_examples": [
-            {"input": "Value a property with $1M NOI and 6% cap rate.", "output": "Value = $1M / 0.06 = $16.67M."},
-            {"input": "If NOI is $750k and cap rate is 7%, what is the value?", "output": "Value = $750k / 0.07 = $10.71M."},
-        ],
-    }
-    (agent_dir / "cre_valuation.yaml").write_text(yaml.dump(cre))
-
     registry = AgentRegistry(str(agent_dir))
     registry.load()
     return registry
-
-
-@pytest.fixture(scope="session")
-def real_agent_registry():
-    """Registry loaded with the REAL 80 production agent YAMLs.
-
-    Session-scoped so all tests in the quality regression suite share
-    the same registry — avoids re-parsing 80 YAML files per test.
-    Read-only from the perspective of the tests.
-    """
-    from pathlib import Path
-
-    from cyrenza.agents.registry import AgentRegistry
-
-    # Walk up from tests/ to find cyrenza/agents/definitions
-    here = Path(__file__).resolve().parent
-    repo_root = here.parent
-    definitions_path = repo_root / "cyrenza" / "agents" / "definitions"
-    if not definitions_path.exists():
-        pytest.skip(
-            f"Real agent definitions not found at {definitions_path}"
-        )
-
-    registry = AgentRegistry(str(definitions_path))
-    registry.load()
-    if registry.count < 10:
-        pytest.skip(
-            f"Real agent registry only loaded {registry.count} agents "
-            "— test suite requires at least 10"
-        )
-    return registry
-
-
-@pytest.fixture(scope="session")
-def real_agent_registry_with_embeddings(real_agent_registry):
-    """Real registry with embeddings precomputed.
-
-    Session-scoped because embedding computation is expensive (one
-    embedding call per agent). This is a CALIBRATED quality benchmark, so
-    it opts in EXPLICITLY via CYRENZA_ROUTING_CALIBRATED=1 (mirroring the
-    real_db / real_redis convention) and SKIPS CLEAN otherwise — running it
-    against a non-calibrated provider (e.g. gemini 768d vs the OpenAI-1536d
-    distribution the thresholds + ground truth were built for) would grade
-    the wrong vector space and produce meaningless failures.
-    """
-    import os
-
-    from cyrenza.agents.router import compute_agent_embeddings
-    from cyrenza.agents.routing_pre_and_post import is_embeddings_ready
-    from cyrenza.rag.embeddings import embed_batch
-
-    # Explicit opt-in for the calibrated routing stack. CI runs this in a
-    # dedicated job that sets CYRENZA_ROUTING_CALIBRATED=1 alongside the
-    # calibrated embedding provider + a live router-LLM key. Locally and in
-    # the default CI matrix it skips clean — never silently grading a
-    # mismatched provider against an OpenAI-calibrated ground truth. (The
-    # source!=fallback assertion in the suite is the canary that catches a
-    # broken router-LLM tiebreak, so it stays armed under the calibrated run.)
-    if os.getenv("CYRENZA_ROUTING_CALIBRATED") != "1":
-        pytest.skip(
-            "routing-quality benchmark requires a calibrated embedding+LLM "
-            "stack; set CYRENZA_ROUTING_CALIBRATED=1 (with the calibrated "
-            "provider + a live router-LLM key) to run. Skipping clean."
-        )
-
-    try:
-        compute_agent_embeddings(real_agent_registry, embed_fn=embed_batch)
-    except Exception as e:
-        pytest.skip(f"Failed to compute agent embeddings: {e}")
-
-    if not is_embeddings_ready():
-        pytest.skip(
-            "Embeddings did not become ready after compute — see "
-            "routing_pre_and_post logs"
-        )
-
-    return real_agent_registry
-
-
-@pytest.fixture
-def permissive_tenant_context():
-    """Build a TenantContext that allows all industries.
-
-    Shared helper for the quality / ambiguity / multilingual / adversarial
-    test suites where tenant filtering is not under test.
-    """
-    from cyrenza.agents.router import TenantContext
-    return TenantContext(
-        tenant_id="test-tenant-quality",
-        enabled_industries=[],  # empty = all
-        disabled_agents=[],
-        workspace_id="test-workspace",
-        workspace_industry=None,
-        workspace_default_agent=None,
-        attachment_industry_hint=None,
-        user_id="test-user",
-        conversation_id=None,
-    )
 
 
 @pytest.fixture
@@ -281,7 +304,7 @@ def auth_context():
         user_id="test-user-123",
         tenant_id="test-tenant-456",
         email="test@cyrenza.com",
-        role="admin",
+        role="user",
     )
 
 
@@ -289,7 +312,7 @@ def make_test_token(
     user_id: str = "test-user-123",
     tenant_id: str = "test-tenant-456",
     email: str = "test@cyrenza.com",
-    role: str = "admin",
+    role: str = "user",
     expires_minutes: int = 60,
 ) -> str:
     """Create a valid JWT for testing API endpoints."""
@@ -300,6 +323,7 @@ def make_test_token(
         "tenant_id": tenant_id,
         "email": email,
         "role": role,
+        "iat": datetime.now(UTC).timestamp(),
         "exp": datetime.now(UTC) + timedelta(minutes=expires_minutes),
     }
     return pyjwt.encode(payload, TEST_JWT_SECRET, algorithm="HS256")
@@ -308,107 +332,75 @@ def make_test_token(
 def auth_headers(
     user_id: str = "test-user-123",
     tenant_id: str = "test-tenant-456",
-    role: str = "admin",
+    role: str = "user",
 ) -> dict[str, str]:
     """Return Authorization headers with a valid JWT.
 
-    ``role`` defaults to ``"admin"`` for back-compat with existing tests
-    that don't care about workspace-membership checks (admin bypass means
-    they continue to pass without test rewrites). Pass ``role="user"``
-    explicitly when testing membership / workspace-role enforcement —
-    tenant admins bypass the workspace gate by design.
+    The default identity is an ordinary user with an explicit owner membership
+    in the seeded personal workspace. Tests for firm-administrator authority
+    must pass ``role="admin"`` explicitly; ordinary endpoint coverage must not
+    silently bypass workspace authorization.
     """
     token = make_test_token(user_id=user_id, tenant_id=tenant_id, role=role)
     return {"Authorization": f"Bearer {token}"}
 
 
+@pytest.fixture(scope="session")
+def test_app(agent_registry):
+    """Build the immutable FastAPI routing graph once per pytest worker."""
+
+    from cyrenza.app import create_app
+
+    app = create_app()
+    app.state.agent_registry = agent_registry
+    app.state.inline_tabular_runs_test = True
+    return app
+
+
 @pytest_asyncio.fixture
-async def test_client(agent_registry):
-    """AsyncClient wrapping the FastAPI app for endpoint testing."""
+async def test_client(
+    test_app,
+    sqlite_database_templates,
+    tmp_path,
+    mock_redis,
+):
+    """AsyncClient with an isolated clone of the prepared endpoint database."""
+
     from httpx import ASGITransport, AsyncClient
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-    from cyrenza.app import create_app
-    from cyrenza.db import Base
+    from cyrenza.llm.providers import close_llm_providers
+    from cyrenza.rag.vector_store import close_vector_store
 
-    # Create test app with in-memory DB
-    app = create_app()
+    # ASGITransport does not run lifespan. Keep process-wide external clients
+    # isolated, while reusing the expensive immutable app and database schema.
+    await close_llm_providers()
+    await close_vector_store()
+    app = test_app
 
-    # Override DB to in-memory SQLite
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-
+    database_path = tmp_path / "endpoint.db"
+    shutil.copyfile(sqlite_database_templates["seeded"], database_path)
+    engine = create_async_engine(f"sqlite+aiosqlite:///{database_path}")
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
 
-    # Seed test tenant + user
-    import bcrypt
-
-    from cyrenza.models import TenantRow, UserRow, WorkspaceRow
-
-    async with session_factory() as session:
-        tenant = TenantRow(
-            id="test-tenant-456",
-            name="Test Tenant",
-            slug="test-tenant",
-            plan="enterprise",
-            enabled_industries=[
-                "business", "commercial_real_estate", "consulting", "finance",
-                "insurance", "legal", "marketing", "residential_real_estate",
-            ],
-        )
-        session.add(tenant)
-
-        pw = bcrypt.hashpw(b"TestPass123!", bcrypt.gensalt()).decode()
-        user = UserRow(
-            id="test-user-123",
-            tenant_id="test-tenant-456",
-            email="test@cyrenza.com",
-            username="testuser",
-            password_hash=pw,
-            role="admin",
-            status="active",
-            email_verified=True,
-        )
-        session.add(user)
-
-        workspace = WorkspaceRow(
-            id="test-ws-001",
-            tenant_id="test-tenant-456",
-            name="Test Workspace",
-            slug="test-workspace",
-            owner_id="test-user-123",
-            is_personal=True,
-        )
-        session.add(workspace)
-        await session.commit()
-
-    # Inject test dependencies
-    app.state.agent_registry = agent_registry
     # Expose the test session_factory on app.state so tests can seed
     # data through direct DB access without re-creating a fixture.
     # Read by tests via `test_client._transport.app.state.session_factory_test`
     # (httpx.AsyncClient with ASGITransport exposes `_transport.app`).
     app.state.session_factory_test = session_factory
-
     # Override get_session to use our test DB
     async def _test_get_session():
         async with session_factory() as session:
             yield session
 
-    # Override get_redis with mock
-    mock_redis = AsyncMock()
-    mock_redis.get = AsyncMock(return_value=None)
-    mock_redis.set = AsyncMock(return_value=True)
-    mock_redis.delete = AsyncMock(return_value=True)
-    mock_redis.incr = AsyncMock(return_value=1)
-    mock_redis.expire = AsyncMock(return_value=True)
-    mock_redis.ping = AsyncMock(return_value=True)
-
     # Override FastAPI dependencies
+    from cyrenza.db import get_identity_session as _orig_get_identity_session
+    from cyrenza.db import get_platform_session as _orig_get_platform_session
     from cyrenza.db import get_redis as _orig_get_redis
     from cyrenza.db import get_session as _orig_get_session
     app.dependency_overrides[_orig_get_session] = _test_get_session
+    app.dependency_overrides[_orig_get_identity_session] = _test_get_session
+    app.dependency_overrides[_orig_get_platform_session] = _test_get_session
     app.dependency_overrides[_orig_get_redis] = lambda: mock_redis
 
     # Also patch module-level for code that imports directly (health endpoint)
@@ -419,14 +411,18 @@ async def test_client(agent_registry):
     _db_module.get_redis = lambda: mock_redis
 
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        yield client
-
-    # Restore
-    app.dependency_overrides.clear()
-    _db_module.get_session = original_get_session
-    _db_module.get_redis = original_get_redis
-    await engine.dispose()
+    try:
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            yield client
+    finally:
+        # Restore process-wide state before deleting this test's database.
+        app.dependency_overrides.clear()
+        _db_module.get_session = original_get_session
+        _db_module.get_redis = original_get_redis
+        await close_llm_providers()
+        await close_vector_store()
+        await engine.dispose()
+        _delete_sqlite_clone(database_path)
 
 
 class MockAnthropicStream:
@@ -562,7 +558,7 @@ class MockVectorStore:
         vectors: list[list[float]],
         tenant_id: str,
     ) -> int:
-        for chunk, vector in zip(chunks, vectors):
+        for chunk, vector in zip(chunks, vectors, strict=True):
             self._documents.append({
                 **chunk,
                 "_vector": vector,
@@ -748,23 +744,15 @@ def mock_vector_store():
 def mock_embeddings():
     """Patches async_embed_text and async_embed_batch with deterministic vectors."""
 
-    async def _mock_embed_text(text: str) -> list[float]:
+    async def _mock_embed_text(text: str, **_kwargs) -> list[float]:
         return _deterministic_vector(text)
 
-    async def _mock_embed_batch(texts: list[str]) -> list[list[float]]:
-        return [_deterministic_vector(t) for t in texts]
-
-    def _mock_sync_embed_text(text: str) -> list[float]:
-        return _deterministic_vector(text)
-
-    def _mock_sync_embed_batch(texts: list[str]) -> list[list[float]]:
+    async def _mock_embed_batch(texts: list[str], **_kwargs) -> list[list[float]]:
         return [_deterministic_vector(t) for t in texts]
 
     patches = [
         patch("cyrenza.rag.embeddings.async_embed_text", side_effect=_mock_embed_text),
         patch("cyrenza.rag.embeddings.async_embed_batch", side_effect=_mock_embed_batch),
-        patch("cyrenza.rag.embeddings.embed_text", side_effect=_mock_sync_embed_text),
-        patch("cyrenza.rag.embeddings.embed_batch", side_effect=_mock_sync_embed_batch),
     ]
     mocks = [p.start() for p in patches]
     yield mocks

@@ -8,6 +8,50 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 
+@pytest.mark.asyncio
+async def test_owner_can_inspect_rejected_upload_but_not_download_it(test_client):
+    from cyrenza.models import VaultFileRow
+    from tests.conftest import auth_headers
+
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        for suffix, owner in (("own", "test-user-123"), ("other", "someone-else")):
+            session.add(VaultFileRow(
+                id=f"rejected-{suffix}", tenant_id="test-tenant-456", workspace_id="test-ws-001",
+                owner_id=owner, filename="document.pdf", document_type="pdf", size_bytes=100,
+                storage_path=f"quarantine/{suffix}.pdf", status="rejected", security_status="rejected",
+                indexing_status="failed", security_scan_error="PDF active content is not accepted: /embeddedfile",
+            ))
+        await session.commit()
+    listed = await test_client.get("/v1/vault/files", params={"workspace_id": "test-ws-001"}, headers=auth_headers())
+    assert listed.status_code == 200, listed.text
+    assert [file["file_id"] for file in listed.json()["files"]] == ["rejected-own"]
+    assert listed.json()["files"][0]["processing_issue"]["code"] == "embedded_content"
+    detail = await test_client.get("/v1/vault/files/rejected-own", headers=auth_headers())
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["processing_issue"]["recovery"] == "replace"
+    assert (await test_client.get("/v1/vault/files/rejected-other", headers=auth_headers())).status_code == 404
+    for endpoint in ("download", "signed-url"):
+        denied = await test_client.get(f"/v1/vault/files/rejected-own/{endpoint}", headers=auth_headers())
+        assert denied.status_code in {403, 404, 409}, denied.text
+
+
+@pytest.mark.asyncio
+async def test_exact_source_metadata_can_open_retained_older_version(test_client):
+    from cyrenza.models import VaultFileRow
+    from tests.conftest import auth_headers
+
+    factory = test_client._transport.app.state.session_factory_test
+    async with factory() as session:
+        session.add(VaultFileRow(id="retained-source-v1", tenant_id="test-tenant-456", workspace_id="test-ws-001",
+            owner_id="test-user-123", filename="Proposal.pdf", document_type="pdf", size_bytes=100,
+            storage_path="original.pdf", status="ready", security_status="clean", version=1, is_latest=False))
+        await session.commit()
+    response = await test_client.get("/v1/vault/files/retained-source-v1", headers=auth_headers())
+    assert response.status_code == 200, response.text
+    assert response.json()["version"] == 1 and not response.json()["is_latest"]
+
+
 class TestReindexEndpointAuth:
     def test_endpoint_is_defined(self):
         """Source-level check — regression insurance if someone removes it."""
@@ -33,9 +77,10 @@ class TestReindexEndpointBehavior:
     """Exercise the endpoint handler logic directly, bypassing HTTP."""
 
     @pytest.mark.asyncio
-    async def test_reindex_resets_status_and_schedules(self, db_session):
+    @pytest.mark.parametrize("rejected", [False, True])
+    async def test_reindex_resets_status_and_schedules(self, db_session, seed_storage_identity, rejected):
         from cyrenza.app_deps import AuthContext
-        from cyrenza.models import PendingIngestionRow, VaultFileRow, WorkspaceRow
+        from cyrenza.models import PendingIngestionRow, VaultFileRow
         from cyrenza.routers.vault import reindex_vault_file
 
         # The reindex handler now enforces workspace membership
@@ -43,14 +88,7 @@ class TestReindexEndpointBehavior:
         # tenant admin — which bypasses the member check — but the workspace
         # must still EXIST and belong to the tenant, else the gate 404s
         # ("Workspace not found") before the bypass applies. Seed it.
-        workspace = WorkspaceRow(
-            id="w1",
-            tenant_id="t1",
-            name="ws",
-            slug="ws",
-            owner_id="u1",
-        )
-        db_session.add(workspace)
+        await seed_storage_identity(db_session,tenant_id="t1",user_id="u1",workspace_id="w1")
 
         # Seed a failed file.
         file_id = str(uuid.uuid4())
@@ -66,6 +104,9 @@ class TestReindexEndpointBehavior:
             is_indexed=False,
             indexing_status="failed",
             indexing_error="prior failure",
+            status="rejected" if rejected else "ready",
+            security_status="rejected" if rejected else "clean",
+            security_scan_error="PDF active content is not accepted: /openaction" if rejected else None,
         )
         db_session.add(file_row)
         await db_session.commit()
@@ -100,16 +141,23 @@ class TestReindexEndpointBehavior:
             result = await reindex_vault_file(
                 file_id=file_id, auth=auth, session=db_session,
             )
+            repeated = await reindex_vault_file(
+                file_id=file_id, auth=auth, session=db_session,
+            )
 
-        assert result["indexing_status"] == "pending"
-        assert result["file_id"] == file_id
-        assert result["pending_id"]
+        assert result.indexing_status == "pending"
+        assert result.file_id == file_id
+        assert result.pending_id
+        assert repeated.pending_id == result.pending_id
 
         # File status flipped.
         await db_session.refresh(file_row)
         assert file_row.indexing_status == "pending"
         assert file_row.is_indexed is False
         assert file_row.indexing_error is None
+        assert file_row.status == ("quarantined" if rejected else "ready")
+        assert file_row.security_status == ("pending" if rejected else "clean")
+        assert file_row.security_scan_error is None
 
         # PendingIngestionRow created.
         from sqlalchemy import select
@@ -117,7 +165,7 @@ class TestReindexEndpointBehavior:
             PendingIngestionRow.file_id == file_id
         )
         pendings = (await db_session.execute(stmt)).scalars().all()
-        assert len(pendings) >= 1
+        assert len(pendings) == 1
 
     @pytest.mark.asyncio
     async def test_reindex_404_for_other_tenant(self, db_session):

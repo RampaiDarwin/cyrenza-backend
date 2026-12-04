@@ -1,7 +1,4 @@
-"""
-Pipeline tests — send a message, verify SSE events + content.
-These test the actual user flow.
-"""
+"""Authenticated Assistant streaming over authoritative CRE actions."""
 
 from __future__ import annotations
 
@@ -9,610 +6,936 @@ import json
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from sqlalchemy import select
 
 from cyrenza.llm.providers import BlockDelta, BlockStart, BlockStop, MessageEnd
 from cyrenza.llm.registry import get_model
-from cyrenza.models import ChatRequest
+from cyrenza.models import (
+    ChatRequest,
+    TenantRow,
+    UserRow,
+    WorkspaceMemberRow,
+    WorkspaceRow,
+)
 from cyrenza.pipeline.stream import run_pipeline
 
-
-def _parse_sse_events(sse_strings: list[str | bytes]) -> list[dict]:
-    """Parse SSE strings into event dicts."""
-    events = []
-    for sse in sse_strings:
-        text = sse.decode() if isinstance(sse, bytes) else sse
-        for block in text.strip().split("\n\n"):
-            event = {}
-            for line in block.strip().split("\n"):
-                if line.startswith("event: "):
-                    event["event"] = line[7:]
-                elif line.startswith("data: "):
-                    try:
-                        event["data"] = json.loads(line[6:])
-                    except json.JSONDecodeError:
-                        event["data"] = line[6:]
-                elif line.startswith("id: "):
-                    event["id"] = line[4:]
-            if event:
-                events.append(event)
-    return events
+pytestmark = pytest.mark.usefixtures("controlled_prose_review")
 
 
-async def _make_provider_events(text: str, tool_calls: list[dict] | None = None):
-    """Generate StreamEvent objects matching the provider interface."""
-    # Text block
-    yield BlockStart(block_type="text", block_id="block_0")
-    for i in range(0, len(text), 20):
-        yield BlockDelta(delta_type="text_delta", text=text[i:i + 20])
-    yield BlockStop()
+@pytest.fixture
+async def pipeline_actor(db_session,seed_storage_identity):
+    await seed_storage_identity(db_session,tenant_id="test-tenant-456",user_id="test-user-123",workspace_id="test-ws")
 
-    # Tool calls
-    for tc in (tool_calls or []):
-        yield BlockStart(block_type="tool_use", block_id=tc["id"], tool_name=tc["name"])
-        yield BlockDelta(delta_type="input_json_delta", partial_json=json.dumps(tc["input"]))
+
+def _events(frames: list[bytes]) -> list[dict]:
+    result = []
+    for frame in frames:
+        event = {}
+        for line in frame.decode().splitlines():
+            if line.startswith("event: "):
+                event["event"] = line[7:]
+            elif line.startswith("data: "):
+                event["data"] = json.loads(line[6:])
+        if event:
+            result.append(event)
+    return result
+
+
+def test_direct_vault_citation_projection_uses_returned_file_marker_only():
+    from cyrenza.pipeline.stream import _compact_tool_result_for_turn_log
+
+    direct = {"files": [{"file_id": "file-one", "filename": "Proposal.txt",
+        "mode": "single_file", "content": "[SRC:file-one:file-one:0]\nfilename: Proposal.txt\n\nTerm: 24 months."}]}
+    assert _compact_tool_result_for_turn_log("vault_evidence", direct) == [{
+        "chunk_id": "file-one", "source_file_id": "file-one",
+        "filename": "Proposal.txt", "page": 0, "section_path": "whole document",
+        "preview": "Term: 24 months."}]
+    forged = {"files": [{**direct["files"][0], "file_id": "other-file"}]}
+    assert _compact_tool_result_for_turn_log("vault_evidence", forged) == []
+
+
+async def _provider(text: str, calls: list[dict] | None = None):
+    if text:
+        yield BlockStart(block_type="text", block_id="text")
+        yield BlockDelta(delta_type="text_delta", text=text)
         yield BlockStop()
+    for call in calls or []:
+        yield BlockStart(block_type="tool_use", block_id=call["id"], tool_name=call["name"])
+        yield BlockDelta(delta_type="input_json_delta", partial_json=json.dumps(call["input"]))
+        yield BlockStop()
+    yield MessageEnd(
+        stop_reason="tool_use" if calls else "end_turn",
+        input_tokens=20,
+        output_tokens=10,
+    )
 
-    # Message end
-    stop = "tool_use" if tool_calls else "end_turn"
-    yield MessageEnd(stop_reason=stop, input_tokens=100, output_tokens=50)
+
+@pytest.mark.asyncio
+async def test_queued_table_is_visible_then_settled_before_next_model_round(
+    pipeline_actor, agent_registry, db_session, mock_redis, auth_context,
+):
+    from cyrenza.pipeline.public_stream import project_public_stream
+    from cyrenza.tools.base import ToolResult
+
+    presentation = {'kind': 'resource', 'title': 'Source comparison',
+                    'reference': {'kind': 'tabular', 'id': 'settling-table', 'title': 'Source comparison'}}
+    queued = ToolResult.success({'tabular_id': 'settling-table', 'rows': [], 'columns': [], 'cells': [],
+        'execution': {'run_id': 'settling-run', 'status': 'queued'}}, presentation=presentation)
+    completed = ToolResult.success({'tabular_id': 'settling-table', 'rows': [], 'columns': [], 'cells': [],
+        'execution': {'run_id': 'settling-run', 'status': 'completed'}}, presentation=presentation)
+    observed = []
+    calls = 0
+
+    async def settle(result, ctx):
+        assert result is queued and ctx.enforce_authorization
+        assert any(event['event'] == 'result' for event in observed)
+        return completed
+
+    async def provider(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return _provider('', [{'id': 'table-action', 'name': 'tabular',
+                'input': {'instruction': 'Compare the supplied sources.'}}]), get_model('claude-sonnet-4-6'), 'anthropic'
+        receipts = kwargs['messages'][-1]['content']
+        assert receipts[0]['tool_use_id'] == 'table-action'
+        assert '"status": "completed"' in receipts[0]['content']
+        assert '"status": "queued"' not in receipts[0]['content']
+        return _provider('The comparison is saved.'), get_model('claude-sonnet-4-6'), 'anthropic'
+
+    with patch('cyrenza.pipeline.stream.stream_with_fallback', side_effect=provider), \
+         patch('cyrenza.pipeline.stream.record_usage', new_callable=AsyncMock), \
+         patch('cyrenza.pipeline.stream.continuation_basis', AsyncMock(side_effect=ValueError('Controlled timing receipt only'))), \
+         patch('cyrenza.pipeline._chat_reviewer.review_basis', AsyncMock(return_value={
+             'execution_receipts': [{'capability': 'tabular', 'failed': False}]})), \
+         patch('cyrenza.tools.review_tools.TabularAssistantTool.execute', AsyncMock(return_value=queued)), \
+         patch('cyrenza.pipeline._tool_execution._settle_tabular_result', side_effect=settle):
+        async for frame in project_public_stream(run_pipeline(
+            request=ChatRequest(message='Compare the sources.', workspace_id='test-ws'),
+            auth=auth_context, registry=agent_registry, db=db_session, redis=mock_redis)):
+            observed.extend(_events([frame]))
+    assert calls == 2
+    results = [event['data'] for event in observed if event['event'] == 'result']
+    assert len(results) == 2 and len({result['result_id'] for result in results}) == 1
+    assert all(result['presentation']['reference']['id'] == 'settling-table' for result in results)
+    assert next(event['data'] for event in observed if event['event'] == 'message_stop')['stop_reason'] == 'end_turn'
 
 
-def _mock_stream_with_fallback(text: str, tool_calls: list[dict] | None = None):
-    """Create an async mock for stream_with_fallback that yields StreamEvents."""
+def _stream(rounds: list[tuple[str, list[dict] | None]]):
     model = get_model("claude-sonnet-4-6")
+    count = 0
 
-    async def mock_fn(**kwargs):
-        return _make_provider_events(text, tool_calls), model, "anthropic"
+    async def call(**_kwargs):
+        nonlocal count
+        text, tools = rounds[count]
+        count += 1
+        return _provider(text, tools), model, "anthropic"
 
-    return mock_fn
-
-
-@pytest.mark.asyncio
-async def test_basic_message_produces_sse_stream(agent_registry, db_session, mock_redis, auth_context):
-    """Send a message, verify we get proper SSE events."""
-    request = ChatRequest(
-        message="What is the current federal funds rate?",
-        workspace_id="test-ws",
-        agent_id="test-analyst",
-    )
-
-    mock_fn = _mock_stream_with_fallback(
-        "The current federal funds rate target range is 5.25-5.50%."
-    )
-
-    with patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=mock_fn):
-        with patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock):
-            events = []
-            async for sse in run_pipeline(
-                request=request,
-                auth=auth_context,
-                registry=agent_registry,
-                db=db_session,
-                redis=mock_redis,
-            ):
-                events.append(sse)
-
-    parsed = _parse_sse_events(events)
-    event_types = [e["event"] for e in parsed]
-
-    # Verify event lifecycle
-    assert "message_start" in event_types
-    assert "content_block_start" in event_types
-    assert "content_block_delta" in event_types
-    assert "content_block_stop" in event_types
-    assert "message_delta" in event_types
-    assert "message_stop" in event_types
-
-    # Verify message_start has agent info
-    msg_start = next(e for e in parsed if e["event"] == "message_start")
-    assert msg_start["data"]["message"]["agent_id"] == "test-analyst"
-    assert msg_start["data"]["message"]["role"] == "assistant"
-
-    # Verify text content was streamed
-    text_deltas = [
-        e["data"]["delta"]["text"]
-        for e in parsed
-        if e["event"] == "content_block_delta" and e["data"].get("delta", {}).get("type") == "text_delta"
-    ]
-    full_text = "".join(text_deltas)
-    assert "federal funds rate" in full_text.lower()
-
-    # Verify stop reason
-    msg_delta = next(e for e in parsed if e["event"] == "message_delta")
-    assert msg_delta["data"]["delta"]["stop_reason"] == "end_turn"
-    assert "usage" in msg_delta["data"]
+    call.count = lambda: count
+    return call
 
 
 @pytest.mark.asyncio
-async def test_tool_use_in_stream(agent_registry, db_session, mock_redis, auth_context):
-    """Verify tool calls produce proper SSE events."""
-    request = ChatRequest(
-        message="Calculate the debt-to-equity ratio: $500M debt, $1.2B equity",
-        workspace_id="test-ws",
-        agent_id="test-analyst",
-    )
+@pytest.mark.parametrize('boundary', ['call_setup', 'mid_stream'])
+async def test_exhausted_provider_after_a_tool_is_saved_and_terminated_as_failure(
+    pipeline_actor, agent_registry, db_session, mock_redis, auth_context, boundary,
+):
+    from cyrenza.models import MessageRow
+    from cyrenza.pipeline.public_stream import project_public_stream
+    from cyrenza.tools.base import ToolResult
 
-    model = get_model("claude-sonnet-4-6")
-    call_count = 0
+    calls = 0
+    model = get_model('claude-sonnet-4-6')
 
-    async def multi_round_mock(**kwargs):
-        nonlocal call_count
-        call_count += 1
-        if call_count == 1:
-            return _make_provider_events(
-                "Let me calculate that ratio.",
-                tool_calls=[{
-                    "id": "tool_123",
-                    "name": "calculator",
-                    "input": {"operation": "ratio", "values": {"numerator": 500, "denominator": 1200, "name": "Debt/Equity"}},
-                }],
-            ), model, "anthropic"
-        return _make_provider_events(
-            "The debt-to-equity ratio is 0.42x ($500M / $1,200M)."
-        ), model, "anthropic"
+    async def interrupted():
+        yield BlockStart(block_type='text', block_id='text')
+        raise RuntimeError('controlled provider outage')
 
-    with patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=multi_round_mock):
-        with patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock):
-            events = []
-            async for sse in run_pipeline(
-                request=request,
-                auth=auth_context,
-                registry=agent_registry,
-                db=db_session,
-                redis=mock_redis,
-            ):
-                events.append(sse)
+    async def provider(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return _provider('', [{'id': 'read', 'name': 'vault_evidence', 'input': {
+                'instruction': 'Read the supplied proposal.'}}]), model, 'anthropic'
+        if boundary == 'call_setup':
+            raise RuntimeError('controlled provider outage')
+        return interrupted(), model, 'anthropic'
 
-    parsed = _parse_sse_events(events)
-    event_types = [e["event"] for e in parsed]
+    async def no_wait(*args):
+        if False:
+            yield b''
 
-    # 2026-05-11 — chip-visibility audit: calculator is now a SILENT
-    # tool (internal computation, not user-visible evidence). The
-    # tool still EXECUTES (verified via call_count == 2 below), but
-    # no content_block_start / tool_executing / tool_result chip is
-    # emitted to the FE. The numeric answer surfaces in the agent's
-    # prose response.
-    tool_starts = [
-        e for e in parsed
-        if e["event"] == "content_block_start"
-        and e["data"].get("content_block", {}).get("type") == "tool_use"
-    ]
-    # Calculator is silent — must NOT appear as a tool_use chip
-    assert not any(
-        t["data"]["content_block"].get("name") == "calculator"
-        for t in tool_starts
-    ), "Silent tool 'calculator' must not emit a content_block_start chip"
-
-    # Model should have been called twice (tool call + final answer) —
-    # the tool ran on the server side regardless of chip visibility.
-    assert call_count == 2
+    with patch('cyrenza.pipeline.stream.stream_with_fallback', side_effect=provider), \
+         patch('cyrenza.pipeline.stream._sleep_with_keepalive', no_wait), \
+         patch('cyrenza.pipeline.stream.record_usage', new_callable=AsyncMock), \
+         patch('cyrenza.tools.vault_evidence.VaultEvidenceTool.execute', AsyncMock(
+             return_value=ToolResult.success({'content': 'Lender: Alpha Bank.'}))):
+        frames = [frame async for frame in project_public_stream(run_pipeline(
+            request=ChatRequest(message='Read the proposal and explain it.', workspace_id='test-ws'),
+            auth=auth_context, registry=agent_registry, db=db_session, redis=mock_redis))]
+    events = _events(frames)
+    assert calls == 4  # one successful tool round, then three bounded attempts
+    assert any(event['event'] == 'stream_error' for event in events)
+    assert next(event['data'] for event in events if event['event'] == 'message_stop')['stop_reason'] == 'error'
+    saved = await db_session.scalar(select(MessageRow).where(MessageRow.role == 'assistant'))
+    assert saved is not None
+    assert saved.metadata_['stop_reason'] == 'error'
 
 
 @pytest.mark.asyncio
-async def test_auto_routing(agent_registry, auth_context):
-    """Verify the routing cascade dispatches to a reasonable agent.
+async def test_forced_final_explanation_starts_with_current_selected_results(
+    pipeline_actor, agent_registry, db_session, mock_redis, auth_context,
+):
+    from cyrenza.pipeline.public_stream import project_public_stream
+    from cyrenza.tools.base import ToolResult
 
-    Uses mocked embedding phase because the test environment has no
-    OpenAI access. Real semantic routing is verified by the ground-truth
-    regression suite (tests/test_routing_quality.py).
-    """
-    from unittest.mock import patch
+    basis = {'current_tables': [{'tabular_id': 'controlled-table', 'exception_count': 0, 'omitted_rows': 0,
+        'rows': [{'label': 'Current subject', 'values': {'rent': 32328},
+                  'cells': {'rent': {'execution_status': 'completed'}}, 'sources': {}}]}],
+        'saved_documents': [{'saved': True, 'available_to_actor': True, 'stale': False, 'filename': 'comparison.pdf'}],
+        'execution_receipts': [{'capability': 'vault_evidence', 'failed': False,
+                                'result': 'Abandoned historical 36-month question.'}]}
+    calls = 0
+    async def provider(**kwargs):
+        nonlocal calls
+        calls += 1
+        if calls <= 8:
+            return _provider('', [{'id': f'read-{calls}', 'name': 'vault_evidence',
+                'input': {'instruction': f'Read supplied source {calls}.'}}]), get_model('claude-sonnet-4-6'), 'anthropic'
+        assert kwargs['tools'] is None
+        assert len(kwargs['messages']) == 1
+        content = kwargs['messages'][0]['content']
+        assert '<current_authorized_results>' in content and 'comparison.pdf' in content
+        assert '32328' in content and '36-month' not in content
+        return _provider('The sourced comparison and document are saved.'), get_model('claude-sonnet-4-6'), 'anthropic'
+    with patch('cyrenza.pipeline.stream.stream_with_fallback', side_effect=provider), \
+         patch('cyrenza.pipeline._chat_reviewer.review_basis', AsyncMock(return_value=basis)), \
+         patch('cyrenza.pipeline.stream._generate_title_inline', AsyncMock(return_value=None)), \
+         patch('cyrenza.pipeline.stream.record_usage', new_callable=AsyncMock), \
+         patch('cyrenza.tools.vault_evidence.VaultEvidenceTool.execute', AsyncMock(return_value=ToolResult.success({'content': 'Source read.'}))):
+        frames = [frame async for frame in project_public_stream(run_pipeline(
+            request=ChatRequest(message='Explain the current comparison.', workspace_id='test-ws'),
+            auth=auth_context, registry=agent_registry, db=db_session, redis=mock_redis))]
+    assert calls == 9
+    assert next(event['data'] for event in _events(frames) if event['event'] == 'message_stop')['stop_reason'] == 'end_turn'
 
-    from cyrenza.agents.router import (
-        CandidateAgent,
-        TenantContext,
-        route_to_agent,
-    )
 
-    tenant_ctx = TenantContext(
-        tenant_id="test-tenant",
-        enabled_industries=[],
-        disabled_agents=[],
-    )
+@pytest.mark.asyncio
+async def test_completed_result_explanation_repairs_from_current_basis_in_the_existing_retry(
+    pipeline_actor, agent_registry, db_session, mock_redis, auth_context,
+):
+    from copy import deepcopy
 
-    def _mock_result(top_id: str, top_industry: str):
-        return [
-            CandidateAgent(agent_id=top_id, score=0.82, industry=top_industry),
-            CandidateAgent(
-                agent_id="general-assistant", score=0.32, industry="business",
-            ),
-        ], 5.0
+    from cyrenza.pipeline.public_stream import project_public_stream
 
-    # Finance query
+    basis = {'user_and_context': [{'role': 'user', 'content': 'Keep the recommendation cost-only.'}],
+        'current_tables': [{'tabular_id': 'table', 'exception_count': 0, 'omitted_rows': 0,
+            'rows': [{'label': 'Alpha', 'values': {'cost': 122500},
+                'cells': {'cost': {'execution_status': 'completed', 'is_stale': False}}, 'sources': {}}]}],
+        'saved_documents': [{'artifact_id': 'document', 'saved': True, 'available_to_actor': True, 'stale': False}],
+        'execution_receipts': [{'capability': 'professional_production', 'artifact_id': 'document', 'saved': True}]}
+    rounds = _stream([('The saving is 9.3%.', None), ('The current recommendation document is saved.', None)])
+    inputs = []
+    async def provider(**kwargs):
+        inputs.append(deepcopy(kwargs['messages']))
+        return await rounds(**kwargs)
+    with patch('cyrenza.pipeline.stream.stream_with_fallback', side_effect=provider), \
+         patch('cyrenza.pipeline._chat_reviewer.review_basis', AsyncMock(return_value=basis)), \
+         patch('cyrenza.pipeline.stream._generate_title_inline', AsyncMock(return_value=None)), \
+         patch('cyrenza.pipeline.stream.record_usage', new_callable=AsyncMock):
+        frames = [frame async for frame in project_public_stream(run_pipeline(
+            request=ChatRequest(message='Explain the current revised recommendation.', workspace_id='test-ws'),
+            auth=auth_context, registry=agent_registry, db=db_session, redis=mock_redis))]
+    assert rounds.count() == 2
+    assert len(inputs[1]) == 1 and inputs[1][0]['role'] == 'user'
+    assert '<current_authorized_results>' in inputs[1][0]['content']
+    assert 'Keep the recommendation cost-only.' in inputs[1][0]['content']
+    assert 'The saving is 9.3%.' not in inputs[1][0]['content']
+    events = _events(frames)
+    assert next(event['data'] for event in events if event['event'] == 'message_stop')['stop_reason'] == 'end_turn'
+    assert '9.3%' not in ''.join(str(event['data'].get('text', '')) for event in events if event['event'] == 'text_delta')
+
+
+@pytest.mark.asyncio
+async def test_outward_work_explanation_and_elapsed_time_survive_reload(
+    pipeline_actor, agent_registry, db_session, mock_redis, auth_context,
+):
+    from cyrenza.models import MessageRow
+    from cyrenza.pipeline.presentation import project_assistant_message_metadata
+    from cyrenza.pipeline.public_stream import project_public_stream
+    from cyrenza.tools.base import ToolResult
+
+    note = "I will read the supplied proposal."
+    provider = _stream([(note, [{"id": "read", "name": "vault_evidence", "input": {"instruction": "Read the proposal."}}]),
+                        ("The proposal names Alpha Bank.", None)])
+    with patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=provider), \
+         patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock), \
+         patch("cyrenza.tools.vault_evidence.VaultEvidenceTool.execute", AsyncMock(return_value=ToolResult.success({"content": "Lender: Alpha Bank."}))):
+        frames = [frame async for frame in project_public_stream(run_pipeline(
+            request=ChatRequest(message="Read this proposal.", workspace_id="test-ws"),
+            auth=auth_context, registry=agent_registry, db=db_session, redis=mock_redis))]
+    terminal = next(event["data"] for event in _events(frames) if event["event"] == "message_stop")
+    saved = await db_session.scalar(select(MessageRow).where(MessageRow.role == "assistant"))
+    metadata = project_assistant_message_metadata(saved.metadata_)
+    assert terminal["metadata"] == metadata
+    assert metadata["work_notes"] == [note]
+    assert metadata["duration_ms"] >= 0
+    assert "thinking_content" not in terminal["metadata"]
+    assert "tool_calls" not in terminal["metadata"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("material_state", [
+    "conversation_working_material", "authoritative_professional_work", "authoritative_deal_work",
+])
+async def test_saved_document_is_one_result_live_and_reloaded_regardless_of_internal_ownership(
+    pipeline_actor, agent_registry, db_session, mock_redis, auth_context, material_state,
+):
+    from cyrenza.models import ArtifactRow, MessageRow
+    from cyrenza.pipeline.presentation import project_assistant_results
+    from cyrenza.pipeline.public_stream import project_public_stream
+    from cyrenza.tools.base import ToolResult
+
+    data = {
+        "artifact_id": "saved-comparison", "title": "Lender comparison", "format": "docx",
+        "filename": "lender-comparison.docx", "size_bytes": 2000,
+        "download_url": "/v1/artifacts/saved-comparison/download", "material_state": material_state,
+    }
+
+    async def produce(args, ctx):
+        ctx.db.add(ArtifactRow(
+            id=data["artifact_id"], tenant_id=ctx.tenant_id, workspace_id=ctx.workspace_id,
+            conversation_id=ctx.conversation_id, message_id=ctx.message_id,
+            title=data["title"], format=data["format"], size_bytes=data["size_bytes"],
+            download_url=data["download_url"], storage_path="controlled.docx",
+            metadata_={"material_state": material_state},
+        ))
+        await ctx.db.commit()
+        return ToolResult.success(data)
+
+    provider = _stream([("", [{"id": "produce", "name": "professional_production", "input": {
+        "instruction": "Produce the comparison.", "title": "Lender comparison", "format": "docx",
+    }}]), ("The lender comparison is saved.", None)])
+    with patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=provider), \
+         patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock), \
+         patch("cyrenza.tools.professional_production.ProfessionalProductionTool.execute", AsyncMock(side_effect=produce)):
+        frames = [frame async for frame in project_public_stream(run_pipeline(
+            request=ChatRequest(message="Produce a comparison document.", workspace_id="test-ws"),
+            auth=auth_context, registry=agent_registry, db=db_session, redis=mock_redis))]
+    live = [event["data"] for event in _events(frames) if event["event"] == "result"]
+    saved = await db_session.scalar(select(MessageRow).where(MessageRow.role == "assistant"))
+    restored = project_assistant_results(saved.tool_calls)
+    assert len(live) == len(restored) == 1
+    assert {key: live[0][key] for key in ("result_id", "kind", "document")} == restored[0]
+    assert live[0]["document"]["artifact_id"] == data["artifact_id"]
+    assert "material_state" not in json.dumps(live)
+    assert live[0]["document"]["actions"] == []
+
+
+@pytest.mark.asyncio
+async def test_basic_message_streams_as_one_cyrenza(
+    pipeline_actor,
+    agent_registry,
+    db_session,
+    mock_redis,
+    auth_context,
+) -> None:
+    mocked = _stream([("A cap rate is NOI divided by value.", None)])
+    request = ChatRequest(message="What is a cap rate?", workspace_id="test-ws")
     with (
-        patch("cyrenza.agents.router.is_embeddings_ready", return_value=True),
-        patch("cyrenza.agents.router._embedding_matrix", new=object()),
-        patch(
-            "cyrenza.agents.router._route_by_embedding",
-            return_value=_mock_result("test-analyst", "finance"),
-        ),
+        patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=mocked),
+        patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock),
     ):
-        agent, decision = await route_to_agent(
-            "Analyze the credit risk for this borrower",
-            agent_registry,
-            tenant_ctx=tenant_ctx,
-        )
-    assert agent.industry == "finance"
-
-    # CRE query
-    with (
-        patch("cyrenza.agents.router.is_embeddings_ready", return_value=True),
-        patch("cyrenza.agents.router._embedding_matrix", new=object()),
-        patch(
-            "cyrenza.agents.router._route_by_embedding",
-            return_value=_mock_result("cre-valuation", "commercial_real_estate"),
-        ),
-    ):
-        agent, decision = await route_to_agent(
-            "What cap rate should I use for this commercial property?",
-            agent_registry,
-            tenant_ctx=tenant_ctx,
-        )
-    assert agent.industry == "commercial_real_estate"
-
-    # General query falls back deterministically (no embeddings available)
-    agent, decision = await route_to_agent(
-        "Hello, how are you?",
-        agent_registry,
-        tenant_ctx=tenant_ctx,
-    )
-    assert agent is not None  # Fallback returns the alphabetically-first agent
-
-
-@pytest.mark.asyncio
-async def test_conversation_history_sent_to_llm(agent_registry, db_session, mock_redis, auth_context):
-    """Verify conversation history is included in LLM call."""
-    from cyrenza.models import ConversationRow, MessageRow
-
-    # Create existing conversation
-    conv_id = "conv-123"
-    conv = ConversationRow(
-        id=conv_id,
-        tenant_id=auth_context.tenant_id,
-        workspace_id="test-ws",
-        user_id=auth_context.user_id,
-        agent_id="test-analyst",
-        message_count=2,
-    )
-    db_session.add(conv)
-
-    msg1 = MessageRow(
-        conversation_id=conv_id,
-        tenant_id=auth_context.tenant_id,
-        role="user",
-        content="What is EBITDA?",
-        sequence=1,
-    )
-    msg2 = MessageRow(
-        conversation_id=conv_id,
-        tenant_id=auth_context.tenant_id,
-        role="assistant",
-        content="EBITDA stands for Earnings Before Interest, Taxes, Depreciation, and Amortization.",
-        sequence=2,
-    )
-    db_session.add_all([msg1, msg2])
-    await db_session.commit()
-
-    request = ChatRequest(
-        message="How do I calculate it?",
-        conversation_id=conv_id,
-        workspace_id="test-ws",
-        agent_id="test-analyst",
-    )
-
-    captured_kwargs = []
-    model = get_model("claude-sonnet-4-6")
-
-    async def capture_mock(**kwargs):
-        captured_kwargs.append(kwargs)
-        return _make_provider_events("You calculate EBITDA by taking revenue minus operating expenses."), model, "anthropic"
-
-    with patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=capture_mock):
-        with patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock):
-            async for _ in run_pipeline(
+        frames = [
+            frame
+            async for frame in run_pipeline(
                 request=request,
                 auth=auth_context,
                 registry=agent_registry,
                 db=db_session,
                 redis=mock_redis,
-            ):
-                pass
-
-    # Verify history was included in the messages sent to the LLM
-    assert len(captured_kwargs) >= 1
-    messages = captured_kwargs[0].get("messages", [])
-    assert len(messages) >= 3  # 2 history + 1 new
-    assert messages[-1]["content"] == "How do I calculate it?"
+            )
+        ]
+    parsed = _events(frames)
+    kinds = {item["event"] for item in parsed}
+    assert {"message_start", "content_block_delta", "message_delta", "message_stop"} <= kinds
+    start = next(item for item in parsed if item["event"] == "message_start")
+    assert start["data"]["message"]["agent_id"] == "assistant"
+    assert start["data"]["message"]["agent_name"] == "Assistant"
+    assert "plan_mode" not in start["data"]["message"]
 
 
 @pytest.mark.asyncio
-async def test_history_reload_pairs_tool_use_with_tool_result(db_session, auth_context):
-    """Regression for the 2026-05-21 'All LLM providers unavailable' bug:
-    when an assistant message in history carried ``tool_calls`` but the
-    follow-up user turn carried no synthetic tool_result blocks,
-    Anthropic 400'd with ``tool_use ids were found without tool_result
-    blocks``. The loader now appends a synthetic user message with one
-    ``tool_result`` block per ``tool_call`` reconstructed from the
-    persisted ``result_content`` / ``result_is_error`` fields.
-    """
-    from cyrenza.models import ConversationRow, MessageRow
-    from cyrenza.pipeline.context import load_conversation_history
+async def test_uncomputed_hold_period_cannot_stream_even_if_model_reviewer_approves(
+    pipeline_actor, agent_registry, db_session, mock_redis, auth_context,
+):
+    from cyrenza.pipeline.public_stream import project_public_stream
+    from cyrenza.tools.base import ToolResult
 
-    conv_id = "conv-tool-history"
-    conv = ConversationRow(
-        id=conv_id, tenant_id=auth_context.tenant_id,
-        workspace_id="test-ws", user_id=auth_context.user_id,
-        agent_id="test-analyst", message_count=2,
-    )
-    db_session.add(conv)
-    db_session.add_all([
-        MessageRow(
-            conversation_id=conv_id, tenant_id=auth_context.tenant_id,
-            role="user", content="Search the vault for X", sequence=1,
-        ),
-        MessageRow(
-            conversation_id=conv_id, tenant_id=auth_context.tenant_id,
-            role="assistant",
-            content="I'll search now.",
-            tool_calls=[
-                {
-                    "id": "toolu_001", "name": "vault_search",
-                    "input": {"query": "X"},
-                    "result_content": "Found 2 hits", "result_is_error": False,
-                },
-                {
-                    "id": "toolu_002", "name": "vault_fetch_file",
-                    "input": {"file_id": "abc"},
-                    "result_content": "content here", "result_is_error": False,
-                },
-            ],
-            sequence=2,
-        ),
+    call = {"id": "read-once", "name": "vault_evidence", "input": {"instruction": "Read the 24-month proposal."}}
+    provider = _stream([("", [call]), ("The lower rate wins after month 18.", None),
+        ("The 24-month proposal is available for review; no crossover has been established.", None)])
+    action = AsyncMock(return_value=ToolResult.success({"content": "Loan term: 24 months; fixed rate: 6.00%."}))
+    with (
+        patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=provider),
+        patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock),
+        patch("cyrenza.tools.vault_evidence.VaultEvidenceTool.execute", action),
+    ):
+        frames = [frame async for frame in project_public_stream(run_pipeline(
+            request=ChatRequest(message="Review the 24-month loan proposal.", workspace_id="test-ws"),
+            auth=auth_context, registry=agent_registry, db=db_session, redis=mock_redis,
+        ))]
+    wire = b"".join(frames)
+    assert b"month 18" not in wire
+    assert b"no crossover has been established" in wire
+    action.assert_awaited_once()
+    from cyrenza.models import MessageRow, StreamingMessageSnapshotRow
+
+    saved = await db_session.scalar(select(MessageRow).where(MessageRow.role == "assistant"))
+    assert "month 18" not in saved.content
+    for snapshot in (await db_session.scalars(select(StreamingMessageSnapshotRow))).all():
+        assert "month 18" not in snapshot.content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("correction_passes", [True, False])
+async def test_unsupported_prose_is_withheld_from_stream_reload_and_snapshot(
+    pipeline_actor, agent_registry, db_session, mock_redis, auth_context, correction_passes,
+):
+    from cyrenza.models import MessageRow, StreamingMessageSnapshotRow
+    from cyrenza.pipeline._chat_reviewer import ChatReviewVerdict
+    from cyrenza.pipeline.public_stream import project_public_stream
+    from cyrenza.tools.base import ToolResult
+
+    bad = "Alpha becomes cheaper before month 18."
+    good = "The stated Alpha cost is USD 140,000; the stated Beta cost is USD 135,000."
+    call = {"id": "read-once", "name": "vault_evidence", "input": {"instruction": "Read the proposals."}}
+    provider = _stream([("", [call]), (bad, None), (good, None)])
+    verdicts = [ChatReviewVerdict(issues=[{"rationale": "No verified break-even calculation exists."}]),
+        ChatReviewVerdict(passed=correction_passes, review_status="passed" if correction_passes else "not_reviewed")]
+    action = AsyncMock(return_value=ToolResult.success({"content": "Alpha cost USD 140,000; Beta cost USD 135,000."}))
+    with (
+        patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=provider),
+        patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock),
+        patch("cyrenza.tools.vault_evidence.VaultEvidenceTool.execute", action),
+        patch("cyrenza.pipeline._chat_reviewer.review_chat_response", AsyncMock(side_effect=verdicts)),
+    ):
+        frames = [frame async for frame in project_public_stream(run_pipeline(
+            request=ChatRequest(message="Compare the proposals.", workspace_id="test-ws"),
+            auth=auth_context, registry=agent_registry, db=db_session, redis=mock_redis,
+        ))]
+    assert bad.encode() not in b"".join(frames)
+    action.assert_awaited_once()
+    saved = await db_session.scalar(select(MessageRow).where(MessageRow.role == "assistant"))
+    assert bad not in saved.content
+    assert (good in saved.content) == correction_passes
+    assert saved.stop_reason == ("end_turn" if correction_passes else "error")
+    for snapshot in (await db_session.scalars(select(StreamingMessageSnapshotRow))).all():
+        assert bad not in snapshot.content
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unexpected_final_call", [False, True])
+async def test_repeated_failures_end_with_assistant_explanation_and_incomplete_state(
+    pipeline_actor, agent_registry, db_session, mock_redis, auth_context, unexpected_final_call,
+):
+    from cyrenza.pipeline.public_stream import project_public_stream
+    from cyrenza.tools.base import ToolResult
+
+    calls = [{"id": f"failed-{i}", "name": "professional_production", "input": {
+        "instruction": "Produce the recommendation.", "title": "Recommendation", "format": "docx",
+    }} for i in range(3)]
+    unused = {"id": "not-executed", "name": "professional_production", "input": calls[0]['input']}
+    provider = _stream([("", [calls[0]]), ("", [calls[1]]), ("", [calls[2], unused])] + [
+        ("The comparison is available, but no document was saved because document storage is unavailable.",
+         [unused] if unexpected_final_call else None),
     ])
+    requests = []
+
+    async def recorded(**kwargs):
+        requests.append(kwargs)
+        return await provider(**kwargs)
+
+    with (
+        patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=recorded),
+        patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock),
+        patch("cyrenza.tools.professional_production.ProfessionalProductionTool.execute", AsyncMock(
+            return_value=ToolResult.error("PRIVATE_STORAGE_DIAGNOSTIC"))),
+    ):
+        frames = [frame async for frame in project_public_stream(run_pipeline(
+            request=ChatRequest(message="Produce the recommendation document.", workspace_id="test-ws"),
+            auth=auth_context, registry=agent_registry, db=db_session, redis=mock_redis,
+        ))]
+    parsed = _events(frames)
+    text = ''.join(item['data'].get('text', '') for item in parsed if item['event'] == 'text_delta')
+    assert 'no document was saved' in text
+    assert requests[-1]['tools'] is None
+    results = next(
+        message['content']
+        for message in reversed(requests[-1]['messages'])
+        if isinstance(message.get('content'), list)
+        and any(isinstance(item, dict) and item.get('tool_use_id') == 'not-executed'
+                for item in message['content'])
+    )
+    assert 'Current verified result status' in requests[-1]['messages'][-1]['content']
+    assert any(item.get('tool_use_id') == 'not-executed' and item['is_error'] for item in results)
+    assert len(requests) == 4
+    assert any(item['event'] == 'warning' and item['data']['code'] == 'work_incomplete' for item in parsed)
+    assert next(item for item in parsed if item['event'] == 'message_stop')['data']['stop_reason'] == 'error'
+    assert b'PRIVATE_STORAGE_DIAGNOSTIC' not in b''.join(frames)
+    assert b'professional_production' not in b''.join(frames)
+    assert b'tools=None' not in b''.join(frames)
+    assert any(item['event'] == 'warning' and item['data']['code'] == 'max_rounds_tool_use_dropped'
+               for item in parsed) == unexpected_final_call
+    from cyrenza.models import MessageRow
+
+    saved = await db_session.scalar(select(MessageRow).where(MessageRow.role == 'assistant'))
+    assert saved.stop_reason == 'error'
+    assert 'no document was saved' in saved.content
+
+
+@pytest.mark.asyncio
+async def test_exhausted_action_budget_cannot_publish_a_future_production_promise(
+    pipeline_actor, agent_registry, db_session, mock_redis, auth_context,
+):
+    from cyrenza.models import MessageRow
+    from cyrenza.pipeline.public_stream import project_public_stream
+    from cyrenza.tools.base import ToolResult
+
+    promise = 'Producing the revised recommendation document now.'
+    provider = _stream([('', [{'id': 'read-source', 'name': 'vault_evidence',
+        'input': {'instruction': 'Read the supplied proposals.'}}]), (promise, None), (promise, None)])
+    with (
+        patch('cyrenza.pipeline.stream.MAX_TOOL_ROUNDS', 1),
+        patch('cyrenza.pipeline.stream.stream_with_fallback', side_effect=provider),
+        patch('cyrenza.pipeline.stream.record_usage', new_callable=AsyncMock),
+        patch('cyrenza.tools.vault_evidence.VaultEvidenceTool.execute', AsyncMock(
+            return_value=ToolResult.success({'files': [], 'count': 0}))) as read,
+    ):
+        frames = [frame async for frame in project_public_stream(run_pipeline(
+            request=ChatRequest(message='Prepare the recommendation document.', workspace_id='test-ws'),
+            auth=auth_context, registry=agent_registry, db=db_session, redis=mock_redis,
+        ))]
+    assert provider.count() == 3  # One real action, then the existing bounded final repair.
+    read.assert_awaited_once()
+    assert promise.encode() not in b''.join(frames)
+    parsed = _events(frames)
+    assert any(item['event'] == 'warning' and item['data']['code'] == 'work_incomplete' for item in parsed)
+    assert next(item for item in parsed if item['event'] == 'message_stop')['data']['stop_reason'] == 'error'
+    saved = await db_session.scalar(select(MessageRow).where(MessageRow.role == 'assistant'))
+    assert saved.stop_reason == 'error' and promise not in saved.content
+
+
+@pytest.mark.asyncio
+async def test_repeated_unperformed_production_announcement_stops_incomplete(
+    pipeline_actor, agent_registry, db_session, mock_redis, auth_context,
+):
+    from cyrenza.models import MessageRow
+    from cyrenza.pipeline.public_stream import project_public_stream
+
+    promise = 'Producing the recommendation document now.'
+    provider = _stream([(promise, None), (promise, None),
+        ('The requested document was not produced. No production action was completed.', None)])
+    with patch('cyrenza.pipeline.stream.stream_with_fallback', side_effect=provider), \
+         patch('cyrenza.pipeline.stream.record_usage', new_callable=AsyncMock):
+        frames = [frame async for frame in project_public_stream(run_pipeline(
+            request=ChatRequest(message='Produce the recommendation document.', workspace_id='test-ws'),
+            auth=auth_context, registry=agent_registry, db=db_session, redis=mock_redis,
+        ))]
+    parsed = _events(frames)
+    assert provider.count() == 3  # Existing one remediation, then honest final account.
+    assert next(item for item in parsed if item['event'] == 'message_stop')['data']['stop_reason'] == 'error'
+    text = ''.join(item['data'].get('text', '') for item in parsed if item['event'] == 'text_delta')
+    assert 'document was not produced' in text
+    saved = await db_session.scalar(select(MessageRow).where(MessageRow.role == 'assistant'))
+    assert saved.stop_reason == 'error'
+
+
+@pytest.mark.asyncio
+async def test_failed_work_corrects_uncomputed_final_claim_without_repeating_actions(
+    pipeline_actor, agent_registry, db_session, mock_redis, auth_context,
+):
+    from cyrenza.pipeline.public_stream import project_public_stream
+    from cyrenza.tools.base import ToolResult
+
+    calls = [{"id": f"failed-{i}", "name": "professional_production", "input": {
+        "instruction": "Produce the recommendation.", "title": "Recommendation", "format": "docx",
+    }} for i in range(3)]
+    provider = _stream([("", [call]) for call in calls] + [
+        ("The document is unavailable. The comparison reverses after month 18.", None),
+        ("The document could not be saved. Available results remain for review.", None),
+    ])
+    requests = []
+
+    async def recorded(**kwargs):
+        requests.append(kwargs)
+        return await provider(**kwargs)
+
+    action = AsyncMock(return_value=ToolResult.error("Controlled storage failure"))
+    with (
+        patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=recorded),
+        patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock),
+        patch("cyrenza.tools.professional_production.ProfessionalProductionTool.execute", action),
+    ):
+        frames = [frame async for frame in project_public_stream(run_pipeline(
+            request=ChatRequest(message="Produce the recommendation document.", workspace_id="test-ws"),
+            auth=auth_context, registry=agent_registry, db=db_session, redis=mock_redis,
+        ))]
+    wire = b"".join(frames)
+    assert b"month 18" not in wire
+    assert b"document could not be saved" in wire
+    assert len(requests) == 5
+    assert requests[-1]["tools"] is None and requests[-2]["tools"] is None
+    assert action.await_count == 3
+    from cyrenza.models import MessageRow
+
+    saved = await db_session.scalar(select(MessageRow).where(MessageRow.role == "assistant"))
+    assert saved.stop_reason == "error"
+    assert "month 18" not in saved.content
+
+
+@pytest.mark.asyncio
+async def test_single_failed_document_with_honest_answer_still_ends_incomplete(
+    pipeline_actor, agent_registry, db_session, mock_redis, auth_context,
+):
+    from cyrenza.models import MessageRow
+    from cyrenza.pipeline.public_stream import project_public_stream
+    from cyrenza.tools.base import ToolResult
+
+    call = {"id": "failed-document", "name": "professional_production", "input": {
+        "instruction": "Produce the recommendation.", "title": "Recommendation", "format": "pdf",
+    }}
+    provider = _stream([("", [call]),
+        ("The requested document could not be saved. The supported table remains available for review.", None)])
+    with (
+        patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=provider),
+        patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock),
+        patch("cyrenza.tools.professional_production.ProfessionalProductionTool.execute",
+              AsyncMock(return_value=ToolResult.error("Storage unavailable", code="document_storage_unavailable"))),
+    ):
+        frames = [frame async for frame in project_public_stream(run_pipeline(
+            request=ChatRequest(message="Produce the recommendation document.", workspace_id="test-ws"),
+            auth=auth_context, registry=agent_registry, db=db_session, redis=mock_redis,
+        ))]
+    parsed = _events(frames)
+    assert any(item["event"] == "warning" and item["data"]["code"] == "work_incomplete"
+               for item in parsed)
+    assert next(item for item in parsed if item["event"] == "message_stop")["data"]["stop_reason"] == "error"
+    saved = await db_session.scalar(select(MessageRow).where(MessageRow.role == "assistant"))
+    assert saved.stop_reason == "error"
+    assert "could not be saved" in saved.content
+
+
+@pytest.mark.asyncio
+async def test_storage_failure_stops_more_document_actions_in_same_turn(
+    pipeline_actor, agent_registry, db_session, mock_redis, auth_context,
+):
+    from cyrenza.pipeline.public_stream import project_public_stream
+    from cyrenza.tools.base import ToolResult
+
+    call = {"id": "failed-document", "name": "professional_production", "input": {
+        "instruction": "Produce the recommendation.", "title": "Recommendation", "format": "pdf",
+    }}
+    provider = _stream([("", [call]),
+        ("The document could not be saved because storage is unavailable. The table remains available for review.", None)])
+    requests = []
+
+    async def recorded(**kwargs):
+        requests.append(kwargs)
+        return await provider(**kwargs)
+
+    action = AsyncMock(return_value=ToolResult.error(
+        "Document saving could not be confirmed.", code="document_storage_unavailable"))
+    with (
+        patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=recorded),
+        patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock),
+        patch("cyrenza.tools.professional_production.ProfessionalProductionTool.execute", action),
+    ):
+        frames = [frame async for frame in project_public_stream(run_pipeline(
+            request=ChatRequest(message="Produce the recommendation PDF.", workspace_id="test-ws"),
+            auth=auth_context, registry=agent_registry, db=db_session, redis=mock_redis,
+        ))]
+    assert action.await_count == 1
+    assert len(requests) == 2 and requests[-1]["tools"] is None
+    assert b"document could not be saved" in b"".join(frames)
+    assert next(item for item in _events(frames) if item["event"] == "message_stop")["data"]["stop_reason"] == "error"
+
+
+@pytest.mark.asyncio
+async def test_incomplete_table_basis_stops_document_retries_and_names_missing_input(
+    pipeline_actor, agent_registry, db_session, mock_redis, auth_context,
+):
+    from cyrenza.pipeline.public_stream import project_public_stream
+    from cyrenza.tools.base import ToolResult
+
+    call = {"id": "document-on-incomplete-table", "name": "professional_production", "input": {
+        "instruction": "Produce the comparison recommendation.", "title": "Lender recommendation", "format": "pdf",
+    }}
+    provider = _stream([("", [call]),
+        ("Beta's origination fee has not been supplied. I can show the supported terms, "
+         "but cannot finish the cost comparison or recommendation document until the lender confirms it.", None)])
+    requests = []
+
+    async def recorded(**kwargs):
+        requests.append(kwargs)
+        return await provider(**kwargs)
+
+    action = AsyncMock(return_value=ToolResult.error(
+        "The comparison is not ready for a document: Beta Bank — Origination Fee is required",
+        code="incomplete_basis"))
+    with (
+        patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=recorded),
+        patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock),
+        patch("cyrenza.tools.professional_production.ProfessionalProductionTool.execute", action),
+    ):
+        frames = [frame async for frame in project_public_stream(run_pipeline(
+            request=ChatRequest(message="Compare the proposals and prepare a recommendation PDF.", workspace_id="test-ws"),
+            auth=auth_context, registry=agent_registry, db=db_session, redis=mock_redis,
+        ))]
+    rendered = b"".join(frames)
+    action.assert_awaited_once()
+    assert len(requests) == 2 and requests[-1]["tools"] is None
+    assert b"origination fee has not been supplied" in rendered
+    assert b"document is ready" not in rendered
+    assert any(item["event"] == "warning" and item["data"]["code"] == "work_incomplete"
+               for item in _events(frames))
+    assert next(item for item in _events(frames) if item["event"] == "message_stop")["data"]["stop_reason"] == "error"
+
+
+@pytest.mark.asyncio
+async def test_source_confirmed_missing_tabular_term_stops_same_turn_rework(
+    pipeline_actor, agent_registry, db_session, mock_redis, auth_context,
+):
+    from cyrenza.pipeline.public_stream import project_public_stream
+    from cyrenza.tools.base import ToolResult
+
+    call = {"id": "unconfirmed-fee", "name": "tabular", "input": {
+        "instruction": "Revise the lender comparison using the same source.",
+    }}
+    provider = _stream([("", [call]),
+        ("Beta Bank's origination fee remains unconfirmed in the lender proposal. "
+         "The available comparison is retained, but I cannot finish its ranking or document "
+         "until the lender supplies a confirmed fee.", None)])
+    requests = []
+
+    async def recorded(**kwargs):
+        requests.append(kwargs)
+        return await provider(**kwargs)
+
+    action = AsyncMock(return_value=ToolResult.error(
+        "Beta Bank — Origination Fee: to be confirmed by the lender.",
+        code="incomplete_basis"))
+    with (
+        patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=recorded),
+        patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock),
+        patch("cyrenza.tools.review_tools.TabularAssistantTool.execute", action),
+    ):
+        frames = [frame async for frame in project_public_stream(run_pipeline(
+            request=ChatRequest(message="Compare the proposals and prepare a recommendation.", workspace_id="test-ws"),
+            auth=auth_context, registry=agent_registry, db=db_session, redis=mock_redis,
+        ))]
+    rendered = b"".join(frames)
+    action.assert_awaited_once()
+    assert len(requests) == 2 and requests[-1]["tools"] is None
+    assert b"remains unconfirmed" in rendered
+    assert b"document is ready" not in rendered
+    assert next(item for item in _events(frames) if item["event"] == "message_stop")["data"]["stop_reason"] == "error"
+
+
+@pytest.mark.asyncio
+async def test_domain_action_executes_and_streams_one_working_log_item(
+    agent_registry,
+    db_session,
+    mock_redis,
+    auth_context,
+) -> None:
+    db_session.add_all(
+        [
+            TenantRow(
+                id=auth_context.tenant_id,
+                name="Test Tenant",
+                slug="test-tenant-pipeline",
+            ),
+            UserRow(
+                id=auth_context.user_id,
+                tenant_id=auth_context.tenant_id,
+                email="pipeline-test@cyrenza.com",
+                role="user",
+            ),
+            WorkspaceRow(
+                id="test-ws-001",
+                tenant_id=auth_context.tenant_id,
+                name="Pipeline Workspace",
+                slug="pipeline-workspace",
+                owner_id=auth_context.user_id,
+                is_personal=True,
+            ),
+            WorkspaceMemberRow(
+                id="test-pipeline-member",
+                tenant_id=auth_context.tenant_id,
+                workspace_id="test-ws-001",
+                user_id=auth_context.user_id,
+                role="owner",
+            ),
+        ]
+    )
+    await db_session.commit()
+    mocked = _stream(
+        [
+            ("", [{"id": "context", "name": "deal_context", "input": {"instruction": "List the Deals."}}]),
+            ("There are no Deals in this workspace.", None),
+        ]
+    )
+    request = ChatRequest(message="List Deals.", workspace_id="test-ws-001")
+    with (
+        patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=mocked),
+        patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock),
+    ):
+        frames = [
+            frame
+            async for frame in run_pipeline(
+                request=request,
+                auth=auth_context,
+                registry=agent_registry,
+                db=db_session,
+                redis=mock_redis,
+            )
+        ]
+    parsed = _events(frames)
+    starts = [item for item in parsed if item["event"] == "content_block_start"]
+    assert any(item["data"].get("content_block", {}).get("name") == "deal_context" for item in starts)
+    results = [item for item in parsed if item["event"] == "tool_result"]
+    assert len(results) == 1
+    assert results[0]["data"]["tool_name"] == "deal_context"
+    assert results[0]["data"]["is_error"] is False
+    assert mocked.count() == 2
+
+
+@pytest.mark.asyncio
+async def test_removed_low_level_tool_fails_closed_without_leaking_product_ui(
+    pipeline_actor,
+    agent_registry,
+    db_session,
+    mock_redis,
+    auth_context,
+) -> None:
+    mocked = _stream(
+        [
+            ("", [{"id": "old", "name": "create_artifact", "input": {"title": "x"}}]),
+            ("I cannot create an ungoverned file.", None),
+        ]
+    )
+    request = ChatRequest(message="Create a file.", workspace_id="test-ws")
+    with (
+        patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=mocked),
+        patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock),
+    ):
+        frames = [
+            frame
+            async for frame in run_pipeline(
+                request=request,
+                auth=auth_context,
+                registry=agent_registry,
+                db=db_session,
+                redis=mock_redis,
+            )
+        ]
+    parsed = _events(frames)
+    assert not any(
+        item["event"] == "tool_result" and item["data"].get("tool_name") == "create_artifact" for item in parsed
+    )
+    assert not any(
+        item["event"] == "content_block_start"
+        and item["data"].get("content_block", {}).get("name") == "create_artifact"
+        for item in parsed
+    )
+    assert mocked.count() == 2
+
+
+@pytest.mark.asyncio
+async def test_model_cannot_confirm_authoritative_deal_intake(
+    pipeline_actor,
+    agent_registry,
+    db_session,
+    mock_redis,
+    auth_context,
+) -> None:
+    """A model-invented confirmation fails closed without creating a Deal."""
+    from cyrenza.models import DealIntakeRow, DealRow
+
+    intake = DealIntakeRow(
+        id="assistant-ready-intake",
+        tenant_id=auth_context.tenant_id,
+        workspace_id="test-ws",
+        conversation_id="assistant-confirm-conversation",
+        status="ready_for_confirmation",
+        evidence_mode="none",
+        proposal={
+            "name": "Atlantic Quarter Acquisition",
+            "deal_type": "acquisition",
+            "currency": "ZAR",
+            "target_price": "480000000",
+            "property": {
+                "name": "Atlantic Quarter",
+                "asset_class": "retail",
+                "city": "Cape Town",
+                "gross_leasable_area": "84200",
+                "area_unit": "sqm",
+            },
+        },
+        document_summary={"file_count": 0},
+        attention_items=[],
+        idempotency_key="assistant-confirm-intake-001",
+        created_by_user_id=auth_context.user_id,
+    )
+    db_session.add(intake)
     await db_session.commit()
 
-    _, messages, _ = await load_conversation_history(
-        conv_id, auth_context.tenant_id, db_session,
+    mocked = _stream(
+        [
+            (
+                "",
+                [
+                    {
+                        "id": "confirm-intake",
+                            "name": "deal_context",
+                            "input": {
+                                "instruction": "Confirm this retained Deal context.",
+                                "action": "confirm",
+                                "intake_id": intake.id,
+                            },
+                    }
+                ],
+            ),
+            ("Atlantic Quarter has been created as an acquisition Deal.", None),
+        ]
     )
-
-    # Anthropic shape contract: every tool_use block must be IMMEDIATELY
-    # followed by a user message carrying matching tool_result blocks.
-    assistant_idx = next(i for i, m in enumerate(messages) if m["role"] == "assistant")
-    assistant = messages[assistant_idx]
-    tool_use_ids = [
-        b["id"] for b in assistant["content"]
-        if isinstance(b, dict) and b.get("type") == "tool_use"
-    ]
-    assert tool_use_ids == ["toolu_001", "toolu_002"], (
-        "assistant content should carry tool_use blocks in tool_call order"
-    )
-    follower = messages[assistant_idx + 1]
-    assert follower["role"] == "user", (
-        "tool_use must be immediately followed by a user message of tool_results"
-    )
-    follower_blocks = follower["content"]
-    assert isinstance(follower_blocks, list)
-    follower_ids = [
-        b["tool_use_id"] for b in follower_blocks
-        if isinstance(b, dict) and b.get("type") == "tool_result"
-    ]
-    assert follower_ids == tool_use_ids, (
-        "every tool_use must have a matching tool_result by id, in order"
-    )
-    # And the results carry the persisted content (not a placeholder).
-    assert follower_blocks[0]["content"] == "Found 2 hits"
-    assert follower_blocks[1]["content"] == "content here"
-    assert follower_blocks[0]["is_error"] is False
-
-
-@pytest.mark.asyncio
-async def test_error_produces_error_event(agent_registry, db_session, mock_redis, auth_context):
-    """Verify API errors produce proper error SSE events."""
     request = ChatRequest(
-        message="Test error",
+        message="Create the proposed Atlantic Quarter Deal.",
         workspace_id="test-ws",
-        agent_id="test-analyst",
     )
+    with (
+        patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=mocked),
+        patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock),
+    ):
+        frames = [
+            frame
+            async for frame in run_pipeline(
+                request=request,
+                auth=auth_context,
+                registry=agent_registry,
+                db=db_session,
+                redis=mock_redis,
+            )
+        ]
 
-    async def error_mock(**kwargs):
-        raise Exception("All LLM providers failed. Primary error: Rate limited")
+    parsed = _events(frames)
+    result = next(item for item in parsed if item["event"] == "tool_result")
+    assert result["data"]["tool_name"] == "deal_context"
+    assert result["data"]["is_error"] is True
 
-    with patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=error_mock):
-        events = []
-        async for sse in run_pipeline(
-            request=request,
-            auth=auth_context,
-            registry=agent_registry,
-            db=db_session,
-            redis=mock_redis,
-        ):
-            events.append(sse)
-
-    parsed = _parse_sse_events(events)
-    error_events = [e for e in parsed if e["event"] == "stream_error"]
-    assert len(error_events) >= 1
-
-
-@pytest.mark.asyncio
-async def test_artifact_in_pipeline_stream(agent_registry, db_session, mock_redis, auth_context):
-    """Verify create_artifact tool call produces artifact SSE events.
-
-    This is the Sea Point CMA pattern: message → text → create_artifact → artifact events.
-    """
-    request = ChatRequest(
-        message="Produce a credit analysis report for Acme Corp.",
-        workspace_id="test-ws",
-        agent_id="test-analyst",
-    )
-
-    model = get_model("claude-sonnet-4-6")
-    call_count = 0
-
-    async def multi_round_mock(**kwargs):
-        nonlocal call_count
-        call_count += 1
-        if call_count == 1:
-            # Round 1: text + create_artifact tool call
-            return _make_provider_events(
-                "I'll generate a credit analysis report for Acme Corp.",
-                tool_calls=[{
-                    "id": "tool_art_1",
-                    "name": "create_artifact",
-                    "input": {
-                        "title": "Credit Analysis — Acme Corp",
-                        "format": "csv",
-                        "table_data": {
-                            "headers": ["Metric", "Value", "Rating"],
-                            "rows": [
-                                ["Revenue", "$85M", "Strong"],
-                                ["Debt/EBITDA", "2.9x", "Investment Grade"],
-                            ],
-                        },
-                    },
-                }],
-            ), model, "anthropic"
-        # Round 2: final answer referencing the artifact
-        return _make_provider_events(
-            "The credit analysis report has been generated. Key finding: Acme Corp "
-            "maintains investment-grade metrics with 2.9x Debt/EBITDA."
-        ), model, "anthropic"
-
-    with patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=multi_round_mock):
-        with patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock):
-            with patch("cyrenza.vault.storage.store_artifact", new_callable=AsyncMock) as mock_store:
-                mock_store.return_value = (
-                    "artifacts/test/acme_report.csv",
-                    "/v1/artifacts/art-001/download",
-                )
-                events = []
-                async for sse in run_pipeline(
-                    request=request,
-                    auth=auth_context,
-                    registry=agent_registry,
-                    db=db_session,
-                    redis=mock_redis,
-                ):
-                    events.append(sse)
-
-    parsed = _parse_sse_events(events)
-    event_types = [e["event"] for e in parsed]
-
-    # Must have tool_use content block for create_artifact
-    tool_starts = [
-        e for e in parsed
-        if e["event"] == "content_block_start"
-        and e["data"].get("content_block", {}).get("type") == "tool_use"
-    ]
-    assert any(t["data"]["content_block"]["name"] == "create_artifact" for t in tool_starts)
-
-    # 2026-05-10 — the dedicated artifact_block_start/stop SSE events
-    # were removed. Artifact metadata (artifact_id, title, format,
-    # download_url, etc.) now ships once: it is baked into the
-    # ``create_artifact`` tool_result content (model-visible) and onto
-    # the persisted ``MessageRow.tool_calls`` entry the FE reads on
-    # render. The SSE contract for the FE is just:
-    #   1) a ``tool_use`` content_block_start for ``create_artifact``
-    #      (asserted above)
-    #   2) a ``tool_result`` SSE event for the same tool_use_id with
-    #      ``is_error=false``
-    #   3) a ``content_block_stop`` closing the tool_use block with
-    #      ``tool_name='create_artifact'`` and ``success=true``
-    create_artifact_starts = [
-        t for t in tool_starts
-        if t["data"]["content_block"]["name"] == "create_artifact"
-    ]
-    assert len(create_artifact_starts) == 1, (
-        "Expected exactly one tool_use content_block_start for create_artifact"
-    )
-    tool_use_id = create_artifact_starts[0]["data"]["content_block"]["id"]
-
-    tool_results = [
-        e for e in parsed
-        if e["event"] == "tool_result"
-        and e["data"].get("tool_name") == "create_artifact"
-    ]
-    assert len(tool_results) == 1, "Expected exactly one tool_result for create_artifact"
-    assert tool_results[0]["data"]["tool_use_id"] == tool_use_id
-    assert tool_results[0]["data"]["is_error"] is False, (
-        "create_artifact tool_result must report success"
-    )
-
-    create_artifact_stops = [
-        e for e in parsed
-        if e["event"] == "content_block_stop"
-        and e["data"].get("metadata", {}).get("tool_name") == "create_artifact"
-    ]
-    assert len(create_artifact_stops) == 1, (
-        "Expected exactly one content_block_stop closing the create_artifact tool block"
-    )
-    assert create_artifact_stops[0]["data"]["metadata"]["success"] is True
-
-    # Must complete with final text
-    text_deltas = [
-        e["data"]["delta"]["text"]
-        for e in parsed
-        if e["event"] == "content_block_delta"
-        and e["data"].get("delta", {}).get("type") == "text_delta"
-    ]
-    full_text = "".join(text_deltas)
-    assert "investment-grade" in full_text.lower() or "credit analysis" in full_text.lower()
-
-    # Model was called twice (tool call round + final answer)
-    assert call_count == 2
-
-
-@pytest.mark.asyncio
-async def test_tool_error_recovery(agent_registry, db_session, mock_redis, auth_context):
-    """Pipeline handles tool execution errors gracefully without crashing."""
-    request = ChatRequest(
-        message="Search for recent market data",
-        workspace_id="test-ws",
-        agent_id="test-analyst",
-    )
-
-    model = get_model("claude-sonnet-4-6")
-    call_count = 0
-
-    async def multi_round_mock(**kwargs):
-        nonlocal call_count
-        call_count += 1
-        if call_count == 1:
-            # Round 1: tool call that will fail
-            return _make_provider_events(
-                "Let me search for that.",
-                tool_calls=[{
-                    "id": "tool_search_1",
-                    "name": "web_search",
-                    "input": {"query": "market data 2026"},
-                }],
-            ), model, "anthropic"
-        # Round 2: graceful recovery after tool failure
-        return _make_provider_events(
-            "I was unable to retrieve external data, but based on available information..."
-        ), model, "anthropic"
-
-    with patch("cyrenza.pipeline.stream.stream_with_fallback", side_effect=multi_round_mock):
-        with patch("cyrenza.pipeline.stream.record_usage", new_callable=AsyncMock):
-            with patch(
-                "cyrenza.tools.web_search.WebSearchTool.execute",
-                new_callable=AsyncMock,
-                side_effect=TimeoutError("search timed out"),
-            ):
-                events = []
-                async for sse in run_pipeline(
-                    request=request,
-                    auth=auth_context,
-                    registry=agent_registry,
-                    db=db_session,
-                    redis=mock_redis,
-                ):
-                    events.append(sse)
-
-    parsed = _parse_sse_events(events)
-
-    # Pipeline should still complete (message_stop present)
-    event_types = [e["event"] for e in parsed]
-    assert "message_stop" in event_types
-
-    # Model should have been called at least twice (tool fail → recovery)
-    assert call_count >= 2
+    stored_intake = await db_session.get(DealIntakeRow, intake.id)
+    assert stored_intake.status == "ready_for_confirmation"
+    assert stored_intake.confirmed_deal_id is None
+    assert await db_session.scalar(select(DealRow).where(DealRow.tenant_id == auth_context.tenant_id)) is None
+    assert mocked.count() == 2

@@ -9,7 +9,7 @@ failure paths set ``next_retry_at`` and return, and the "next-tick
 pickup" the old comments referenced never existed.
 
 Safety contract under test: rows that may have a LIVE worker are never
-re-fired (no per-row claim exists in the ingest body), dead-letter and
+re-fired (the ingest body owns an atomic fenced lease), dead-letter and
 attempt-exhausted rows stay manual, and the spawn burst is capped.
 """
 from __future__ import annotations
@@ -32,6 +32,8 @@ async def _seed_pending(
     created_at: datetime | None = None,
     attempts: int = 1,
     max_attempts: int = 3,
+    lease_owner_id: str | None = None,
+    lease_expires_at: datetime | None = None,
 ):
     from cyrenza.models import PendingIngestionRow
 
@@ -47,6 +49,8 @@ async def _seed_pending(
         max_attempts=max_attempts,
         next_retry_at=next_retry_at,
         started_at=started_at,
+        lease_owner_id=lease_owner_id,
+        lease_expires_at=lease_expires_at,
     )
     if created_at is not None:
         row.created_at = created_at
@@ -66,7 +70,7 @@ def _patch_session_factory(db_session):
         async def __aexit__(self, *exc):
             return False
 
-    return patch("cyrenza.db._session_factory", _Factory())
+    return patch("cyrenza.db._worker_session_factory", _Factory())
 
 
 def _capture_spawns():
@@ -120,6 +124,8 @@ async def test_stale_processing_row_is_refired(db_session):
         db_session,
         status="processing",
         started_at=datetime.now(UTC) - timedelta(hours=2),
+        lease_owner_id="dead-worker",
+        lease_expires_at=datetime.now(UTC) - timedelta(minutes=1),
     )
     spawned, spawn_patch = _capture_spawns()
     with _patch_session_factory(db_session), spawn_patch:
@@ -130,12 +136,13 @@ async def test_stale_processing_row_is_refired(db_session):
 
 @pytest.mark.asyncio
 async def test_fresh_processing_row_is_not_raced(db_session):
-    """A processing row inside the staleness window may have a live
-    worker — never double-fire it (no per-row claim exists)."""
+    """An active worker lease is never double-fired."""
     await _seed_pending(
         db_session,
         status="processing",
-        started_at=datetime.now(UTC) - timedelta(minutes=2),
+        started_at=datetime.now(UTC) - timedelta(hours=2),
+        lease_owner_id="live-worker",
+        lease_expires_at=datetime.now(UTC) + timedelta(minutes=10),
     )
     spawned, spawn_patch = _capture_spawns()
     with _patch_session_factory(db_session), spawn_patch:

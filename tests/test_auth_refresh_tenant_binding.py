@@ -47,6 +47,7 @@ async def refresh_test_redis():
     re-export so direct calls in routers reach the mock."""
     fake = AsyncMock()
     fake.exists = AsyncMock(return_value=1)
+    fake.getdel = AsyncMock(return_value="test-user-123")
     fake.delete = AsyncMock(return_value=1)
     fake.setex = AsyncMock(return_value=True)
     fake.get = AsyncMock(return_value=None)

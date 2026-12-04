@@ -5,7 +5,9 @@ Extracted from app.py to avoid circular imports.
 
 from __future__ import annotations
 
+import asyncio
 import re
+from contextlib import aclosing
 from typing import Any
 
 import structlog
@@ -23,12 +25,12 @@ logger = structlog.get_logger(__name__)
 # ---------------------------------------------------------------------------
 
 class SSEResponse(Response):
-    """Streaming SSE response that flushes every event immediately via raw ASGI send().
+    """SSE delivery that sends each yielded frame through raw ASGI send().
 
     Unlike StreamingResponse which can coalesce small chunks, this sends each
     yielded bytes object as its own ``http.response.body`` frame with
-    ``more_body=True``, guaranteeing the client receives every SSE event the
-    instant it's produced — true token-by-token delivery.
+    ``more_body=True``. Transport loss closes this reader deterministically;
+    the Assistant producer has a separate supervised lifetime.
 
     ``extra_headers`` (Phase A1): optional list of ``(name, value)`` byte
     tuples appended to the response. Used to surface ``X-Stream-ID`` so
@@ -54,19 +56,39 @@ class SSEResponse(Response):
             (b"x-accel-buffering", b"no"),
         ]
         headers.extend(self._extra_headers)
-        await send({
-            "type": "http.response.start",
-            "status": self.status_code,
-            "headers": headers,
-        })
-        async for chunk in self.generator:
-            if chunk:
-                await send({
-                    "type": "http.response.body",
-                    "body": chunk if isinstance(chunk, bytes) else chunk.encode(),
-                    "more_body": True,
-                })
-        await send({"type": "http.response.body", "body": b"", "more_body": False})
+        async def deliver():
+            async with aclosing(self.generator):
+                await send({"type": "http.response.start", "status": self.status_code, "headers": headers})
+                async for chunk in self.generator:
+                    if chunk:
+                        await send({
+                            "type": "http.response.body",
+                            "body": chunk if isinstance(chunk, bytes) else chunk.encode(),
+                            "more_body": True,
+                        })
+                await send({"type": "http.response.body", "body": b"", "more_body": False})
+
+        async def disconnected():
+            while True:
+                if (await receive())["type"] == "http.disconnect":
+                    return
+
+        # supervised: request-owned tasks are cancelled and gathered below.
+        delivery = asyncio.create_task(deliver())
+        # supervised: request-owned tasks are cancelled and gathered below.
+        listener = asyncio.create_task(disconnected())
+        try:
+            done, _ = await asyncio.wait({delivery, listener}, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                await task
+        except OSError:
+            # ASGI servers may report a disconnected socket through send().
+            pass
+        finally:
+            for task in (delivery, listener):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(delivery, listener, return_exceptions=True)
 
 
 # ---------------------------------------------------------------------------
@@ -91,9 +113,7 @@ def require_org_role(auth: AuthContext, roles: list[str]):
 
 def require_admin(auth: AuthContext):
     # ``owner`` outranks ``admin`` (full firm-owner privileges) and must pass
-    # every admin gate — e.g. a firm owner seeding firm knowledge or managing
-    # tenants. Excluding it locked owners out of ALL require_admin endpoints
-    # (eval, firm-knowledge admin + seeding, quotas, debug, benchmarks, etc.).
+    # every admin gate, including Firm Intelligence, quotas, and security.
     if auth.role not in ("owner", "admin", "super_admin"):
         raise HTTPException(403, "Admin access required")
 
@@ -164,6 +184,24 @@ async def validate_workspace_access(workspace_id: str, tenant_id: str, session) 
         raise HTTPException(403, "Access denied to workspace")
 
 
+async def list_firm_workspace_ids(*, tenant_id: str, session) -> list[str]:
+    """Return every workspace owned by one firm/tenant.
+
+    Workspaces remain collaboration and source-access boundaries. This helper
+    is intentionally reserved for information that has crossed a governed
+    firm boundary, such as published Firm Standards, final Deal Precedent, and
+    approved Performance Learning. Callers must not use it to bypass access to
+    raw Deals, Vault evidence, conversations, or working material.
+    """
+    from sqlalchemy import select
+
+    from cyrenza.models import WorkspaceRow
+
+    return list((await session.scalars(
+        select(WorkspaceRow.id).where(WorkspaceRow.tenant_id == tenant_id),
+    )).all())
+
+
 async def require_workspace_member(
     workspace_id: str | None,
     auth: AuthContext,
@@ -175,14 +213,14 @@ async def require_workspace_member(
     """Enforce workspace-scoped access — verify caller is a member of the
     workspace at the required role, raising 403/404 on failure.
 
-    Returns the matching ``WorkspaceMemberRow`` (or ``None`` for
-    tenant-admin bypass / workspace owner / no-workspace requests).
+    Returns the matching ``WorkspaceMemberRow`` (or ``None`` for a permitted
+    firm-admin bypass, workspace owner, or no-workspace request).
 
     Authority hierarchy:
 
-      * Tenant ``UserRole.SUPER_ADMIN`` / ``UserRole.ADMIN`` —
-        unconditional bypass (organisational admins need to investigate
-        any workspace in their tenant). Disable with
+      * Tenant ``UserRole.SUPER_ADMIN`` / ``UserRole.ADMIN`` — bypass for
+        shared workspaces only. Personal workspaces remain private to their
+        principal owner. Disable the shared-workspace bypass with
         ``bypass_tenant_admin=False`` for endpoints where even tenant
         admins must be explicit members (e.g. data exports of a single
         workspace's content).
@@ -196,7 +234,7 @@ async def require_workspace_member(
         tenant-scoped access, no workspace gate to apply).
       * Workspace not found OR ``ws.tenant_id != auth.tenant_id`` → 404
         (hides cross-tenant existence; mirrors the G6 pattern).
-      * Personal workspace AND not the owner AND not tenant admin → 403.
+      * Personal workspace AND not the owner → 403.
       * No member row + not owner + not tenant admin → 403.
       * Member exists but role < min_role → 403 with the actual role
         echoed (so the FE can show "you need EDITOR; you have VIEWER").
@@ -215,38 +253,49 @@ async def require_workspace_member(
         WorkspaceRow,
     )
 
-    ws = await session.get(WorkspaceRow, workspace_id)
-    if not ws or ws.tenant_id != auth.tenant_id:
+    ws = await session.scalar(select(WorkspaceRow).where(
+        WorkspaceRow.id == workspace_id, WorkspaceRow.tenant_id == auth.tenant_id,
+    ).execution_options(populate_existing=True))
+    if not ws:
         # 404 hides cross-tenant existence — same pattern as G6.
         raise HTTPException(404, "Workspace not found")
 
-    # Tenant-admin bypass — operational reality: org admins need to be
-    # able to walk into any workspace in their tenant for support /
-    # investigation / compliance review.
-    if bypass_tenant_admin and auth.role in (
-        UserRole.ADMIN.value, UserRole.SUPER_ADMIN.value,
-    ):
-        return None
+    if min_role.lower() != "viewer":
+        from cyrenza.security.purge_lock import require_account_write_access
+
+        try:
+            await require_account_write_access(session, auth.user_id, tenant_id=auth.tenant_id)
+        except PermissionError as exc:
+            raise HTTPException(403, str(exc)) from exc
 
     # Workspace principal owner outranks the member-row role check —
     # they always have OWNER-level authority by definition.
     if ws.owner_id == auth.user_id:
         return None
 
-    # Personal workspaces — only the owner OR a tenant admin (handled
-    # above) can ever access. There are no member rows on personal
-    # workspaces by design.
+    # A personal workspace is a single-user product boundary. Firm admins do
+    # not silently enter it through the ordinary workspace-admin bypass.
+    # Compliance access, if ever required, must use an explicitly privileged
+    # and audited security operation rather than normal product APIs.
     if getattr(ws, "is_personal", False):
         raise HTTPException(403, "Cannot access another user's personal workspace")
+
+    # Tenant-admin bypass applies to shared workspaces only.
+    if bypass_tenant_admin and auth.role in (
+        UserRole.OWNER.value, UserRole.ADMIN.value, UserRole.SUPER_ADMIN.value,
+    ):
+        return None
 
     # Look up the member row.
     member_stmt = (
         select(WorkspaceMemberRow)
         .where(
+            WorkspaceMemberRow.tenant_id == auth.tenant_id,
             WorkspaceMemberRow.workspace_id == workspace_id,
             WorkspaceMemberRow.user_id == auth.user_id,
         )
         .limit(1)
+        .execution_options(populate_existing=True)
     )
     member = (await session.execute(member_stmt)).scalar_one_or_none()
     if member is None:
@@ -265,13 +314,13 @@ async def require_workspace_member(
 async def list_user_visible_workspace_ids(
     *, tenant_id: str, user_id: str, session,
 ) -> list[str]:
-    """Phase H — return every workspace_id in ``tenant_id`` the user can
+    """Return every workspace_id in ``tenant_id`` the user can
     see, by either owning it (covers the personal-workspace default
     case) or being a member of it (covers shared-workspace
     collaboration).
 
     This is the canonical "what's mine to see" filter for any
-    matter / inbox / brief query that's per-user. Tenant-only
+    user-scoped product query. Tenant-only
     filtering would leak across users in the same tenant; this
     function is the workspace-membership clause those queries
     should join through.
@@ -281,19 +330,26 @@ async def list_user_visible_workspace_ids(
     behaviour for a brand-new user without their personal workspace
     set up yet.
     """
-    from sqlalchemy import or_, select
+    from sqlalchemy import and_, or_, select
 
     from cyrenza.models import WorkspaceMemberRow, WorkspaceRow
 
     stmt = (
         select(WorkspaceRow.id)
         .where(WorkspaceRow.tenant_id == tenant_id)
+        .where(WorkspaceRow.is_active.is_(True))
         .where(
             or_(
                 WorkspaceRow.owner_id == user_id,
-                WorkspaceRow.id.in_(
-                    select(WorkspaceMemberRow.workspace_id)
-                    .where(WorkspaceMemberRow.user_id == user_id)
+                and_(
+                    WorkspaceRow.is_personal.is_(False),
+                    WorkspaceRow.id.in_(
+                        select(WorkspaceMemberRow.workspace_id)
+                        .where(
+                            WorkspaceMemberRow.tenant_id == tenant_id,
+                            WorkspaceMemberRow.user_id == user_id,
+                        )
+                    ),
                 ),
             )
         )
@@ -437,27 +493,36 @@ async def log_activity(
     details: dict | None = None,
     db: Any = None,
 ) -> None:
-    """Fire-and-forget activity logging. Never blocks the request."""
+    """Persist an activity entry without creating a second business boundary.
+
+    When the caller supplies its transaction, the audit row is part of that
+    transaction: a flush failure propagates so the whole mutation rolls back
+    cleanly. Swallowing that error would leave SQLAlchemy in a failed state and
+    make later operations fail for an unrelated reason. Best-effort behaviour
+    is reserved for the independent-session path.
+    """
+    from cyrenza.models import ActivityLogRow
+
+    entry = ActivityLogRow(
+        tenant_id=auth.tenant_id,
+        actor_id=auth.user_id,
+        actor_email=auth.email,
+        action=action,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        details=details or {},
+    )
+    if db is not None:
+        db.add(entry)
+        await db.flush()
+        return
+
     try:
-        from cyrenza.models import ActivityLogRow
-        entry = ActivityLogRow(
-            tenant_id=auth.tenant_id,
-            actor_id=auth.user_id,
-            actor_email=auth.email,
-            action=action,
-            resource_type=resource_type,
-            resource_id=resource_id,
-            details=details or {},
-        )
-        if db:
-            db.add(entry)
-            await db.flush()
-        else:
-            from cyrenza.db import _session_factory
-            if _session_factory:
-                async with _session_factory() as session:
-                    session.add(entry)
-                    await session.commit()
+        from cyrenza.db import _session_factory
+        if _session_factory:
+            async with _session_factory() as session:
+                session.add(entry)
+                await session.commit()
     # rationale: utility guard; fall back to default on any lookup failure
     except Exception as e:
         logger.debug("activity_log_failed", action=action, error=str(e))

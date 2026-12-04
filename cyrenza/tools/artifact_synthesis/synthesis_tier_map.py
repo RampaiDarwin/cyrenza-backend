@@ -1,10 +1,7 @@
-"""R3 — per-artifact-type synthesis tier map.
+"""Per-artifact-type synthesis model-tier map.
 
-Pre-R3, every artifact was synthesized at ``expert`` (Opus). For
-most artifact types Sonnet-grade synthesis is sufficient; the
-existing quality-gate retry escalates to a higher tier on failure,
-so Sonnet degrades to Opus gracefully when it isn't enough. This
-mirrors the R2 pattern for the reviewer.
+Most CRE artifacts start at ``advanced`` and escalate on a failed quality
+gate. High-stakes work products are pinned to ``expert``.
 
 The pinned list and default are identical to R2 by design — the
 high-stakes types that need Opus subtlety for REVIEW also need it
@@ -28,20 +25,14 @@ logger = structlog.get_logger(__name__)
 # map on purpose; if one list changes, the other typically should
 # too.
 SYNTHESIS_TIER_BY_TYPE: Final[dict[str, str]] = {
-    "cma": "expert",
-    "contract": "expert",
-    "contract_review": "expert",
-    "investment_memo": "expert",
+    "cre_valuation": "expert",
     "due_diligence": "expert",
-    "financial_analysis": "expert",
-    "legal_memo": "expert",
-    # 2026-07-02 (capability-diagnosis quick win): the lender-facing credit
-    # memo synthesized at the default advanced tier — the ONE deliverable a
-    # bank committee signs must get expert-tier synthesis. Same for the CRE
-    # deal-desk flagship types.
     "credit_memo": "expert",
     "cre_investment_memo": "expert",
     "credit_analysis": "expert",
+    "underwriting_memo": "expert",
+    "valuation": "expert",
+    "lease_abstract": "expert",
 }
 
 DEFAULT_SYNTHESIS_TIER: Final[str] = "advanced"

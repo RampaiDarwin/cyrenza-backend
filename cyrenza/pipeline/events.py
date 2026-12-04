@@ -8,11 +8,11 @@ import json
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 
-class EventType(str, Enum):
+class EventType(StrEnum):
     MESSAGE_START = "message_start"
     CONTENT_BLOCK_START = "content_block_start"
     CONTENT_BLOCK_DELTA = "content_block_delta"
@@ -22,8 +22,6 @@ class EventType(str, Enum):
     PING = "ping"
     SAFETY_WARNING = "safety_warning"
     ERROR = "stream_error"
-    AGENT_ROUTED = "agent_routed"
-    ROUTING_AMBIGUOUS = "routing_ambiguous"
     TOOL_RESULT = "tool_result"
     TOOL_EXECUTING = "tool_executing"
     TOOL_PROGRESS = "tool_progress"
@@ -42,26 +40,15 @@ class EventType(str, Enum):
     # a `chat_review` badge to the just-streamed message without
     # waiting for a conversation reload.
     CHAT_REVIEW_VERDICT = "chat_review_verdict"
-    # Phase D (2026-05-15) — first-class consultation event.
-    # ``delegate_to_agent`` consultations previously appeared as a
-    # tool-call line in the working log; the audit flagged this as
-    # under-marketing Cyrenza's biggest differentiator (multi-agent
-    # collaboration). The new event carries the from/to agents plus
-    # the receiver's structured payload (sub_question, answer_summary,
-    # confidence, caveats) so the FE can render the consultation as a
-    # nested sub-thread under the calling assistant message rather
-    # than a plain "another tool ran" bullet.
-    AGENT_HANDOFF = "agent_handoff"
 
 
-class ContentBlockType(str, Enum):
+class ContentBlockType(StrEnum):
     TEXT = "text"
     THINKING = "thinking"
     TOOL_USE = "tool_use"
-    ARTIFACT = "artifact"
 
 
-class StopReason(str, Enum):
+class StopReason(StrEnum):
     END_TURN = "end_turn"
     MAX_TOKENS = "max_tokens"
     TOOL_USE = "tool_use"
@@ -90,8 +77,6 @@ def message_start(
     conversation_id: str = "",
     thinking_enabled: bool = False,
     request_id: str | None = None,
-    plan_mode: bool = False,
-    plan_phase: str = "off",
     agent_name: str = "",
 ) -> StreamEvent:
     """``agent_name`` (2026-05) is the human-readable name surfaced in the
@@ -115,52 +100,10 @@ def message_start(
     # provided one (always true for real HTTP requests; None in tests).
     if request_id:
         message_payload["request_id"] = request_id
-    # Phase G — Plan Mode flags. Always emitted so the FE can render the
-    # mode badge from the very first event. plan_phase is one of
-    # "off" / "planning" / "executing".
-    message_payload["plan_mode"] = bool(plan_mode)
-    message_payload["plan_phase"] = plan_phase if plan_phase in (
-        "off", "planning", "executing",
-    ) else "off"
     return StreamEvent(
         event_type=EventType.MESSAGE_START,
         stream_id=stream_id,
         data={"message": message_payload},
-    )
-
-
-def routing_ambiguous(
-    stream_id: str,
-    candidates: list[dict],
-    suggested_prompt: str = "This request could be handled by multiple specialists. Which would you like?",
-    timeout_seconds: int = 30,
-    routing_version: str = "",
-) -> StreamEvent:
-    """Emit a routing ambiguity signal so the frontend can surface a
-    disambiguation UI.
-
-    Used when the decision gate lands in the noisy-and-tight region
-    (e.g., top candidate below the accept threshold, multiple agents
-    within the relative-margin band) AND the tenant has no workspace
-    default agent configured. The frontend should:
-
-      1. Render the candidate list as "which perspective do you want?"
-      2. On user pick, re-submit the message with `agent_id` set explicitly
-      3. On timeout (~30s), accept the top candidate anyway (treated as
-         source="ambiguous_fallback" server-side)
-
-    The candidates list is the SAME shape as the one on the agent_routed
-    event, so the frontend can reuse the same renderer.
-    """
-    return StreamEvent(
-        event_type=EventType.ROUTING_AMBIGUOUS,
-        stream_id=stream_id,
-        data={
-            "candidates": candidates,
-            "suggested_prompt": suggested_prompt,
-            "timeout_seconds": timeout_seconds,
-            "routing_version": routing_version[:12] if routing_version else "",
-        },
     )
 
 
@@ -173,6 +116,12 @@ def choice_event(
     default_option_id: str | None = None,
     allow_freeform: bool = False,
     timeout_seconds: int | None = None,
+    action_kind: str | None = None,
+    reason: str | None = None,
+    required_document_kinds: list[str] | None = None,
+    accepted_extensions: list[str] | None = None,
+    multiple: bool = True,
+    target: dict[str, Any] | None = None,
 ) -> StreamEvent:
     """Emit a structured-decision affordance to the FE.
 
@@ -205,9 +154,6 @@ def choice_event(
     automatable / scriptable flows; leave None for interactive use.
 
     Related events:
-      * ``routing_ambiguous`` (line ~118) — the previous template
-        for this pattern. Still fires from the routing layer; choice
-        events are the generalisation.
       * Plan Mode checkpoints — binary approve/revise cases are
         represented in message content today; choice events handle
         structured N-way decisions.
@@ -222,48 +168,12 @@ def choice_event(
             "default_option_id": default_option_id,
             "allow_freeform": bool(allow_freeform),
             "timeout_seconds": timeout_seconds,
-        },
-    )
-
-
-def agent_routed(
-    stream_id: str,
-    agent_id: str,
-    agent_name: str,
-    industry: str,
-    confidence: float,
-    reason: str,
-    source: str,
-    confidence_tier: str = "",
-    candidates: list[dict] | None = None,
-    routing_version: str = "",
-) -> StreamEvent:
-    """Emit routing decision so the frontend knows why this agent was selected.
-
-    Extended in the hardening rollout (April 2026) with:
-      - `confidence_tier`: UI-facing label ("high" | "medium" | "low") —
-        safer than exposing the raw cosine score for UX.
-      - `candidates`: top-5 alternatives (agent_id, score, industry) for
-        UX transparency and debugging.
-      - `routing_version`: SHA256 prefix of the agent YAML routing-relevant
-        fields at decision time; stale decisions can be detected after
-        a hot reload.
-    """
-    return StreamEvent(
-        event_type=EventType.AGENT_ROUTED,
-        stream_id=stream_id,
-        data={
-            "agent_id": agent_id,
-            "agent_name": agent_name,
-            "industry": industry,
-            "routing": {
-                "confidence": round(confidence, 3),
-                "confidence_tier": confidence_tier,
-                "reason": reason,
-                "source": source,
-                "candidates": candidates or [],
-                "routing_version": routing_version[:12] if routing_version else "",
-            },
+            "action_kind": action_kind,
+            "reason": reason,
+            "required_document_kinds": required_document_kinds or [],
+            "accepted_extensions": accepted_extensions or [],
+            "multiple": bool(multiple),
+            "target": target or {},
         },
     )
 
@@ -335,10 +245,10 @@ def message_delta(
     input_tokens: int = 0,
     output_tokens: int = 0,
     citations: list[dict[str, Any]] | None = None,
-    awaiting_checkpoint_confirmation: bool = False,
     model_used: str | None = None,
     provider_used: str | None = None,
     context_manifest: dict[str, Any] | None = None,
+    response_metadata: dict[str, Any] | None = None,
 ) -> StreamEvent:
     """Final message metadata frame.
 
@@ -346,11 +256,6 @@ def message_delta(
     assistant emitted ``[PROV:...]`` markers in its visible text. Each
     citation in the list matches one ``[^N]`` superscript in the text
     deltas so the client can render a source drawer.
-
-    Phase G — Plan Mode: ``awaiting_checkpoint_confirmation`` flags the
-    final turn frame when the assistant halted at a ``## CHECKPOINT``
-    marker mid-execution. The FE renders a confirm/redirect affordance
-    inline so the user can resume the plan with one click.
 
     2026-05-11 — ``model_used`` + ``provider_used`` are the ACTUAL model
     + provider that served the turn, post-fallback. The FE rebinds the
@@ -370,17 +275,17 @@ def message_delta(
     }
     if citations:
         payload["citations"] = citations
-    # M3.4 — the memory-spine manifest rides the final frame so the FE can
-    # render the "Memory used" card immediately on the live turn rather than
+    # The auxiliary-context manifest rides the final frame so the FE can
+    # render context provenance immediately on the live turn rather than
     # only after a conversation reload.
     if context_manifest:
         payload["context_manifest"] = context_manifest
-    if awaiting_checkpoint_confirmation:
-        payload["awaiting_checkpoint_confirmation"] = True
     if model_used:
         payload["model_used"] = model_used
     if provider_used:
         payload["provider_used"] = provider_used
+    if response_metadata:
+        payload["response_metadata"] = response_metadata
     return StreamEvent(
         event_type=EventType.MESSAGE_DELTA,
         stream_id=stream_id,
@@ -454,29 +359,11 @@ def safety_warning(stream_id: str, warning_type: str, message: str) -> StreamEve
     )
 
 
-def _DELETED_artifact_block_factories_2026_05_10() -> None:
-    """The ``artifact_block_start`` and ``artifact_block_stop`` factory
-    functions were removed 2026-05-10 along with their emit sites in
-    ``_tool_execution.py`` and their FE consumers in
-    ``chatStore.ts``. They were a redundant second SSE channel for
-    artifact metadata that was already carried in full on the
-    ``tool_result`` event for the matching ``create_artifact`` call.
-    Two channels meant two state paths; two state paths meant
-    divergence. One channel now.
-
-    The ``ContentBlockType.ARTIFACT`` enum value below is kept only
-    for type-checker compatibility with any pre-existing persisted
-    rows that referenced it. It is no longer emitted.
-    """
-    return None
-
-
 def tool_executing_event(
     stream_id: str,
     tool_use_id: str,
     tool_name: str,
     input_args: dict[str, Any],
-    narration_templates: dict[str, str] | None = None,
 ) -> StreamEvent:
     """Emit the moment a tool actually begins execution.
 
@@ -507,9 +394,7 @@ def tool_executing_event(
         data={
             "tool_use_id": tool_use_id,
             "tool_name": tool_name,
-            "display_label": make_tool_display_label(
-                tool_name, input_args, narration_templates,
-            ),
+            "display_label": make_tool_display_label(tool_name, input_args),
             "started_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         },
     )
@@ -525,8 +410,7 @@ def tool_progress_event(
 ) -> StreamEvent:
     """Phase 7 — intra-tool progress signal for long-running work.
 
-    Tools that take > ~5s (batch_process, vault_analyze_folder,
-    vault_search's multi-step reranking) put events on a bounded queue;
+    Domain actions that take more than a few seconds put events on a bounded queue;
     the stream layer drains the queue alongside execution and yields
     each as a ``tool_progress`` SSE so the FE can swap the spinner for
     a staged progress indicator.
@@ -562,54 +446,15 @@ def tool_result_event(
     execution_time_ms: float,
     output_data: dict[str, Any] | None = None,
     error_message: str | None = None,
-    narration_templates: dict[str, str] | None = None,
     preview_text: str | None = None,
+    presentation: dict[str, Any] | None = None,
 ) -> StreamEvent:
-    """Emit tool result so the frontend can render a compact bullet line.
+    """Build a private execution event with bounded public result projections.
 
-    ``display_label`` mirrors the field on ``tool_executing_event`` — the FE
-    paints a stable bullet through both the running and completed states.
-
-    Phase H.8 wiring fix (2026-05): ``narration_templates`` MUST be
-    threaded through here so the running-state and completed-state
-    bullets render the SAME agent-specific text. The earlier shape
-    propagated narration only on ``tool_executing_event``; when the
-    tool finished, ``tool_result_event`` substituted the generic
-    per-tool default and the FE swap-rendered "Searching the vault for
-    'closing conditions'" → "Searching the vault" mid-flight. Worse,
-    when the FE post-completion render path read ``MessageRow.tool_calls``
-    (no ``display_label`` baked in) it fell all the way back to the
-    humanised tool name (often just "Tool"). Both paths must carry the
-    agent's voice.
-
-    The FE working log is a quick scan of what the agent is doing — ONE
-    line per tool, no results, no timing, no decoration. The agent's
-    prose answer is where the substance lives; the working log just tells
-    the user "here are the searches I ran." This matches the Harvey
-    pattern: searches show up; outcomes show up in the agent's response.
-
-    What is intentionally NOT on this event:
-      * ``input`` / ``output`` — debug-shaped JSON dumps; persisted on
-        ``MessageRow.tool_calls`` and reachable via ``GET /v1/conversations
-        /{cid}/messages/{mid}/tool-results/{tu_id}`` for power-user disclosure.
-      * ``output_summary`` — a one-line result summary. Removed because
-        Harvey-grade working logs don't show outcomes for every tool;
-        outcomes belong in the agent's prose answer. (The
-        ``tool_output_summary`` module that built these was deleted
-        2026-05-10 — it had no callers, just a "maybe future use"
-        comment that never materialised.)
-
-    Error path: ``is_error=true`` is enough — the FE renders the bullet
-    in an error state (greyed out, strikethrough, or "(failed)" suffix).
-    The agent's prose explains what went wrong if it matters.
-
-    Phase D (2026-05-15) — ``preview_text`` is a ≤120-char one-line
-    summary the FE renders as a muted sub-line under the chip, ONLY
-    when the tool produced high-signal output that the user can't
-    infer from the display_label alone (zero-hit vault searches, web
-    search fallback to a different provider, CapIQ → EDGAR fallback,
-    negative-cache short-circuit). Most tools leave it None and the
-    chip stays the minimal Harvey-style bullet.
+    The public stream admits only the deliberate presentation or document.
+    Tool names, display labels, timing and renderer telemetry are internal;
+    they do not create a second narrator or a customer-facing working log.
+    Raw inputs and outputs remain in the private persisted execution record.
     """
     from cyrenza.pipeline.tool_display import make_tool_display_label
     full_size = len(output)
@@ -619,72 +464,35 @@ def tool_result_event(
         "is_error": is_error,
         "execution_time_ms": round(execution_time_ms, 1),
         "full_size_bytes": full_size,
-        "display_label": make_tool_display_label(
-            tool_name, input_args, narration_templates,
-        ),
+        "display_label": make_tool_display_label(tool_name, input_args),
     }
     if preview_text:
         # Hard-cap at 120 chars so a misbehaving tool can't poison the
         # working log with a giant result blob.
         data["preview_text"] = str(preview_text)[:120]
+    if presentation:
+        from cyrenza.pipeline.presentation import normalize_assistant_presentation
+
+        presentation = normalize_assistant_presentation(presentation)
+    if presentation:
+        # This is the only structured tool output sent to the customer-facing
+        # stream. It is authored explicitly by the domain tool; ``output_data``
+        # and raw tool output remain private.
+        data["presentation"] = presentation
+    from cyrenza.pipeline.presentation import normalize_assistant_document
+
+    artifact = normalize_assistant_document(
+        output_data if tool_name == "professional_production" and not is_error else None,
+    )
+    if artifact:
+        # Artifact output is a bounded first-class projection, not raw tool
+        # output. It lets the customer receive the document while the renderer
+        # and its arguments remain private implementation machinery.
+        data["artifact"] = artifact
     return StreamEvent(
         event_type=EventType.TOOL_RESULT,
         stream_id=stream_id,
         data=data,
-    )
-
-
-def agent_handoff_event(
-    stream_id: str,
-    consultation_id: str,
-    from_agent_id: str,
-    to_agent_id: str,
-    *,
-    from_agent_name: str = "",
-    to_agent_name: str = "",
-    sub_question: str = "",
-    answer_summary: str = "",
-    confidence: float | None = None,
-    caveats: list[str] | None = None,
-    evidence_marker_ids: list[str] | None = None,
-    duration_ms: float | None = None,
-    tokens_used: int | None = None,
-    status: str = "completed",
-) -> StreamEvent:
-    """Phase D (2026-05-15) — first-class consultation event.
-
-    Emitted when a ``delegate_to_agent`` consultation completes. The
-    FE renders this as a nested sub-thread under the calling
-    assistant message so multi-agent collaboration shows up as
-    structured handoff rather than "another tool ran". The marker
-    text ``[CONSULT:consultation_id:from:to]`` still flows in the
-    visible body for citation purposes — the event is the
-    structured-affordance counterpart that lets the FE expand the
-    receiver's reasoning chain inline.
-
-    Mirrors ``AgentConsultationRow`` semantics — every field here
-    also persists on the row, so the post-completion render path
-    (conversation reload) can re-build the same sub-thread without
-    re-running the consultation.
-    """
-    return StreamEvent(
-        event_type=EventType.AGENT_HANDOFF,
-        stream_id=stream_id,
-        data={
-            "consultation_id": consultation_id,
-            "from_agent_id": from_agent_id,
-            "to_agent_id": to_agent_id,
-            "from_agent_name": from_agent_name or from_agent_id,
-            "to_agent_name": to_agent_name or to_agent_id,
-            "sub_question": sub_question[:1500],
-            "answer_summary": answer_summary[:1500],
-            "confidence": confidence,
-            "caveats": list(caveats or []),
-            "evidence_marker_ids": list(evidence_marker_ids or []),
-            "duration_ms": duration_ms,
-            "tokens_used": tokens_used,
-            "status": status,
-        },
     )
 
 

@@ -1,13 +1,11 @@
-"""Capability 4 — shared tool base for runtime-connector tools.
+"""Shared tool base for runtime-connector tools.
 
-All three pilot tools (``capiq_query``, ``westlaw_query``,
-``costar_query``) share the same shape: take a query string, look
-up the tenant's credentials, run ``query_paid`` with cost guardrails
-OR ``query_free`` as fallback, return results in the unified
-web-search shape.
+CRE runtime connector tools take a query string, look up the tenant's
+credentials, run ``query_paid`` with cost guardrails OR ``query_free``
+as fallback, and return results in the unified web-search shape.
 
-This base class centralises that logic so each tool file is small
-and provider-specific (connector instance + tool metadata).
+This base class centralises that logic so provider-specific tool files
+stay small.
 """
 
 from __future__ import annotations
@@ -18,6 +16,7 @@ import structlog
 
 from cyrenza.billing.runtime_connector_spend import (
     BudgetExceededError,
+    BudgetUnavailableError,
     check_and_reserve,
 )
 from cyrenza.connectors.runtime import BaseRuntimeConnector, RuntimeQueryResult
@@ -28,13 +27,13 @@ logger = structlog.get_logger(__name__)
 
 
 class RuntimeConnectorTool(BaseTool):
-    """Base class for the three pilot runtime-connector tools.
+    """Internal base for the entitled CRE market-data connector.
 
     Subclasses set:
       * :attr:`connector` — a :class:`BaseRuntimeConnector` instance.
       * :attr:`_name`, :attr:`_description`, :attr:`_connector_id`.
       * :attr:`_input_description` — what the ``query`` field means
-        to this provider (e.g. "company name or ticker" for CapIQ).
+        to this provider.
     """
 
     connector: BaseRuntimeConnector
@@ -95,6 +94,7 @@ class RuntimeConnectorTool(BaseTool):
                 tenant_id=ctx.tenant_id,
                 connector_id=self._connector_id,
                 db=ctx.db,
+                workspace_id=ctx.workspace_id,
             )
         # rationale: runtime connector credential lookup best-effort; missing creds go free-path
         except Exception as e:
@@ -114,6 +114,11 @@ class RuntimeConnectorTool(BaseTool):
                     estimated_cost_usd=self.connector.estimated_cost_per_query_usd,
                     redis=ctx.redis,
                     db=ctx.db,
+                )
+            except BudgetUnavailableError:
+                return ToolResult.error(
+                    "The paid source could not be queried because its spending authorization is temporarily unavailable.",
+                    code=ErrorCode.PROVIDER_TRANSIENT,
                 )
             except BudgetExceededError as e:
                 logger.info(

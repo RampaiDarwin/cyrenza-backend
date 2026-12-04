@@ -1,5 +1,10 @@
 # Cyrenza: The CRE Market, the Stack, and What We Become
 
+> **Historical market research:** This document does not control the current
+> company definition, initial target client, first design-partner assignment,
+> or external claims. Those decisions were locked on 24 August 2026 in
+> [`cyrenza_company_decisions_2026-08-24.md`](./cyrenza_company_decisions_2026-08-24.md).
+
 **A strategy & market paper — v2, 2026-06-27**
 
 > **Sourcing & confidence note.** This paper combines three research passes plus domain
@@ -276,7 +281,7 @@ structurally cannot."
 ### As a product
 - **The deal desk: one concierge, ~6 deep skills.** Drop a deal in, talk to one thing. Behind it:
   normalize the rent roll, abstract the leases, **rebuild + tie out the NOI** (the wedge skill),
-  build the model, write the memo/IC deck, monitor post-close. **Not 160 agents** (the dead
+  build the model, write the memo/IC deck, monitor post-close. **Not a broad multi-vertical fleet** (the retired
   eight-vertical idea), **not Cadastral's 300-workflow sprawl** — focused depth on the deal.
 - **The differentiator the user feels:** the field returns *"the data we extracted, with sources."*
   Cyrenza returns *"here's the real number, here's where the seller's version is wrong, here's what

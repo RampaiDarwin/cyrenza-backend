@@ -348,6 +348,16 @@ class TestNotesInputChannels:
 
 
 class TestBranding:
+    def test_preresolved_vault_logo_bytes_are_embedded(self):
+        from cyrenza.tools.pptx_builder import PPTXBuilder
+
+        b = PPTXBuilder({
+            "company_name": "X",
+            "logo_url": "vault://logo-file",
+            "_logo_bytes": _png_bytes(),
+        })
+        assert b._logo_bytes == _png_bytes()
+
     def test_missing_logo_does_not_fail(self):
         from cyrenza.tools.pptx_builder import PPTXBuilder
 
@@ -383,7 +393,7 @@ class TestBranding:
         pic_shapes = [s for s in content.shapes if s.shape_type == 13]  # MSO_SHAPE_TYPE.PICTURE
         assert pic_shapes, "no picture shape rendered despite logo_url being set"
 
-    def test_local_path_logo(self, tmp_path):
+    def test_local_path_logo_is_rejected(self, tmp_path):
         from cyrenza.tools.pptx_builder import PPTXBuilder
 
         logo = tmp_path / "logo.png"
@@ -400,7 +410,16 @@ class TestBranding:
         prs = _open(data)
         content = prs.slides[2]
         pic_shapes = [s for s in content.shapes if s.shape_type == 13]
-        assert pic_shapes
+        assert not pic_shapes
+
+    def test_private_network_logo_is_rejected(self):
+        from cyrenza.tools.pptx_builder import PPTXBuilder
+
+        b = PPTXBuilder({
+            "company_name": "X",
+            "logo_url": "http://127.0.0.1/internal-logo.png",
+        })
+        assert b._logo_bytes is None
 
     def test_primary_color_applied_to_title_bar(self):
         from cyrenza.tools.pptx_builder import PPTXBuilder

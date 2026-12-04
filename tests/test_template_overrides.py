@@ -33,9 +33,9 @@ class TestResolver:
 
         invalidate_template_cache()
         tpl = await resolve_template_for(
-            "investment_memo", tenant_id=None, db=db_session,
+            "cre_investment_memo", tenant_id=None, db=db_session,
         )
-        assert tpl == TEMPLATES["investment_memo"]
+        assert tpl == TEMPLATES["cre_investment_memo"]
 
     @pytest.mark.asyncio
     async def test_no_row_returns_base(self, db_session):
@@ -47,9 +47,9 @@ class TestResolver:
 
         invalidate_template_cache()
         tpl = await resolve_template_for(
-            "investment_memo", tenant_id="tenant-none", db=db_session,
+            "cre_investment_memo", tenant_id="tenant-none", db=db_session,
         )
-        assert tpl == TEMPLATES["investment_memo"]
+        assert tpl == TEMPLATES["cre_investment_memo"]
 
     @pytest.mark.asyncio
     async def test_replace_policy_overwrites_base(self, db_session):
@@ -62,7 +62,7 @@ class TestResolver:
         invalidate_template_cache()
         db_session.add(TenantTemplateOverrideRow(
             tenant_id="tenant-replace",
-            artifact_type="investment_memo",
+            artifact_type="cre_investment_memo",
             replace_sections=True,
             override_sections=[
                 {"heading": "Custom Alpha", "min_words": 150, "required": True,
@@ -74,7 +74,7 @@ class TestResolver:
         await db_session.commit()
 
         tpl = await resolve_template_for(
-            "investment_memo", tenant_id="tenant-replace", db=db_session,
+            "cre_investment_memo", tenant_id="tenant-replace", db=db_session,
         )
         assert [s.heading for s in tpl] == ["Custom Alpha", "Custom Beta"]
         assert tpl[0].min_words == 150

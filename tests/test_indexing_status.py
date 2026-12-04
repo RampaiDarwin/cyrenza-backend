@@ -30,6 +30,8 @@ async def _seed_file(db_session, *, tenant="t1", ws="w1", user="u1"):
         size_bytes=1024,
         storage_path=f"vault/{tenant}/{ws}/{file_id}/report.pdf",
         owner_id=user,
+        security_status="clean",
+        status="ready",
     )
     db_session.add(file_row)
     pending = PendingIngestionRow(
@@ -61,7 +63,18 @@ def _patch_session_factory(db_session):
         async def __aexit__(self, *exc):
             return False
 
-    return patch("cyrenza.db._session_factory", _Factory())
+    return patch("cyrenza.db._worker_session_factory", _Factory())
+
+
+def _isolated_result(text: str):
+    from cyrenza.vault.parser_boundary import IsolatedTextResult
+
+    return IsolatedTextResult(
+        text=text,
+        extraction_method="digital",
+        ocr_used=False,
+        pages=(),
+    )
 
 
 class TestStatusTransitions:
@@ -70,6 +83,7 @@ class TestStatusTransitions:
         file_row, _ = await _seed_file(db_session)
         assert file_row.indexing_status == "pending"
         assert file_row.is_indexed is False
+        assert file_row.security_status == "clean"
 
     @pytest.mark.asyncio
     async def test_transitions_to_indexed_on_success(self, db_session):
@@ -79,8 +93,10 @@ class TestStatusTransitions:
 
         with _patch_session_factory(db_session), \
              patch(
-                "cyrenza.vault.reader.read_file_content",
-                new=AsyncMock(return_value="real extracted content " * 50),
+                "cyrenza.vault.parser_boundary.extract_text_isolated",
+                new=AsyncMock(return_value=_isolated_result(
+                    "real extracted content " * 50,
+                )),
              ), \
              patch(
                 "cyrenza.rag.ingestion.ingest_document",
@@ -105,14 +121,16 @@ class TestStatusTransitions:
         ``dead_letter`` so the admin DLQ surfaces it with the error
         detail rather than silently sitting at ``failed``."""
         from cyrenza.vault.ingestion_task import ingest_vault_file
-        from cyrenza.vault.reader import VaultReadError
+        from cyrenza.vault.parser_boundary import ParserBoundaryError
 
         _, pending = await _seed_file(db_session)
 
         with _patch_session_factory(db_session), \
              patch(
-                "cyrenza.vault.reader.read_file_content",
-                new=AsyncMock(side_effect=VaultReadError("extract_failed_pdf: bogus")),
+                "cyrenza.vault.parser_boundary.extract_text_isolated",
+                new=AsyncMock(side_effect=ParserBoundaryError(
+                    "extract_failed_pdf: bogus",
+                )),
              ):
             await ingest_vault_file(pending.id)
 
@@ -135,8 +153,8 @@ class TestStatusTransitions:
 
         with _patch_session_factory(db_session), \
              patch(
-                "cyrenza.vault.reader.read_file_content",
-                new=AsyncMock(return_value="    "),  # empty-ish
+                "cyrenza.vault.parser_boundary.extract_text_isolated",
+                new=AsyncMock(return_value=_isolated_result("    ")),
              ):
             await ingest_vault_file(pending.id)
 
@@ -160,8 +178,10 @@ class TestStatusTransitions:
 
         with _patch_session_factory(db_session), \
              patch(
-                "cyrenza.vault.reader.read_file_content",
-                new=AsyncMock(return_value="real content " * 50),
+                "cyrenza.vault.parser_boundary.extract_text_isolated",
+                new=AsyncMock(return_value=_isolated_result(
+                    "real content " * 50,
+                )),
              ), \
              patch(
                 "cyrenza.rag.ingestion.ingest_document",

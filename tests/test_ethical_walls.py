@@ -8,8 +8,6 @@ Covers:
     - user on neither side → empty set
     - inactive walls ignored
     - tenant isolation — another tenant's walls never contribute
-  * Memory recall honours wall exclusions end-to-end (cross-matter
-    leak prevented).
   * Vault ACL honours wall exclusions via
     ``apply_vault_acl_with_walls``.
   * Admin CRUD: POST validates sides, requires both sides non-empty,
@@ -23,8 +21,6 @@ import uuid
 import pytest
 from sqlalchemy import select
 
-from cyrenza.memory.recall import recall_memories
-from cyrenza.memory.store import store_memory
 from cyrenza.models import (
     TenantRow,
     UserRow,
@@ -65,7 +61,7 @@ async def _make_wall(
     db_session,
     *,
     tenant_id: str = TENANT,
-    entity_type: str = "matter",
+    entity_type: str = "deal",
     side_a_users: list[str],
     side_a_entities: list[str],
     side_b_users: list[str],
@@ -100,15 +96,15 @@ async def test_user_on_side_a_gets_side_b_excluded(db_session):
     await _make_wall(
         db_session,
         side_a_users=[USER_A],
-        side_a_entities=["matter-alpha"],
+        side_a_entities=["deal-alpha"],
         side_b_users=[USER_B],
-        side_b_entities=["matter-helios"],
+        side_b_entities=["deal-helios"],
     )
     excluded = await excluded_entity_ids_for_user(
         user_id=USER_A, tenant_id=TENANT,
-        entity_type="matter", db=db_session,
+        entity_type="deal", db=db_session,
     )
-    assert excluded == frozenset({"matter-helios"})
+    assert excluded == frozenset({"deal-helios"})
 
 
 @pytest.mark.asyncio
@@ -116,14 +112,14 @@ async def test_user_on_side_b_gets_side_a_excluded(db_session):
     await _seed_tenants_users(db_session)
     await _make_wall(
         db_session,
-        side_a_users=[USER_A], side_a_entities=["matter-alpha"],
-        side_b_users=[USER_B], side_b_entities=["matter-helios"],
+        side_a_users=[USER_A], side_a_entities=["deal-alpha"],
+        side_b_users=[USER_B], side_b_entities=["deal-helios"],
     )
     excluded = await excluded_entity_ids_for_user(
         user_id=USER_B, tenant_id=TENANT,
-        entity_type="matter", db=db_session,
+        entity_type="deal", db=db_session,
     )
-    assert excluded == frozenset({"matter-alpha"})
+    assert excluded == frozenset({"deal-alpha"})
 
 
 @pytest.mark.asyncio
@@ -131,12 +127,12 @@ async def test_user_on_neither_side_gets_empty_exclusion(db_session):
     await _seed_tenants_users(db_session)
     await _make_wall(
         db_session,
-        side_a_users=[USER_A], side_a_entities=["matter-alpha"],
-        side_b_users=[USER_B], side_b_entities=["matter-helios"],
+        side_a_users=[USER_A], side_a_entities=["deal-alpha"],
+        side_b_users=[USER_B], side_b_entities=["deal-helios"],
     )
     excluded = await excluded_entity_ids_for_user(
         user_id=USER_NEUTRAL, tenant_id=TENANT,
-        entity_type="matter", db=db_session,
+        entity_type="deal", db=db_session,
     )
     assert excluded == frozenset()
 
@@ -146,13 +142,13 @@ async def test_inactive_walls_are_ignored(db_session):
     await _seed_tenants_users(db_session)
     await _make_wall(
         db_session,
-        side_a_users=[USER_A], side_a_entities=["matter-alpha"],
-        side_b_users=[USER_B], side_b_entities=["matter-helios"],
+        side_a_users=[USER_A], side_a_entities=["deal-alpha"],
+        side_b_users=[USER_B], side_b_entities=["deal-helios"],
         active=False,
     )
     excluded = await excluded_entity_ids_for_user(
         user_id=USER_A, tenant_id=TENANT,
-        entity_type="matter", db=db_session,
+        entity_type="deal", db=db_session,
     )
     assert excluded == frozenset()
 
@@ -164,12 +160,12 @@ async def test_walls_are_tenant_isolated(db_session):
     await _make_wall(
         db_session,
         tenant_id=OTHER_TENANT,
-        side_a_users=[USER_A], side_a_entities=["matter-alpha"],
-        side_b_users=[USER_B], side_b_entities=["matter-helios"],
+        side_a_users=[USER_A], side_a_entities=["deal-alpha"],
+        side_b_users=[USER_B], side_b_entities=["deal-helios"],
     )
     excluded = await excluded_entity_ids_for_user(
         user_id=USER_A, tenant_id=TENANT,  # not OTHER_TENANT
-        entity_type="matter", db=db_session,
+        entity_type="deal", db=db_session,
     )
     assert excluded == frozenset()
 
@@ -190,24 +186,24 @@ async def test_multiple_walls_union_exclusions(db_session):
     )
     excluded = await excluded_entity_ids_for_user(
         user_id=USER_A, tenant_id=TENANT,
-        entity_type="matter", db=db_session,
+        entity_type="deal", db=db_session,
     )
     assert excluded == frozenset({"m-2", "m-4"})
 
 
 @pytest.mark.asyncio
 async def test_walls_scoped_to_entity_type(db_session):
-    """A wall for matters doesn't affect deal queries."""
+    """A wall for deals doesn't affect property queries."""
     await _seed_tenants_users(db_session)
     await _make_wall(
         db_session,
-        entity_type="matter",
-        side_a_users=[USER_A], side_a_entities=["matter-alpha"],
-        side_b_users=[USER_B], side_b_entities=["matter-helios"],
+        entity_type="deal",
+        side_a_users=[USER_A], side_a_entities=["deal-alpha"],
+        side_b_users=[USER_B], side_b_entities=["deal-helios"],
     )
     excluded = await excluded_entity_ids_for_user(
         user_id=USER_A, tenant_id=TENANT,
-        entity_type="deal", db=db_session,  # different entity_type
+        entity_type="property", db=db_session,
     )
     assert excluded == frozenset()
 
@@ -221,60 +217,6 @@ def test_user_is_walled_from_predicate():
         user_id="u", entity_id="m-z",
         excluded=frozenset({"m-x", "m-y"}),
     ) is False
-
-
-# ---------------------------------------------------------------------------
-# Memory recall integration — end-to-end wall enforcement.
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_memory_recall_drops_walled_matter(db_session):
-    """User on side A queries matter-alpha → gets matter-alpha + unscoped
-    memories, NEVER matter-helios even when Weaviate would otherwise
-    return it."""
-    await _seed_tenants_users(db_session)
-    await _make_wall(
-        db_session,
-        side_a_users=[USER_A], side_a_entities=["matter-alpha"],
-        side_b_users=[USER_B], side_b_entities=["matter-helios"],
-    )
-
-    # Seed three memories: alpha, helios, unscoped.
-    await store_memory(
-        tenant_id=TENANT, user_id=USER_A, workspace_id=WORKSPACE,
-        content="matter-alpha strategy note on change-of-control",
-        entity_type="matter", entity_id="matter-alpha",
-        db=db_session,
-    )
-    # Note: matter-helios memory written as USER_A's memory for test
-    # simplicity — the wall should still exclude it because the WALL
-    # filters by entity_id, not by authorship.
-    await store_memory(
-        tenant_id=TENANT, user_id=USER_A, workspace_id=WORKSPACE,
-        content="matter-helios adversarial analysis change-of-control",
-        entity_type="matter", entity_id="matter-helios",
-        db=db_session,
-    )
-    await store_memory(
-        tenant_id=TENANT, user_id=USER_A, workspace_id=WORKSPACE,
-        content="firm-wide policy change-of-control review cadence",
-        db=db_session,  # unscoped
-    )
-    await db_session.flush()
-
-    results = await recall_memories(
-        tenant_id=TENANT, user_id=USER_A,
-        query="change of control",
-        db=db_session,
-        entity_type="matter", entity_id="matter-alpha",
-    )
-    contents = sorted(r.content for r in results)
-    assert any("matter-alpha" in c for c in contents)
-    assert any("firm-wide policy" in c for c in contents)
-    assert not any("matter-helios" in c for c in contents), (
-        "Walled matter leaked into recall — ethical-wall enforcement failed"
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -295,14 +237,14 @@ async def test_vault_acl_with_walls_drops_walled_files(db_session):
     await _seed_tenants_users(db_session)
     await _make_wall(
         db_session,
-        side_a_users=[USER_A], side_a_entities=["matter-alpha"],
-        side_b_users=[USER_B], side_b_entities=["matter-helios"],
+        side_a_users=[USER_A], side_a_entities=["deal-alpha"],
+        side_b_users=[USER_B], side_b_entities=["deal-helios"],
     )
 
-    # Seed vault files for both matters + one unscoped.
+    # Seed vault files for both deals + one unscoped.
     for file_id, etype, eid in (
-        ("f-alpha", "matter", "matter-alpha"),
-        ("f-helios", "matter", "matter-helios"),
+        ("f-alpha", "deal", "deal-alpha"),
+        ("f-helios", "deal", "deal-helios"),
         ("f-unscoped", None, None),
     ):
         db_session.add(VaultFileRow(
@@ -318,7 +260,7 @@ async def test_vault_acl_with_walls_drops_walled_files(db_session):
     stmt = select(VaultFileRow)
     stmt, py_filter = await apply_vault_acl_with_walls(
         stmt, auth, db_session,
-        entity_type="matter", entity_id="matter-alpha",
+        entity_type="deal", entity_id="deal-alpha",
     )
     rows = [
         r for r in (await db_session.execute(stmt)).scalars().all()

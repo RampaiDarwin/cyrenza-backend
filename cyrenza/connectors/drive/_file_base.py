@@ -25,8 +25,10 @@ from __future__ import annotations
 
 import logging
 import re
+from abc import abstractmethod
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from cyrenza.connectors.base import BaseConnector, ConnectorContext
 from cyrenza.knowledge.policies import FirmKnowledgeClass
@@ -96,8 +98,6 @@ def classify_file_ownership(
     """
     firm_set = {d.strip().lower() for d in firm_domains if d}
     owner_dom = _domain_of(owner_email)
-    shared_dom = _domain_of(shared_by_email)
-
     if owner_dom and owner_dom in firm_set:
         return FileOwnership(direction="firm_owned", owner_domain=owner_dom)
     if owner_dom and owner_dom not in firm_set:
@@ -165,7 +165,7 @@ class FileConnectorBase(BaseConnector):
 
     Subclasses implement:
 
-      * ``connector_type`` / ``display_name`` / ``industries``
+      * ``connector_type`` / ``display_name``
         — connector metadata.
       * ``authenticate`` / ``test_connection`` /
         ``list_resources`` — provider-specific API integration.
@@ -184,15 +184,6 @@ class FileConnectorBase(BaseConnector):
       5. Tracks per-class counts in ``SyncResult.source_metadata``.
     """
 
-    @property
-    def industries(self) -> list[str]:
-        """File storage is universal across industries."""
-        return [
-            "legal", "finance", "insurance", "consulting",
-            "marketing", "business", "commercial_real_estate",
-            "residential_real_estate",
-        ]
-
     async def get_firm_domains(self, ctx: ConnectorContext) -> set[str]:
         """Default firm-domain resolution: the OAuth user's email."""
         user_email = await self._authenticated_user_email(ctx)
@@ -209,17 +200,15 @@ class FileConnectorBase(BaseConnector):
         ``unknown`` for every file."""
         return None
 
-    async def _fetch_files(
+    @abstractmethod
+    def _fetch_files(
         self, ctx: ConnectorContext,
         *,
-        since: object | None = None,
+        since: datetime | None = None,
         resource_ids: list[str] | None = None,
     ) -> AsyncIterator[NormalisedFile]:
-        """Yield NormalisedFile objects. ABSTRACT — subclasses
-        override with provider-specific pagination + download."""
-        raise NotImplementedError
-        if False:  # pragma: no cover
-            yield None
+        """Yield files with provider-specific pagination and download."""
+        ...
 
     async def sync(
         self, ctx: ConnectorContext, options: object,
@@ -230,6 +219,7 @@ class FileConnectorBase(BaseConnector):
         firm_domains = await self.get_firm_domains(ctx)
         per_class_counts: dict[str, int] = {}
         per_direction_counts: dict[str, int] = {}
+        imported_files: list[dict[str, object]] = []
 
         since = getattr(options, "since", None)
         resource_ids = getattr(options, "resource_ids", None) or None
@@ -257,11 +247,19 @@ class FileConnectorBase(BaseConnector):
                         f"_connectors/{self.connector_type}/"
                         + (f.folder_path or "files").strip("/")
                     ),
+                    source_reference=f.file_id,
+                    source_path=f.folder_path,
                     firm_knowledge_class=cls,
                 )
                 result.files_synced += 1
                 result.total_bytes += len(f.content_bytes)
                 result.file_ids.append(file_id)
+                imported_files.append({
+                    "vault_file_id": file_id,
+                    "source_reference": f.file_id,
+                    "source_path": f.folder_path,
+                    "metadata": dict(f.metadata or {}),
+                })
             # rationale: per-file failure shouldn't sink the batch;
             # error logged + count incremented.
             except Exception as e:
@@ -282,6 +280,7 @@ class FileConnectorBase(BaseConnector):
             "firm_domains": sorted(firm_domains),
             "per_class_counts": per_class_counts,
             "per_direction_counts": per_direction_counts,
+            "imported_files": imported_files,
         }
         result.resources_synced = ["files"]
         return result

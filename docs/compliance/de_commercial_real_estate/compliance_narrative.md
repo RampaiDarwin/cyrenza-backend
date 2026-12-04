@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # Cyrenza — Konformität für deutsche Gewerbeimmobilien-Akteure (Investoren, Asset Manager, Makler, Property Manager)
 
 **Status:** ENTWURF (vor Verteilung an Kunden durch deutschen
@@ -32,8 +34,8 @@ durch zehn Spezialagenten abgedeckt (CRE Acquisition, CRE
 Underwriting, CRE Asset Management, Investment Memorandum, Lease
 Abstraction, Tenant Credit Analysis, Property Valuation, Market
 Analysis, Capital Markets Advisory, Portfolio Strategy), unter
-Aufsicht des spezialisierten Reviewer-Agenten
-`system-reviewer-commercial-re`.
+Aufsicht des spezialisierten Professional-output review serviceen
+`cre-professional-output-review`.
 
 **Regulatorische und berufliche Bezugsrahmen:**
 
@@ -107,7 +109,7 @@ Geltungsbereich:
 entwürfe (LOI, Term Sheets, Vorverträge, Kaufvertragsmanuskripte)
 sind reine **Dokumenten-Vorbereitung** — die rechtsverbindliche
 Beurkundung erfolgt durch einen unabhängigen Notar. Der spezialisierte
-Reviewer-Agent `system-reviewer-commercial-re` markiert jedes
+Professional-output review service `cre-professional-output-review` markiert jedes
 Memo, das die Beurkundungspflicht übersieht, als **blocking issue**.
 
 ### 2.3 Auflassungsvormerkung-Praxis
@@ -671,7 +673,7 @@ managers; developers; long-term holders.
   brokerage; share-deal structuring heavily restricted post-2021
 * Schriftform compliance is the single most important lease-
   underwriting issue for German commercial property
-* Specialist reviewer agent `system-reviewer-commercial-re`
+* CRE professional-output review service `cre-professional-output-review`
   enforces DE-specific blocking / major issues at synthesis time
 
 **Posture:**

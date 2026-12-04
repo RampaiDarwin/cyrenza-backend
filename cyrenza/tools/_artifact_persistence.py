@@ -12,6 +12,7 @@ refactors stay safe when the shape evolves.
 
 from __future__ import annotations
 
+import hashlib
 from datetime import UTC, datetime
 from typing import Any
 
@@ -45,9 +46,8 @@ async def persist_artifact(
     handled by the FastAPI dependency).
 
     Phase B (2026-05-15) extended persistence from vault + web only
-    to all six registered marker types: PROV (vault), WEB, FACT,
-    CONSULT, FIRM, and the three domain-native providers (CAPIQ,
-    WESTLAW, COSTAR). Each row carries ``source_type`` so downstream
+    to registered marker types: PROV (vault), WEB, FACT,
+    CONSULT, FIRM, and the CRE domain-native provider COSTAR. Each row carries ``source_type`` so downstream
     consumers can filter, and ``provenance_detail`` JSONB so per-
     type metadata can evolve without column churn.
 
@@ -58,14 +58,12 @@ async def persist_artifact(
     """
     from cyrenza.models import ArtifactProvenanceRow, ArtifactRow
     from cyrenza.tools.artifact_synthesis.provenance import (
-        SOURCE_TYPE_CAPIQ,
         SOURCE_TYPE_CONSULTATION,
         SOURCE_TYPE_COSTAR,
         SOURCE_TYPE_FACT,
         SOURCE_TYPE_FIRM_PRIOR,
         SOURCE_TYPE_VAULT,
         SOURCE_TYPE_WEB,
-        SOURCE_TYPE_WESTLAW,
         parse_provenance,
     )
 
@@ -74,6 +72,8 @@ async def persist_artifact(
         id=artifact_id,
         tenant_id=ctx.tenant_id,
         conversation_id=ctx.conversation_id,
+        workspace_id=getattr(ctx, "workspace_id", None),
+        deal_id=ctx.deal_id,
         message_id=ctx.message_id,
         title=title,
         format=fmt,
@@ -107,8 +107,23 @@ async def persist_artifact(
         review_issues=review_issues_payload,
         review_retry_count=review_retry_count_value,
     )
-    if metadata is not None:
-        artifact.metadata_ = metadata
+    from cyrenza.security.derived_access import evidence_references
+    from cyrenza.vault.storage import artifact_storage_receipt
+
+    references = set(evidence_references(getattr(ctx, "tool_results_this_turn", {}) or {}))
+    references.update(("vault", identifier) for identifier in (getattr(ctx, "vault_file_ids", ()) or ()))
+    if getattr(ctx, "active_surface", None) == "tabular" and getattr(ctx, "active_component_id", None):
+        references.add(("tabular", ctx.active_component_id))
+    references.discard(("artifact", artifact_id))
+
+    artifact.metadata_ = {
+        **(metadata or {}),
+        "storage_receipt": artifact_storage_receipt(),
+        "content_sha256": hashlib.sha256(file_bytes).hexdigest(),
+        # Access inheritance is conservative even when a draft omits a visible
+        # citation. It does not claim every input supports every assertion.
+        "_authorization_references": sorted(references),
+    }
     # Connected-spine moat: persist the canonical figure register so the deal's
     # deliverables can be cross-reconciled (cross_deliverable_tie_out). Stored
     # under metadata_['figure_register']; best-effort — never block persistence.
@@ -122,16 +137,13 @@ async def persist_artifact(
         # Deal-entity stamp: lets cross-deliverable tie-out confirm two
         # deliverables are the SAME deal (not just the same deal room), which
         # promotes a divergence from advisory to blocking.
-        _deal_id = getattr(ctx, "_phase_h_entity_id", None)
+        _deal_id = ctx.deal_id
         if _register or _deal_id:
             _md = dict(artifact.metadata_ or {})
             if _register:
                 _md["figure_register"] = _register
             if _deal_id:
-                _md["deal_entity"] = {
-                    "type": getattr(ctx, "_phase_h_entity_type", None),
-                    "id": _deal_id,
-                }
+                _md["deal_entity"] = {"type": "deal", "id": _deal_id}
             artifact.metadata_ = _md
     # rationale: register persistence is best-effort; the artifact must still persist
     except Exception:
@@ -204,7 +216,7 @@ async def persist_artifact(
         # T11.P5 — structured facts from Serper knowledgeGraph /
         # answerBox / aggregations. The fact_id + source_id + kind
         # triple already identifies the fact; provenance_detail
-        # holds those plus any joined text from this turn's web_search
+        # holds those plus any joined text from this turn's market evidence
         # results when the fact_id matches.
         fact_join = _build_fact_join_map(ctx)
         for fact_rec in pmap.fact_records:
@@ -260,13 +272,13 @@ async def persist_artifact(
 
         # --- FIRM (Phase B) --------------------------------------------
         # Verification-Before-Denial — citations to prior firm-generated
-        # artifacts retrieved via firm_knowledge_check. The cited
+        # artifacts retrieved via Firm Intelligence. The cited
         # artifact_id maps to an ArtifactRow within the same tenant.
         firm_join = await _build_firm_join_map(ctx, pmap.firm_records)
         for firm_rec in pmap.firm_records:
             detail = {
                 "artifact_id": firm_rec.artifact_id,
-                "matter_id_or_topic": firm_rec.matter_id_or_topic,
+                "deal_id_or_topic": firm_rec.deal_id_or_topic,
             }
             joined = firm_join.get(firm_rec.artifact_id)
             if joined:
@@ -286,15 +298,9 @@ async def persist_artifact(
                 provenance_detail=detail,
             ))
 
-        # --- Domain-native: CAPIQ / WESTLAW / COSTAR (Phase B) --------
-        # Capability 4 — domain-data-provider citations. The
-        # ``provenance_detail`` includes the provider discriminator
-        # so a single SQL filter on ``source_type`` distinguishes
-        # CapIQ from Westlaw from CoStar.
+        # --- CRE domain-native: COSTAR --------------------------------
         domain_join = _build_domain_join_map(ctx)
         _domain_loops = (
-            (pmap.capiq_records, SOURCE_TYPE_CAPIQ, "capiq"),
-            (pmap.westlaw_records, SOURCE_TYPE_WESTLAW, "westlaw"),
             (pmap.costar_records, SOURCE_TYPE_COSTAR, "costar"),
         )
         for records, source_type, provider in _domain_loops:
@@ -382,10 +388,7 @@ def _build_web_detail(
         "trust_tier": trust_tier,
     }
     try:
-        join_rows = (
-            ctx.tool_results_this_turn.get("web_search", [])
-            + ctx.tool_results_this_turn.get("web_fetch_url", [])
-        )
+        join_rows = ctx.tool_results_this_turn.get("market_data", [])
         for row in join_rows:
             if (row.get("url_hash") or "") != web_rec.url_hash:
                 continue
@@ -410,8 +413,8 @@ def _build_web_detail(
 def _build_fact_join_map(ctx) -> dict[str, dict[str, Any]]:
     """Phase B — fact_id → enrichment dict join.
 
-    Walks ``ctx.tool_results_this_turn['web_search']`` for any
-    knowledgeGraph / answerBox entries that carry a ``fact_id``. The
+    Walks ``ctx.tool_results_this_turn['market_data']`` for structured
+    knowledge-graph or answer-box evidence carrying a ``fact_id``. The
     fact_id is computed from the canonical fact text at search time
     (see :func:`compute_fact_id`) so the marker's fact_id matches.
 
@@ -420,7 +423,7 @@ def _build_fact_join_map(ctx) -> dict[str, dict[str, Any]]:
     """
     out: dict[str, dict[str, Any]] = {}
     try:
-        rows = (ctx.tool_results_this_turn or {}).get("web_search", [])
+        rows = (ctx.tool_results_this_turn or {}).get("market_data", [])
         for row in rows:
             if not isinstance(row, dict):
                 continue
@@ -553,20 +556,14 @@ async def _build_firm_join_map(
 def _build_domain_join_map(ctx) -> dict[tuple[str, str], dict[str, Any]]:
     """Phase B — (provider, resource_id) → tool-result enrichment.
 
-    Walks ``ctx.tool_results_this_turn`` for capiq_query /
-    westlaw_query / costar_query results and indexes them by
-    (provider, resource_id) so a CAPIQ marker citing AAPL can pull
-    the company name from the original tool result, a Westlaw marker
-    can attach the case caption, etc.
+    Walks ``ctx.tool_results_this_turn`` for market-data results and
+    indexes them by (provider, resource_id) so a COSTAR marker can pull
+    property metadata from the original tool result.
     """
     out: dict[tuple[str, str], dict[str, Any]] = {}
     try:
         tool_results = ctx.tool_results_this_turn or {}
-        _providers = (
-            ("capiq", "capiq_query"),
-            ("westlaw", "westlaw_query"),
-            ("costar", "costar_query"),
-        )
+        _providers = (("costar", "market_data"),)
         for provider, tool_name in _providers:
             for row in tool_results.get(tool_name, []) or []:
                 if not isinstance(row, dict):

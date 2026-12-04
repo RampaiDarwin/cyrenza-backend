@@ -1,4 +1,13 @@
-# Cyrenza Infrastructure Charter (FIRMED)
+# Cyrenza Infrastructure Charter (Historical AWS Target)
+
+> **Authority notice (2026-07-28):** This document records a prior
+> founder-approved AWS target. It is not deployed reality and is not the
+> current authoritative architecture. It conflicts with the GCP Terraform
+> currently present in the repository. Use
+> [`README.md`](./README.md) and
+> [`deployment_and_operations.md`](./deployment_and_operations.md) until Phase
+> 0 selects one production cloud and this document is either replaced or
+> re-approved.
 
 > **Status: FIRMED 2026-06-16, founder-approved.** This is the locked
 > reference for Cyrenza's infrastructure. It exists to STOP the churn

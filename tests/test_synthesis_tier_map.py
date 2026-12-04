@@ -28,13 +28,14 @@ def test_pinned_high_stakes_types_stay_expert():
     """Same pin list as R2 — high-stakes types keep Opus for
     synthesis too. Drift between the two maps is a warning sign."""
     for t in (
-        "cma",
-        "contract",
-        "contract_review",
-        "investment_memo",
+        "cre_valuation",
         "due_diligence",
-        "financial_analysis",
-        "legal_memo",
+        "credit_memo",
+        "cre_investment_memo",
+        "credit_analysis",
+        "underwriting_memo",
+        "valuation",
+        "lease_abstract",
     ):
         assert SYNTHESIS_TIER_BY_TYPE.get(t) == "expert"
         assert resolve_synthesis_tier(t) == "expert"
@@ -60,9 +61,9 @@ def test_empty_and_none_fallback_to_default():
 def test_json_override_wins_over_compiled_map():
     """Ops retuning via JSON override replaces compiled defaults."""
     fake = MagicMock()
-    fake.synthesis_tier_map = '{"cma": "advanced", "memo": "expert"}'
+    fake.synthesis_tier_map = '{"cre_valuation": "advanced", "memo": "expert"}'
     with patch("cyrenza.config.get_settings", return_value=fake):
-        assert resolve_synthesis_tier("cma") == "advanced"
+        assert resolve_synthesis_tier("cre_valuation") == "advanced"
         assert resolve_synthesis_tier("memo") == "expert"
 
 
@@ -71,7 +72,7 @@ def test_malformed_override_falls_back_to_compiled_map():
     fake = MagicMock()
     fake.synthesis_tier_map = "{broken json"
     with patch("cyrenza.config.get_settings", return_value=fake):
-        assert resolve_synthesis_tier("cma") == "expert"
+        assert resolve_synthesis_tier("cre_valuation") == "expert"
         assert resolve_synthesis_tier("memo") == "advanced"
 
 
@@ -80,7 +81,7 @@ def test_empty_override_uses_compiled_map():
     fake = MagicMock()
     fake.synthesis_tier_map = ""
     with patch("cyrenza.config.get_settings", return_value=fake):
-        assert resolve_synthesis_tier("cma") == "expert"
+        assert resolve_synthesis_tier("cre_valuation") == "expert"
         assert resolve_synthesis_tier("memo") == "advanced"
 
 

@@ -48,7 +48,9 @@ def main() -> int:
         "POST", "/v1/chat/completions", headers=auth,
         json={
             "message": PROMPT, "workspace_id": workspace_id,
-            "agent_id": "cre-credit-memo", "stream": True, "skip_planning": True,
+            # Cyrenza is the only public Assistant identity. Capability
+            # selection remains internal and must not be forced by scripts.
+            "stream": True,
         },
     ) as resp:
         for line in resp.iter_lines():

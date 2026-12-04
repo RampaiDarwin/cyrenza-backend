@@ -32,7 +32,9 @@ from cyrenza.app_utils import require_workspace_member
 from cyrenza.auth.middleware import AuthContext
 from cyrenza.db import Base
 from cyrenza.models import (
+    TenantRow,
     UserRole,
+    UserRow,
     WorkspaceMemberRow,
     WorkspaceRole,
     WorkspaceRow,
@@ -61,6 +63,13 @@ async def _make_workspace(
     owner_id: str = "owner-user",
     is_personal: bool = False,
 ) -> WorkspaceRow:
+    if await session.get(TenantRow, tenant_id) is None:
+        session.add(TenantRow(id=tenant_id, name=tenant_id, slug=tenant_id))
+        await session.flush()
+    for user_id, role in ((owner_id,"user"),("admin-user","admin"),("super","super_admin")):
+        if await session.get(UserRow,user_id) is None:
+            session.add(UserRow(id=user_id,tenant_id=tenant_id,email=f"{user_id}@example.test",role=role,status="active"))
+    await session.flush()
     ws = WorkspaceRow(
         id=workspace_id,
         tenant_id=tenant_id,
@@ -79,9 +88,14 @@ async def _add_member(
     workspace_id: str,
     user_id: str,
     role: str = WorkspaceRole.VIEWER.value,
+    tenant_id: str = "tenant-1",
 ) -> WorkspaceMemberRow:
+    if await session.get(UserRow,user_id) is None:
+        session.add(UserRow(id=user_id,tenant_id=tenant_id,email=f"{user_id}@example.test",role="user",status="active"))
+        await session.flush()
     member = WorkspaceMemberRow(
         id=str(uuid.uuid4()),
+        tenant_id=tenant_id,
         workspace_id=workspace_id,
         user_id=user_id,
         role=role,

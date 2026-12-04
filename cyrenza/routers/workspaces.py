@@ -1,241 +1,73 @@
-"""Workspace CRUD + member management."""
+"""Read the current account's private storage boundary.
 
-import re
-import uuid
+Workspace creation, sharing, membership and lifecycle management are not
+product capabilities. Identity provisioning owns the private boundary.
+"""
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import select
+from datetime import datetime
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
+from cyrenza.models import WorkspaceRow
 
 router = APIRouter(tags=["workspaces"])
 
 
-@router.get("/workspaces")
-async def list_workspaces(
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    from cyrenza.models import WorkspaceRow
-
-    stmt = (
-        select(WorkspaceRow)
-        .where(
-            WorkspaceRow.tenant_id == auth.tenant_id,
-            WorkspaceRow.is_active == True,
-        )
-        .order_by(WorkspaceRow.created_at.desc())
-    )
-    result = await session.execute(stmt)
-    return [
-        {
-            "workspace_id": w.id,
-            "name": w.name,
-            "slug": w.slug,
-            "description": w.description,
-            "industry": w.industry,
-            "is_personal": w.is_personal,
-            "owner_id": w.owner_id,
-            "created_at": w.created_at,
-        }
-        for w in result.scalars().all()
-    ]
+class WorkspaceResponse(BaseModel):
+    workspace_id: str
+    name: str
+    slug: str
+    description: str | None = None
+    is_personal: bool
+    owner_id: str
+    is_archived: bool
+    user_role: Literal["owner"]
+    settings: dict[str, Any]
+    created_at: datetime
+    updated_at: datetime
 
 
-@router.post("/workspaces", status_code=201)
-async def create_workspace(
-    request: Request,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    from cyrenza.models import WorkspaceMemberRow, WorkspaceRow
-
-    body = await request.json()
-    name = body.get("name")
-    if not name:
-        raise HTTPException(400, "Workspace name is required")
-
-    workspace_id = str(uuid.uuid4())
-    slug = re.sub(r'[^\w\s-]', '', name.lower())
-    slug = re.sub(r'[-\s]+', '-', slug)[:50]
-
-    workspace = WorkspaceRow(
-        id=workspace_id,
-        tenant_id=auth.tenant_id,
-        name=name,
-        slug=slug,
-        description=body.get("description"),
-        owner_id=auth.user_id,
-        industry=body.get("industry"),
-    )
-    session.add(workspace)
-
-    member = WorkspaceMemberRow(
-        workspace_id=workspace_id,
-        user_id=auth.user_id,
-        role="owner",
-    )
-    session.add(member)
-
-    await session.commit()
+def _private_response(row: WorkspaceRow) -> dict[str, Any]:
     return {
-        "workspace_id": workspace_id,
-        "name": name,
-        "slug": slug,
+        "workspace_id": row.id, "name": row.name, "slug": row.slug,
+        "description": row.description, "is_personal": True,
+        "owner_id": row.owner_id, "is_archived": not row.is_active,
+        "user_role": "owner", "settings": row.settings or {},
+        "created_at": row.created_at, "updated_at": row.updated_at,
     }
 
 
-@router.get("/workspaces/{workspace_id}")
+@router.get("/workspaces", response_model=list[WorkspaceResponse])
+async def list_workspaces(
+    after: str | None = Query(None, max_length=36),
+    limit: int = Query(100, ge=1, le=200),
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    from sqlalchemy import select
+
+    rows = (await session.scalars(select(WorkspaceRow).where(
+        WorkspaceRow.tenant_id == auth.tenant_id,
+        WorkspaceRow.owner_id == auth.user_id,
+        WorkspaceRow.is_personal.is_(True),
+        WorkspaceRow.is_active.is_(True),
+        *([WorkspaceRow.id > after] if after else []),
+    ).order_by(WorkspaceRow.id).limit(limit))).all()
+    return [_private_response(row) for row in rows]
+
+
+@router.get("/workspaces/{workspace_id}", response_model=WorkspaceResponse)
 async def get_workspace(
     workspace_id: str,
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    from cyrenza.models import WorkspaceRow
-    # Membership enforcement (read-only — VIEWER suffices to see metadata).
-    await require_workspace_member(workspace_id, auth, session, min_role="viewer")
-    ws = await session.get(WorkspaceRow, workspace_id)
-    if not ws or ws.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Workspace not found")
-    return {
-        "workspace_id": ws.id,
-        "name": ws.name,
-        "slug": ws.slug,
-        "description": ws.description,
-        "industry": ws.industry,
-        "is_personal": ws.is_personal,
-        "owner_id": ws.owner_id,
-        "settings": ws.settings,
-        "created_at": ws.created_at,
-    }
-
-
-@router.get("/workspaces/{workspace_id}/settings")
-async def get_workspace_settings(
-    workspace_id: str,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    from cyrenza.models import WorkspaceRow
-    # Membership enforcement — settings visible to VIEWER+.
-    await require_workspace_member(workspace_id, auth, session, min_role="viewer")
-    ws = await session.get(WorkspaceRow, workspace_id)
-    if not ws or ws.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Workspace not found")
-    if ws.is_personal and ws.owner_id != auth.user_id:
-        raise HTTPException(403, "Cannot access another user's personal workspace settings")
-    return ws.settings or {}
-
-
-@router.put("/workspaces/{workspace_id}/settings")
-async def update_workspace_settings(
-    workspace_id: str,
-    request: Request,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    from cyrenza.models import WorkspaceRow
-    # Membership enforcement — settings mutation requires ADMIN.
-    await require_workspace_member(workspace_id, auth, session, min_role="admin")
-    ws = await session.get(WorkspaceRow, workspace_id)
-    if not ws or ws.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Workspace not found")
-    if ws.is_personal and ws.owner_id != auth.user_id:
-        raise HTTPException(403, "Cannot modify another user's personal workspace settings")
-
-    body = await request.json()
-    current = ws.settings or {}
-
-    allowed_keys = {"default_agent_id", "default_industry"}
-    for key in allowed_keys:
-        if key in body:
-            current[key] = body[key]
-
-    ws.settings = current
-    await session.commit()
-    return {"status": "updated", "settings": current}
-
-
-@router.get("/workspaces/{workspace_id}/members")
-async def list_workspace_members(
-    workspace_id: str,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    from cyrenza.models import UserRow, WorkspaceMemberRow, WorkspaceRow
-
-    # Membership enforcement — VIEWER+ can see who else is in the workspace.
-    await require_workspace_member(workspace_id, auth, session, min_role="viewer")
-
-    ws = await session.get(WorkspaceRow, workspace_id)
-    if not ws or ws.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Workspace not found")
-
-    stmt = (
-        select(WorkspaceMemberRow, UserRow)
-        .join(UserRow, WorkspaceMemberRow.user_id == UserRow.id)
-        .where(WorkspaceMemberRow.workspace_id == workspace_id)
-    )
-    result = await session.execute(stmt)
-    return [
-        {
-            "user_id": member.user_id,
-            "role": member.role,
-            "email": user.email,
-            "username": user.username,
-            "joined_at": member.joined_at,
-        }
-        for member, user in result.all()
-    ]
-
-
-@router.post("/workspaces/{workspace_id}/members", status_code=201)
-async def add_workspace_member(
-    workspace_id: str,
-    request: Request,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    from cyrenza.models import UserRow, WorkspaceMemberRow, WorkspaceRow
-
-    # Membership enforcement — adding a member requires ADMIN role on
-    # the workspace (or tenant admin via bypass).
-    await require_workspace_member(workspace_id, auth, session, min_role="admin")
-
-    ws = await session.get(WorkspaceRow, workspace_id)
-    if not ws or ws.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Workspace not found")
-
-    body = await request.json()
-    user_email = body.get("email")
-    role = body.get("role", "viewer")
-
-    if not user_email:
-        raise HTTPException(400, "Email is required")
-
-    stmt = select(UserRow).where(
-        UserRow.email == user_email,
-        UserRow.tenant_id == auth.tenant_id,
-    )
-    result = await session.execute(stmt)
-    user = result.scalar_one_or_none()
-    if not user:
-        raise HTTPException(404, "User not found in this organization")
-
-    stmt = select(WorkspaceMemberRow).where(
-        WorkspaceMemberRow.workspace_id == workspace_id,
-        WorkspaceMemberRow.user_id == user.id,
-    )
-    result = await session.execute(stmt)
-    if result.scalar_one_or_none():
-        raise HTTPException(409, "User is already a member")
-
-    member = WorkspaceMemberRow(
-        workspace_id=workspace_id,
-        user_id=user.id,
-        role=role,
-    )
-    session.add(member)
-    await session.commit()
-    return {"status": "added", "user_id": user.id, "role": role}
+    row = await session.get(WorkspaceRow, workspace_id)
+    if row is None or row.tenant_id != auth.tenant_id or not row.is_personal or row.owner_id != auth.user_id:
+        raise HTTPException(404, "Account space not found")
+    await require_workspace_member(workspace_id, auth, session)
+    return _private_response(row)

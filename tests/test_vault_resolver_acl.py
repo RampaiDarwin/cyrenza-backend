@@ -2,8 +2,8 @@
 
 Pre-fix, ``resolve_folder_to_file_ids`` returned every file ID in a
 folder regardless of the caller's role / ``access_level`` /
-``allowed_users``. Downstream tools (vault_analyze_folder,
-vault_analyze_corpus, vault_search, fanout, hybrid_search scope) then
+``allowed_users``. Downstream evidence consumers (Vault search and scoped
+Deal Review source selection) then
 processed those IDs into artifacts that exposed confidential and
 restricted content. The fix wires :func:`apply_vault_acl` into the
 resolver and makes ``auth`` a required keyword argument.
@@ -165,3 +165,74 @@ async def test_resolver_restricted_file_respects_allowed_users(isolated_db):
         [folder_id], tenant_id, workspace_id, isolated_db, auth=alice,
     )
     assert restricted_id in ids
+
+
+@pytest.mark.asyncio
+async def test_resolver_limit_is_applied_after_restricted_acl(isolated_db):
+    """Inaccessible restricted rows must not consume the caller's limit."""
+    from datetime import UTC, datetime, timedelta
+
+    tenant_id = "test-tenant-456"
+    workspace_id = "ws-acl-pagination"
+    folder_id = str(uuid.uuid4())
+    now = datetime.now(UTC)
+    isolated_db.add(VaultFolderRow(
+        id=folder_id,
+        tenant_id=tenant_id,
+        workspace_id=workspace_id,
+        name="diligence",
+        path="/diligence",
+        parent_id=None,
+        owner_id="alice",
+    ))
+    for index in range(10):
+        isolated_db.add(VaultFileRow(
+            id=str(uuid.uuid4()),
+            tenant_id=tenant_id,
+            workspace_id=workspace_id,
+            folder_id=folder_id,
+            owner_id="alice",
+            filename=f"restricted-{index}.pdf",
+            access_level="restricted",
+            allowed_users=[],
+            status="ready",
+            is_latest=True,
+            document_type="pdf",
+            size_bytes=100,
+            storage_path=f"test/restricted-{index}.pdf",
+            created_at=now - timedelta(seconds=index),
+        ))
+    visible_ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+    for index, file_id in enumerate(visible_ids):
+        isolated_db.add(VaultFileRow(
+            id=file_id,
+            tenant_id=tenant_id,
+            workspace_id=workspace_id,
+            folder_id=folder_id,
+            owner_id="bob",
+            filename=f"visible-{index}.pdf",
+            access_level="workspace",
+            status="ready",
+            is_latest=True,
+            document_type="pdf",
+            size_bytes=100,
+            storage_path=f"test/visible-{index}.pdf",
+            created_at=now - timedelta(seconds=100 + index),
+        ))
+    await isolated_db.commit()
+
+    bob = _AuthLike(
+        user_id="bob",
+        tenant_id=tenant_id,
+        workspace_id=workspace_id,
+        role="member",
+    )
+    ids = await resolve_folder_to_file_ids(
+        [folder_id],
+        tenant_id,
+        workspace_id,
+        isolated_db,
+        auth=bob,
+        max_files=2,
+    )
+    assert ids == visible_ids

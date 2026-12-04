@@ -18,12 +18,13 @@ recursively for folder traversal, with per-file content stream via
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from datetime import datetime
 from typing import Any
 
 import httpx
 
+from cyrenza.config import get_settings
 from cyrenza.connectors.base import (
     ConnectionStatus,
     ConnectorContext,
@@ -33,6 +34,7 @@ from cyrenza.connectors.drive._file_base import (
     FileConnectorBase,
     NormalisedFile,
 )
+from cyrenza.connectors.http import download_source_bytes, graph_continuation_url
 
 logger = logging.getLogger(__name__)
 
@@ -198,12 +200,56 @@ class OneDriveConnector(FileConnectorBase):
         resource_ids: list[str] | None = None,
     ) -> AsyncIterator[NormalisedFile]:
         from cyrenza.connectors.runtime_credentials import (
+            connector_request_authorization,
             get_decrypted_credentials,
         )
         creds = await get_decrypted_credentials(ctx, self.connector_type)
         headers = self._auth_headers(creds)
 
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(timeout=30, proxy=get_settings().outbound_http_proxy,
+                event_hooks={"request": [connector_request_authorization(ctx, self.connector_type)]}) as client:
+            if resource_ids:
+                for resource_id in resource_ids:
+                    item_id = resource_id.removeprefix("file:").removeprefix("folder:")
+                    response = await client.get(
+                        f"{_GRAPH_DRIVE}/items/{item_id}",
+                        headers=headers,
+                        params={
+                            "$select": (
+                                "id,name,size,file,folder,createdBy,lastModifiedBy,"
+                                "lastModifiedDateTime,parentReference,"
+                                "@microsoft.graph.downloadUrl"
+                            ),
+                        },
+                    )
+                    if response.status_code != 200:
+                        raise ValueError(f"OneDrive selected item could not be read ({response.status_code})")
+                    raw = response.json() or {}
+                    if raw.get("folder"):
+                        async for selected in self._walk(
+                            client=client,
+                            headers=headers,
+                            item_url=f"{_GRAPH_DRIVE}/items/{item_id}",
+                            folder_path=str(raw.get("name") or "Selected folder"),
+                            depth=0,
+                            since=since,
+                        ):
+                            yield selected
+                    elif raw.get("file"):
+                        parent_path = str(
+                            (raw.get("parentReference") or {}).get("path") or ""
+                        )
+                        selected_file = await self._fetch_one_file(
+                            client=client,
+                            headers=headers,
+                            raw=raw,
+                            folder_path=parent_path.split("root:", 1)[-1].strip("/"),
+                            since=since,
+                        )
+                        if selected_file is not None:
+                            yield selected_file
+                return
+
             # Recursively walk the drive root.
             async for nf in self._walk(
                 client=client, headers=headers,
@@ -225,7 +271,7 @@ class OneDriveConnector(FileConnectorBase):
     ) -> AsyncIterator[NormalisedFile]:
         """Recursively walk a folder, yielding NormalisedFile per file."""
         if depth > _MAX_FOLDER_DEPTH:
-            return
+            raise ValueError("OneDrive import is incomplete: folder depth limit reached")
 
         # List the children of this folder.
         url = f"{item_url}/children"
@@ -239,7 +285,7 @@ class OneDriveConnector(FileConnectorBase):
         for _ in range(_GRAPH_MAX_PAGES):
             resp = await client.get(url, headers=headers, params=params)
             if resp.status_code != 200:
-                return
+                raise ValueError(f"OneDrive folder could not be read ({resp.status_code})")
             payload = resp.json() or {}
             for raw in payload.get("value") or []:
                 if raw.get("folder"):
@@ -247,7 +293,7 @@ class OneDriveConnector(FileConnectorBase):
                     sub_id = raw.get("id")
                     sub_name = raw.get("name") or ""
                     if not sub_id:
-                        continue
+                        raise ValueError("OneDrive returned a folder without its identity")
                     sub_url = f"{_GRAPH_DRIVE}/items/{sub_id}"
                     async for nf in self._walk(
                         client=client, headers=headers,
@@ -257,18 +303,20 @@ class OneDriveConnector(FileConnectorBase):
                     ):
                         yield nf
                 elif raw.get("file"):
-                    nf = await self._fetch_one_file(
+                    fetched_file = await self._fetch_one_file(
                         client=client, headers=headers,
                         raw=raw, folder_path=folder_path,
                         since=since,
                     )
-                    if nf is not None:
-                        yield nf
+                    if fetched_file is not None:
+                        yield fetched_file
             next_link = payload.get("@odata.nextLink")
             if not next_link:
                 break
-            url = next_link
+            url = graph_continuation_url(next_link)
             params = {}
+        else:
+            raise ValueError("OneDrive import is incomplete: page limit reached")
 
     async def _fetch_one_file(
         self,
@@ -279,19 +327,12 @@ class OneDriveConnector(FileConnectorBase):
         folder_path: str,
         since: datetime | None,
     ) -> NormalisedFile | None:
-        """Download bytes for one file. Returns None when filtered
-        (since cutoff, too large, no download URL)."""
+        """Download bytes for one file; only the incremental cutoff is skipped."""
         file_id = str(raw.get("id") or "")
         name = str(raw.get("name") or f"onedrive-file-{file_id[:8]}")
         size = int(raw.get("size") or 0)
         if size > _ONEDRIVE_MAX_BYTES:
-            logger.info(
-                "onedrive_skip_oversize",
-                extra={
-                    "file_id": file_id, "name": name, "size": size,
-                },
-            )
-            return None
+            raise ValueError("OneDrive file exceeds the import size limit")
         modified_iso = str(raw.get("lastModifiedDateTime") or "")
         if since and modified_iso:
             try:
@@ -309,16 +350,13 @@ class OneDriveConnector(FileConnectorBase):
         # property; fall back to /content for items without it.
         download_url = raw.get("@microsoft.graph.downloadUrl")
         if download_url:
-            dl = await client.get(download_url)
+            content = await download_source_bytes(client, download_url, max_bytes=_ONEDRIVE_MAX_BYTES)
         else:
-            dl = await client.get(
-                f"{_GRAPH_DRIVE}/items/{file_id}/content",
+            content = await download_source_bytes(
+                client, f"{_GRAPH_DRIVE}/items/{file_id}/content",
                 headers=headers,
-                follow_redirects=True,
+                max_bytes=_ONEDRIVE_MAX_BYTES,
             )
-        if dl.status_code != 200:
-            return None
-        content = dl.content
 
         mime = (raw.get("file") or {}).get("mimeType") or ""
         created_by = (
@@ -349,7 +387,7 @@ class OneDriveConnector(FileConnectorBase):
     # Helpers.
     # ------------------------------------------------------------------
 
-    def _auth_headers(self, credentials: dict) -> dict:
+    def _auth_headers(self, credentials: Mapping[str, Any]) -> dict[str, str]:
         access_token = (
             credentials.get("access_token")
             or credentials.get("token")

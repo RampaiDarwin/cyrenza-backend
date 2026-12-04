@@ -210,17 +210,17 @@ def add_page_numbers(doc: _DocxDoc) -> None:
     run.font.name = BODY_FONT
     run.font.size = Pt(10)
 
-    fldChar1 = OxmlElement("w:fldChar")
-    fldChar1.set(qn("w:fldCharType"), "begin")
-    instrText = OxmlElement("w:instrText")
-    instrText.set(qn("xml:space"), "preserve")
-    instrText.text = "PAGE"
-    fldChar2 = OxmlElement("w:fldChar")
-    fldChar2.set(qn("w:fldCharType"), "end")
+    field_start = OxmlElement("w:fldChar")
+    field_start.set(qn("w:fldCharType"), "begin")
+    instruction_text = OxmlElement("w:instrText")
+    instruction_text.set(qn("xml:space"), "preserve")
+    instruction_text.text = "PAGE"
+    field_end = OxmlElement("w:fldChar")
+    field_end.set(qn("w:fldCharType"), "end")
 
-    run._element.append(fldChar1)
-    run._element.append(instrText)
-    run._element.append(fldChar2)
+    run._element.append(field_start)
+    run._element.append(instruction_text)
+    run._element.append(field_end)
 
 
 def page_break(doc: _DocxDoc) -> None:

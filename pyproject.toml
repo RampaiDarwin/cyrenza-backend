@@ -1,13 +1,14 @@
 [project]
 name = "cyrenza"
 version = "4.0.0"
-description = "Enterprise AI Agent Platform — one service, one process"
+description = "CRE intelligence and transaction execution backend"
 requires-python = ">=3.11"
 dependencies = [
     # Web framework
-    "fastapi>=0.115.0",
+    "fastapi>=0.135.3,<0.136",
+    "starlette>=1.3.1,<1.4",
     "uvicorn[standard]>=0.32.0",
-    "python-multipart>=0.0.12",
+    "python-multipart>=0.0.31",
 
     # Database
     "sqlalchemy[asyncio]>=2.0.35",
@@ -15,24 +16,33 @@ dependencies = [
     "alembic>=1.14.0",
 
     # Redis
-    "redis[hiredis]>=5.2.0",
+    "redis[hiredis]>=5.2.0,<8",
 
     # LLM
     "anthropic[bedrock]>=0.40.0",
     "openai>=1.55.0",
+    "google-genai>=1.0.0",
+    "tiktoken>=0.8.0",
 
     # Auth
-    "PyJWT>=2.9.0",
+    "PyJWT>=2.15.0",
+    "bcrypt>=4.2.0",
+    "cryptography>=50.0.0",
 
     # Config
     "pydantic>=2.10.0",
-    "pydantic-settings>=2.6.0",
+    "pydantic-settings>=2.14.2",
 
     # YAML
     "pyyaml>=6.0.2",
 
     # HTTP client
     "httpx>=0.28.0",
+    "idna>=3.15",
+    "urllib3>=2.8.0",
+    "aiofiles>=24.1.0",
+    "cachetools>=5.5.0",
+    "croniter>=2.0.0",
 
     # Numeric
     "numpy>=1.26.0",
@@ -42,17 +52,36 @@ dependencies = [
     "python-pptx>=1.0.2",
     "openpyxl>=3.1.5",
     "reportlab>=4.2.0",
+    "matplotlib>=3.10.0",
+    "Pillow>=13.0.0",
 
     # Document parsing
-    "PyMuPDF>=1.24.0",
+    "PyMuPDF==1.26.4",
     "pdfplumber>=0.11.0",
 
-    # Web page text extraction (T11.P2 web_fetch_url)
+    # Web page text extraction
     "trafilatura>=1.12.0",
     "html2text>=2024.2.26",
 
     # Vector store
     "weaviate-client>=4.9.0",
+
+    # Observability and service runtime
+    "prometheus_client>=0.21.0",
+    "structlog>=24.4.0",
+    "opentelemetry-api>=1.45.2",
+    "opentelemetry-sdk>=1.27.0",
+    "opentelemetry-instrumentation-fastapi>=0.48b0",
+    "opentelemetry-instrumentation-sqlalchemy>=0.48b0",
+    "opentelemetry-instrumentation-httpx>=0.48b0",
+    "opentelemetry-exporter-otlp-proto-grpc>=1.27.0",
+
+    # Security floors for transitive runtime dependencies.
+    "click>=8.3.3",
+    "joserfc>=1.7.6",
+    "Mako>=1.3.12",
+    "msgpack>=1.2.3",
+    "pyasn1>=0.6.5",
 ]
 
 [project.optional-dependencies]
@@ -68,12 +97,20 @@ dev = [
     "pytest-asyncio>=0.24.0",
     "aiosqlite>=0.20.0",
     "pytest-cov>=6.0.0",
+    "pytest-xdist>=3.6.0",
     "ruff>=0.8.0",
-    # 2026-05 — property-based testing for SSE wire invariants.
-    # Locks the lifecycle contract (one stop per block, ordering,
-    # tool_use_id correlation) under random fuzz so future regressions
-    # cannot slip the kind of "tool blocks duplicate-close" bug that
-    # shipped in the agentic-loop refactor.
+    "mypy>=1.17.0",
+    "bandit>=1.9.0",
+    "pip-audit>=2.9.0",
+    "types-aiofiles>=24.1.0",
+    "types-cachetools>=5.5.0",
+    "types-croniter>=3.0.0",
+    "types-defusedxml>=0.7.0",
+    "types-openpyxl>=3.1.5",
+    "types-PyYAML>=6.0.12",
+    "types-reportlab>=4.2.0",
+    "lxml-stubs>=0.5.1",
+    # Property-based testing for SSE wire invariants.
     "hypothesis>=6.150.0",
 ]
 
@@ -81,7 +118,7 @@ dev = [
 include = ["cyrenza*"]
 
 [build-system]
-requires = ["setuptools>=75.0"]
+requires = ["setuptools>=83.0.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.pytest.ini_options]
@@ -90,15 +127,25 @@ testpaths = ["tests"]
 python_files = "test_*.py"
 markers = [
     "integration: tests that require real API keys and infrastructure (deselect with '-m not integration')",
-    "quality_beats: per-industry end-to-end response quality checks; slow + expensive, skipped in regular CI (run with '-m quality_beats')",
-    "replay_smoke: Phase B5 replay-corpus smoke subset — routes representative requests through the real router with stubbed embeddings. Runs on every PR via the replay-smoke CI job.",
-    "replay_full: Phase B5 full replay corpus — nightly sweep of every YAML fixture with real LLM routing. Runs via nightly-workload.yml (gated on CYRENZA_REPLAY_REAL_LLM=1).",
-    "chaos: Phase B5 fault-injection tests (provider killed, tool timeout, malformed output, breaker open, DB disconnect). Weekly via chaos-weekly.yml + workflow_dispatch.",
-    "real_db: tests that need a real PostgreSQL instance (RLS enforcement, schema drift detector). Run via the rls-integration CI job; require CYRENZA_TEST_DB_URL or default to postgresql://postgres:postgres@localhost:5432/cyrenza_test.",
+    "chaos: fault-injection tests for provider, tool, database, and circuit-breaker failures",
+    "real_db: destructive tests that need an explicitly configured disposable PostgreSQL instance. Run via the rls-integration CI job with CYRENZA_TEST_DB_URL; never guess a developer database.",
     "real_redis: tests that need a real Redis instance (rate-limit atomicity, pool exhaustion, outage fallback). Run via the rate-limit-integration CI job; require CYRENZA_TEST_REDIS_URL or default to redis://localhost:6379/15.",
-    "e2e: full-stack end-to-end proof against a RUNNING app on real infra + a real model (Phase 2). Requires CYRENZA_E2E_BASE_URL; skips otherwise. Runs nightly / on demand, not on every PR.",
+    "real_weaviate: tests that create isolated temporary collections in a live Weaviate instance.",
+    "vault_infra: combined PostgreSQL, S3-compatible storage, ClamAV, and OCR Vault boundary tests.",
+    "e2e: full-stack CRE transaction proof against a running app and real infrastructure",
 ]
 
+[tool.coverage.run]
+branch = true
+source = ["cyrenza"]
+
+[tool.coverage.report]
+# The measured mocked/in-process suite is currently 66% branch coverage.
+# Hold the floor just below that observed baseline so coverage can improve but
+# cannot silently regress while real-infrastructure depth remains separately
+# enforced by the dedicated PostgreSQL, Redis and platform transaction jobs.
+fail_under = 65
+precision = 1
 [tool.ruff]
 target-version = "py311"
 line-length = 120
@@ -116,3 +163,37 @@ extend-immutable-calls = [
     "fastapi.Header", "fastapi.Cookie", "fastapi.Form", "fastapi.File",
     "fastapi.Security",
 ]
+
+[tool.mypy]
+python_version = "3.12"
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+show_error_codes = true
+
+# These optional/runtime SDKs do not publish complete typing metadata. Keep
+# their uncertainty at the adapter boundary while checking all Cyrenza code.
+[[tool.mypy.overrides]]
+module = [
+    "boto3",
+    "boto3.*",
+    "botocore",
+    "botocore.*",
+    "aiohttp",
+    "aiohttp.*",
+    "pymupdf",
+    "pymupdf.*",
+    "google.cloud",
+    "google.cloud.*",
+    "google.api_core",
+    "google.api_core.*",
+    "google.genai",
+    "google.genai.*",
+    "parallel",
+    "parallel.*",
+    "pptx",
+    "pptx.*",
+    "weaviate",
+    "weaviate.*",
+]
+ignore_missing_imports = true

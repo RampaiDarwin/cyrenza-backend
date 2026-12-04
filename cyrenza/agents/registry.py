@@ -11,28 +11,37 @@ from typing import Any
 import structlog
 import yaml
 
+from cyrenza.assistant.contract import (
+    CYRENZA_ASSISTANT_ID,
+    CYRENZA_ASSISTANT_NAME,
+    validate_production_definition,
+)
+
 logger = structlog.get_logger(__name__)
+
+CRE_CONCIERGE_AGENT_ID = CYRENZA_ASSISTANT_ID
+CRE_CONCIERGE_AGENT_NAME = CYRENZA_ASSISTANT_NAME
+
+
+def is_cre_skill(agent: Any) -> bool:
+    return getattr(agent, "industry", None) == "commercial_real_estate"
+
+
+def public_agent_id(agent: Any) -> str:
+    return CRE_CONCIERGE_AGENT_ID if is_cre_skill(agent) else str(agent.agent_id)
+
+
+def public_agent_name(agent: Any) -> str:
+    return CRE_CONCIERGE_AGENT_NAME if is_cre_skill(agent) else str(agent.name)
 
 # Archetype defaults
 ARCHETYPE_DEFAULTS: dict[str, dict[str, Any]] = {
-    "research":     {"temperature": 0.2,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 10_000},
-    "analysis":     {"temperature": 0.15, "max_tokens": 16000, "thinking": True,  "thinking_budget": 15_000},
     "drafting":     {"temperature": 0.4,  "max_tokens": 16384, "thinking": True,  "thinking_budget": 10_000},
     "review":       {"temperature": 0.15, "max_tokens": 16000, "thinking": True,  "thinking_budget": 15_000},
     "intelligence": {"temperature": 0.2,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 12_000},
-    "planning":     {"temperature": 0.3,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 12_000},
     "valuation":    {"temperature": 0.1,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 15_000},
-    "advisory":     {"temperature": 0.3,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 10_000},
-    "risk_analyst": {"temperature": 0.1,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 12_000},
     "underwriting": {"temperature": 0.1,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 12_000},
-    "analyst":      {"temperature": 0.15, "max_tokens": 16000, "thinking": True,  "thinking_budget": 12_000},
-    "compliance":   {"temperature": 0.1,  "max_tokens": 12000, "thinking": True,  "thinking_budget": 10_000},
-    "investigator": {"temperature": 0.15, "max_tokens": 16000, "thinking": True,  "thinking_budget": 12_000},
-    "workflow":     {"temperature": 0.1,  "max_tokens": 12000, "thinking": False},
-    "qa":           {"temperature": 0.1,  "max_tokens": 12000, "thinking": False},
     "operations":   {"temperature": 0.15, "max_tokens": 14000, "thinking": False},
-    "support":      {"temperature": 0.2,  "max_tokens": 12000, "thinking": False},
-    "hybrid":       {"temperature": 0.2,  "max_tokens": 16000, "thinking": True,  "thinking_budget": 10_000},
 }
 
 
@@ -48,7 +57,6 @@ class LoadedAgent:
     tools: list[dict[str, Any]]
     spec: dict[str, Any]
     source_path: str
-    routing_profile: str = ""
 
     @property
     def temperature(self) -> float:
@@ -65,36 +73,16 @@ class LoadedAgent:
         return ARCHETYPE_DEFAULTS.get(self.archetype, {}).get("max_tokens", 16000)
 
     @property
-    def plan_mode_policy(self) -> str:
-        """Phase G — per-agent Plan Mode policy: auto / always / never.
-
-        "auto" defers to the intent classifier and workflow deliverable_type;
-        "always" forces every plan-worthy turn through clarification +
-        planning + checkpointed execution; "never" disables plan-mode.
-        """
-        raw = (self.spec.get("plan_mode_policy") or "auto").strip().lower()
-        if raw not in ("auto", "always", "never"):
-            return "auto"
-        return raw
+    def is_cre_skill(self) -> bool:
+        return is_cre_skill(self)
 
     @property
-    def produces(self) -> list[str]:
-        """The artifact_type values this agent ships (from the YAML).
+    def public_agent_id(self) -> str:
+        return public_agent_id(self)
 
-        CRITICAL (2026-06-05): the production gate
-        (:mod:`cyrenza.pipeline._production_gate`) reads ``agent.produces``
-        to decide whether to force a deliverable when the model narrates
-        instead of calling ``create_artifact``. ``produces`` lives in the
-        spec dict but was never promoted to a ``LoadedAgent`` attribute,
-        so ``getattr(agent, "produces", None)`` always returned None and
-        the gate NEVER fired for any agent — the fleet-wide "sometimes
-        there isn't even a deliverable" failure. This property closes it.
-        """
-        raw = self.spec.get("produces") or []
-        if not isinstance(raw, list):
-            return []
-        return [str(x) for x in raw if x]
-
+    @property
+    def public_agent_name(self) -> str:
+        return public_agent_name(self)
 
 class AgentRegistry:
     """Thread-safe agent registry. Loaded once at startup."""
@@ -109,19 +97,18 @@ class AgentRegistry:
 
         Skips authoring-only directories that hold reference / archived /
         defaults YAMLs not meant for runtime registration:
-          - `_archetype_references/` — Phase 8 authoring exemplars
+          - `_archetype_references/` — authoring exemplars
           - `_archive_history/` — pre-rewrite versions retained for rollback
           - `_defaults/` — house-style + workflow library starters
-        Internal-system YAMLs under `_system/` ARE loaded (the reviewer
-        agents live there) but are filtered from tenant-routing via the
-        ``_`` industry-prefix rule (see ``get_for_tenant``).
+        Runtime definitions are CRE skills only. Review and validation
+        controls are code-owned services and are not loaded from YAML.
         """
         base = Path(self._path)
         if not base.exists():
             logger.warning(f"Agent definitions path does not exist: {base}")
             return
 
-        SKIP_DIRS = {
+        skip_dirs = {
             "_archetype_references",
             "_archive_history",
             "_archived",
@@ -134,7 +121,7 @@ class AgentRegistry:
         for ext in ("*.yaml", "*.yml"):
             for path in base.rglob(ext):
                 # Exclude authoring-only directories
-                if any(part in SKIP_DIRS for part in path.parts):
+                if any(part in skip_dirs for part in path.parts):
                     continue
                 yaml_files.append(path)
 
@@ -178,33 +165,9 @@ class AgentRegistry:
     def list_all(self) -> list[LoadedAgent]:
         return list(self._agents.values())
 
-    def get_for_tenant(
-        self,
-        enabled_industries: list[str],
-        disabled_agents: list[str] | None = None,
-    ) -> list[LoadedAgent]:
-        """Return only agents from the tenant's enabled verticals, excluding disabled agents.
-
-        Tranche 10: agents whose ``industry`` starts with ``_`` are
-        treated as INTERNAL (e.g. ``_system/reviewer.yaml``). They
-        are never returned by this function regardless of the
-        tenant's ``enabled_industries`` setting — internal agents
-        are invoked by code, not by routing.
-        """
-        if not enabled_industries:
-            agents = self.list_all()
-        else:
-            agents = []
-            for industry in enabled_industries:
-                agents.extend(self.get_by_industry(industry))
-
-        if disabled_agents:
-            agents = [a for a in agents if a.agent_id not in disabled_agents]
-
-        # Internal-industry filter — applies regardless of tenant config.
-        agents = [a for a in agents if not (a.industry or "").startswith("_")]
-
-        return agents
+    def get_for_tenant(self) -> list[LoadedAgent]:
+        """Return the one active CRE Assistant."""
+        return self.get_by_industry("commercial_real_estate")
 
     @property
     def count(self) -> int:
@@ -223,10 +186,6 @@ class AgentRegistry:
         by the admin `/v1/admin/reload-agents` endpoint and is the ONLY
         safe way to pick up YAML changes without a process restart.
 
-        Callers should also recompute agent embeddings after reload; the
-        routing_version hash derived from the new YAMLs will differ, and
-        the old embedding matrix becomes stale.
-
         Returns:
           (loaded_count, error_count) for the new registry.
         """
@@ -239,7 +198,7 @@ class AgentRegistry:
             return (0, 0)
 
         # Skip authoring-only directories (see load() for rationale)
-        SKIP_DIRS = {
+        skip_dirs = {
             "_archetype_references",
             "_archive_history",
             "_archived",
@@ -249,7 +208,7 @@ class AgentRegistry:
         yaml_files: list[Path] = []
         for ext in ("*.yaml", "*.yml"):
             for path in base.rglob(ext):
-                if any(part in SKIP_DIRS for part in path.parts):
+                if any(part in skip_dirs for part in path.parts):
                     continue
                 yaml_files.append(path)
 
@@ -291,8 +250,9 @@ class AgentRegistry:
         return (loaded, errors)
 
 
-def _load_agent_file(filepath: Path) -> LoadedAgent | None:
+def _load_agent_file(filepath: str | Path) -> LoadedAgent | None:
     """Parse a single agent YAML file and validate against AgentSpec."""
+    filepath = Path(filepath)
     raw_content = ""
     try:
         with open(filepath) as f:
@@ -316,6 +276,14 @@ def _load_agent_file(filepath: Path) -> LoadedAgent | None:
     agent_id = spec.get("agent_id")
     if not agent_id:
         return None
+
+    if filepath.parent.name in {"commercial_real_estate", "_system"}:
+        validate_production_definition(
+            definition_id=str(agent_id),
+            industry=str(spec.get("industry", "")),
+            spec=spec,
+            source_path=str(filepath),
+        )
 
     # Validate against AgentSpec (strict schema) — reject if invalid
     from cyrenza.agents.spec import AgentSpec
@@ -350,9 +318,13 @@ def _load_agent_file(filepath: Path) -> LoadedAgent | None:
                 model_cfg[key] = arch_defaults[key]
         spec["model"] = model_cfg
 
+    loaded_name = spec.get("name")
+    if not isinstance(loaded_name, str) or not loaded_name.strip():
+        loaded_name = agent_id
+
     return LoadedAgent(
         agent_id=agent_id,
-        name=spec.get("name", agent_id),
+        name=loaded_name,
         description=spec.get("description", ""),
         version=spec.get("version", "1.0.0"),
         industry=spec.get("industry", "general"),
@@ -361,7 +333,6 @@ def _load_agent_file(filepath: Path) -> LoadedAgent | None:
         tools=tools,
         spec=spec,
         source_path=str(filepath),
-        routing_profile=spec.get("routing_profile", ""),
     )
 
 

@@ -230,7 +230,15 @@ class PdfChrome:
                 canvas.setFont(chrome_font, 8)
                 canvas.setFillColor(HexColor(_DEFAULT_HEADER_GRAY))
                 if title:
-                    canvas.drawString(0.75 * inch, header_y, title[:80])
+                    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+                    available = (page_width - 1.5 * inch) * (0.65 if company else 1)
+                    heading = title
+                    while heading and stringWidth(heading, chrome_font, 8) > available:
+                        heading = heading[:-1]
+                    if heading != title:
+                        heading = heading.rstrip()[:-3].rstrip() + "..."
+                    canvas.drawString(0.75 * inch, header_y, heading)
                 if company:
                     canvas.drawRightString(
                         page_width - 0.75 * inch, header_y, company[:60],

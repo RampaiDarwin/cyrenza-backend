@@ -203,31 +203,6 @@ def test_german_filler_patterns_match():
     assert rate > 0
 
 
-def test_english_filler_industry_exclusions_only_apply_to_english():
-    """The legal / insurance industry exclusions for English filler
-    patterns (``\\bas stated above\\b`` etc.) must NOT apply when the
-    locale is non-English — the carve-outs are English-specific."""
-    en = get_locale_module("en")
-    fr = get_locale_module("fr")
-
-    # English + legal industry → exclusions kick in, "as stated above"
-    # pattern is dropped.
-    en_legal = _filler_patterns_for_locale(en, industry="legal")
-    en_baseline = _filler_patterns_for_locale(en, industry="")
-    assert len(en_legal) < len(en_baseline), (
-        "English legal exclusion should drop 'as stated above' / "
-        "'as mentioned above' patterns."
-    )
-
-    # French + legal industry → no English carve-out; full French set.
-    fr_legal = _filler_patterns_for_locale(fr, industry="legal")
-    fr_baseline = _filler_patterns_for_locale(fr, industry="")
-    assert fr_legal == fr_baseline, (
-        "French legal industry must not filter the French filler set "
-        "with English-specific exclusions."
-    )
-
-
 # ---------------------------------------------------------------------------
 # Locale detection short-circuits — short / empty text stays English
 # ---------------------------------------------------------------------------

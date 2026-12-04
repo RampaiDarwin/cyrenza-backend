@@ -55,24 +55,11 @@ class TestClassifyDomain:
         assert classify_domain("randomblog.example") == TIER_UNCLASSIFIED
 
     def test_industry_promotes_over_shared(self):
-        """Finance-specific regulatory domains aren't in the shared
-        map but are tier-1 for finance agents."""
-        assert classify_domain("sec.gov", industry="finance") == TIER_PRIMARY
-        assert classify_domain("federalreserve.gov", industry="finance") == TIER_PRIMARY
+        """CRE-specific market sources are tier-1 for CRE agents."""
+        assert classify_domain("costar.com", industry="commercial_real_estate") == TIER_PRIMARY
 
     def test_industry_not_leaking_to_others(self):
-        """sec.gov is finance-tier-1 but unclassified in the shared
-        map — a marketing agent citing sec.gov gets tier 3."""
-        assert classify_domain("sec.gov", industry="marketing") == TIER_UNCLASSIFIED
-
-    def test_legal_regulatory_tier_one(self):
-        assert classify_domain("supremecourt.gov", industry="legal") == TIER_PRIMARY
-        assert classify_domain("courtlistener.com", industry="legal") == TIER_PRIMARY
-        assert classify_domain("law.cornell.edu", industry="legal") == TIER_PRIMARY
-
-    def test_consulting_academic_tier_one(self):
-        assert classify_domain("mit.edu", industry="consulting") == TIER_PRIMARY
-        assert classify_domain("nber.org", industry="consulting") == TIER_PRIMARY
+        assert classify_domain("costar.com", industry="unknown") == TIER_UNCLASSIFIED
 
     def test_untrusted_wins_over_industry(self):
         # If we ever add a domain to UNTRUSTED that's also in an
@@ -80,7 +67,7 @@ class TestClassifyDomain:
         # untrusted short-circuit ordering.
         from cyrenza.tools._backends._trust import _UNTRUSTED
         for bad in _UNTRUSTED:
-            assert classify_domain(bad, industry="finance") == TIER_UNTRUSTED
+            assert classify_domain(bad, industry="commercial_real_estate") == TIER_UNTRUSTED
 
     def test_case_insensitive(self):
         assert classify_domain("REUTERS.COM") == TIER_PRIMARY
@@ -103,18 +90,18 @@ class TestTierLabel:
         assert tier_label(-1) == "unclassified"
 
 
-class TestMigration042:
-    def test_migration_file_exists_and_revises_041(self):
+class TestMigrationBaseline:
+    def test_cre_baseline_is_the_only_migration(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location(
-            "mig042",
-            "alembic/versions/042_add_tenant_trust_overrides.py",
+            "mig001",
+            "alembic/versions/001_cre_baseline.py",
         )
         assert spec is not None
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)  # type: ignore[union-attr]
-        assert m.revision == "042"
-        assert m.down_revision == "041"
+        assert m.revision == "001"
+        assert m.down_revision is None
         assert callable(m.upgrade)
         assert callable(m.downgrade)
 
@@ -149,7 +136,7 @@ class TestResolveTrustTier:
     async def test_no_tenant_uses_industry_default(self):
         # No tenant_id → skip DB lookup, fall back to classify_domain.
         tier = await resolve_trust_tier(
-            "reuters.com", industry="finance", tenant_id=None, db=None,
+            "reuters.com", industry="commercial_real_estate", tenant_id=None, db=None,
         )
         assert tier == TIER_PRIMARY
 
@@ -158,7 +145,7 @@ class TestResolveTrustTier:
         # tenant_id present but db=None → override lookup silently
         # short-circuits; classify_domain runs.
         tier = await resolve_trust_tier(
-            "sec.gov", industry="finance", tenant_id="t-1", db=None,
+            "costar.com", industry="commercial_real_estate", tenant_id="t-1", db=None,
         )
         assert tier == TIER_PRIMARY
 

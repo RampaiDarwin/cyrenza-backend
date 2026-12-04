@@ -5,6 +5,7 @@ OAuth state management, and store_and_ingest helper.
 
 from __future__ import annotations
 
+import json
 from unittest.mock import AsyncMock
 
 import pytest
@@ -37,10 +38,6 @@ class _StubConnector(BaseConnector):
     @property
     def auth_method(self) -> str:
         return "api_key"
-
-    @property
-    def industries(self) -> list[str]:
-        return ["finance"]
 
     async def authenticate(self, credentials: dict, ctx: ConnectorContext) -> bool:
         return credentials.get("api_key") == "valid-key"
@@ -172,7 +169,6 @@ class TestBaseConnector:
         assert c.connector_type == "stub"
         assert c.display_name == "Stub Connector"
         assert c.auth_method == "api_key"
-        assert c.industries == ["finance"]
 
     async def test_authenticate_valid(self):
         c = _StubConnector()
@@ -237,17 +233,16 @@ class TestConnectorRegistry:
         assert len(available) == 1
         assert available[0]["connector_type"] == "stub"
 
-    def test_list_for_industry(self):
-        from cyrenza.connectors.registry import ConnectorRegistry
-        reg = ConnectorRegistry()
-        reg.register(_StubConnector)
-        assert len(reg.list_for_industry("finance")) == 1
-        assert len(reg.list_for_industry("legal")) == 0
-
     def test_global_registry_loads(self):
-        from cyrenza.connectors.registry import get_connector_registry
+        from cyrenza.connectors.registry import (
+            available_connector_catalog,
+            get_connector_registry,
+        )
         reg = get_connector_registry()
-        assert reg.count >= 1  # At least the built-in connectors
+        assert {
+            entry["connector_type"] for entry in available_connector_catalog()
+        } == {"gmail", "outlook", "google_drive", "onedrive", "costar"}
+        assert reg.count == 4
 
 
 # ---------------------------------------------------------------------------
@@ -268,23 +263,19 @@ class TestOAuthState:
             stored[key] = value
             return True
 
-        async def mock_get(key):
-            return stored.get(key)
-
-        async def mock_delete(key):
-            stored.pop(key, None)
+        async def mock_getdel(key):
+            return stored.pop(key, None)
 
         mock_redis.set = mock_set
-        mock_redis.get = mock_get
-        mock_redis.delete = mock_delete
+        mock_redis.getdel = mock_getdel
 
-        state = await generate_oauth_state("t-1", "u-1", "quickbooks", "ws-1", mock_redis)
+        state = await generate_oauth_state("t-1", "u-1", "google_drive", "ws-1", mock_redis)
         assert isinstance(state, str)
         assert len(state) > 20
 
         context = await validate_oauth_state(state, mock_redis)
         assert context["tenant_id"] == "t-1"
-        assert context["connector_type"] == "quickbooks"
+        assert context["connector_type"] == "google_drive"
 
     async def test_state_is_one_time_use(self):
         from cyrenza.connectors.oauth import generate_oauth_state, validate_oauth_state
@@ -295,32 +286,34 @@ class TestOAuthState:
         async def mock_set(key, value, ex=None):
             stored[key] = value
 
-        async def mock_get(key):
-            return stored.get(key)
-
-        async def mock_delete(key):
-            stored.pop(key, None)
+        async def mock_getdel(key):
+            return stored.pop(key, None)
 
         mock_redis.set = mock_set
-        mock_redis.get = mock_get
-        mock_redis.delete = mock_delete
+        mock_redis.getdel = mock_getdel
 
-        state = await generate_oauth_state("t-1", "u-1", "clio", "ws-1", mock_redis)
+        state = await generate_oauth_state("t-1", "u-1", "gmail", "ws-1", mock_redis)
         await validate_oauth_state(state, mock_redis)
 
         # Second use should fail
         with pytest.raises(ConnectorError, match="expired"):
             await validate_oauth_state(state, mock_redis)
 
+    async def test_state_is_consumed_atomically(self):
+        from cyrenza.connectors.oauth import validate_oauth_state
 
-# ---------------------------------------------------------------------------
-# Adapter registry tests
-# ---------------------------------------------------------------------------
+        context = {
+            "tenant_id": "t-1",
+            "user_id": "u-1",
+            "connector_type": "gmail",
+            "workspace_id": "ws-1",
+        }
+        mock_redis = AsyncMock()
+        mock_redis.getdel = AsyncMock(side_effect=[json.dumps(context), None])
 
-
-class TestAdapterRegistry:
-
-    def test_global_adapter_registry_loads(self):
-        from cyrenza.adapters.registry import get_adapter_registry
-        reg = get_adapter_registry()
-        assert reg.count >= 1
+        assert (await validate_oauth_state("one-time", mock_redis)) == context
+        with pytest.raises(ConnectorError, match="expired"):
+            await validate_oauth_state("one-time", mock_redis)
+        assert mock_redis.getdel.await_count == 2
+        mock_redis.get.assert_not_awaited()
+        mock_redis.delete.assert_not_awaited()

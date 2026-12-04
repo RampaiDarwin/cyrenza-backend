@@ -1,15 +1,14 @@
 """Tool chip name resolution — UUIDs → human-readable names.
 
-The Phase H.8 server-rendered chip carries a ``display_label`` that
-the FE paints verbatim. When the model calls ``vault_fetch_folder``
+The server-rendered chip carries a ``display_label`` that
+the FE paints verbatim. When the model calls ``vault_evidence``
 with a UUID ``folder_id``, the base label reads "Reading folder
 c9feacf7-8e80-4638-...". This module rewrites that with the resolved
 folder name before the chip ships.
 
 Tests pin:
   * Folder UUID → folder name substitution
-  * File UUID → filename substitution (vault_fetch_file,
-    vault_fetch_chunks, document_extract)
+  * File UUID → filename substitution
   * Tenant isolation — cross-tenant lookups must NOT resolve
   * Workspace isolation — cross-workspace lookups must NOT resolve
   * Missing row → fall back to the UUID (label unchanged)
@@ -112,7 +111,7 @@ class TestFolderResolution:
         base = f"Reading folder {FOLDER_A}"
         out = await enrich_display_label(
             base_label=base,
-            tool_name="vault_fetch_folder",
+            tool_name="vault_evidence",
             args={"folder_id": FOLDER_A},
             db=isolated_db,
             tenant_id=TENANT_A, workspace_id=WORKSPACE_A,
@@ -130,7 +129,7 @@ class TestFolderResolution:
         base = f"Analysing folder {FOLDER_A} — extract terms"
         out = await enrich_display_label(
             base_label=base,
-            tool_name="vault_analyze_folder",
+            tool_name="vault_evidence",
             args={"folder_id": FOLDER_A, "instruction": "extract terms"},
             db=isolated_db,
             tenant_id=TENANT_A, workspace_id=WORKSPACE_A,
@@ -155,7 +154,7 @@ class TestFileResolution:
         base = f"Reading file {FILE_A}"
         out = await enrich_display_label(
             base_label=base,
-            tool_name="vault_fetch_file",
+            tool_name="vault_evidence",
             args={"file_id": FILE_A},
             db=isolated_db,
             tenant_id=TENANT_A, workspace_id=WORKSPACE_A,
@@ -173,7 +172,7 @@ class TestFileResolution:
         base = f"Reading {FILE_A} for “LTM EBITDA growth margin”"
         out = await enrich_display_label(
             base_label=base,
-            tool_name="vault_fetch_chunks",
+            tool_name="vault_evidence",
             args={"file_id": FILE_A, "query": "LTM EBITDA growth margin"},
             db=isolated_db,
             tenant_id=TENANT_A, workspace_id=WORKSPACE_A,
@@ -192,7 +191,7 @@ class TestFileResolution:
         base = f"Extracting content from {FILE_A}"
         out = await enrich_display_label(
             base_label=base,
-            tool_name="document_extract",
+            tool_name="vault_evidence",
             args={"file_id": FILE_A},
             db=isolated_db,
             tenant_id=TENANT_A, workspace_id=WORKSPACE_A,
@@ -217,7 +216,7 @@ class TestTenantIsolation:
         base = f"Reading file {FILE_A}"
         out = await enrich_display_label(
             base_label=base,
-            tool_name="vault_fetch_file",
+            tool_name="vault_evidence",
             args={"file_id": FILE_A},
             db=isolated_db,
             tenant_id=TENANT_B,   # WRONG tenant — must not resolve
@@ -236,7 +235,7 @@ class TestTenantIsolation:
         base = f"Reading file {FILE_A}"
         out = await enrich_display_label(
             base_label=base,
-            tool_name="vault_fetch_file",
+            tool_name="vault_evidence",
             args={"file_id": FILE_A},
             db=isolated_db,
             tenant_id=TENANT_A,
@@ -259,7 +258,7 @@ class TestFallback:
         base = f"Reading file {FILE_A}"
         out = await enrich_display_label(
             base_label=base,
-            tool_name="vault_fetch_file",
+            tool_name="vault_evidence",
             args={"file_id": FILE_A},
             db=isolated_db,
             tenant_id=TENANT_A, workspace_id=WORKSPACE_A,
@@ -278,7 +277,7 @@ class TestFallback:
         base = 'Reading file "Q4_Diligence_Pack.pdf"'
         out = await enrich_display_label(
             base_label=base,
-            tool_name="vault_fetch_file",
+            tool_name="vault_evidence",
             args={"file_id": "not-a-uuid"},
             db=isolated_db,
             tenant_id=TENANT_A, workspace_id=WORKSPACE_A,
@@ -324,7 +323,7 @@ class TestTailAppendForGenericTemplates:
         )
         out = await enrich_display_label(
             base_label="Inventorying case folder + cross-referencing materials…",
-            tool_name="vault_fetch_folder",
+            tool_name="vault_evidence",
             args={"folder_id": FOLDER_A},
             db=isolated_db,
             tenant_id=TENANT_A, workspace_id=WORKSPACE_A,
@@ -345,7 +344,7 @@ class TestTailAppendForGenericTemplates:
         )
         out = await enrich_display_label(
             base_label="Reading trial-relevant content from file…",
-            tool_name="vault_fetch_file",
+            tool_name="vault_evidence",
             args={"file_id": FILE_A},
             db=isolated_db,
             tenant_id=TENANT_A, workspace_id=WORKSPACE_A,
@@ -364,7 +363,7 @@ class TestTailAppendForGenericTemplates:
         )
         first = await enrich_display_label(
             base_label="Inventorying case folder + cross-referencing materials…",
-            tool_name="vault_fetch_folder",
+            tool_name="vault_evidence",
             args={"folder_id": FOLDER_A},
             db=isolated_db,
             tenant_id=TENANT_A, workspace_id=WORKSPACE_A,
@@ -372,7 +371,7 @@ class TestTailAppendForGenericTemplates:
         )
         second = await enrich_display_label(
             base_label=first,
-            tool_name="vault_fetch_folder",
+            tool_name="vault_evidence",
             args={"folder_id": FOLDER_A},
             db=isolated_db,
             tenant_id=TENANT_A, workspace_id=WORKSPACE_A,
@@ -392,7 +391,7 @@ class TestTailAppendForGenericTemplates:
         )
         out = await enrich_display_label(
             base_label=f"Reading folder {FOLDER_A}…",
-            tool_name="vault_fetch_folder",
+            tool_name="vault_evidence",
             args={"folder_id": FOLDER_A},
             db=isolated_db,
             tenant_id=TENANT_A, workspace_id=WORKSPACE_A,
@@ -422,7 +421,7 @@ class TestCache:
         base = f"Reading file {FILE_A}"
         out = await enrich_display_label(
             base_label=base,
-            tool_name="vault_fetch_file",
+            tool_name="vault_evidence",
             args={"file_id": FILE_A},
             db=isolated_db,
             tenant_id=TENANT_A, workspace_id=WORKSPACE_A,
@@ -441,7 +440,7 @@ class TestCache:
         # First call — DB miss, caches None.
         await enrich_display_label(
             base_label=base,
-            tool_name="vault_fetch_file",
+            tool_name="vault_evidence",
             args={"file_id": FILE_A},
             db=isolated_db,
             tenant_id=TENANT_A, workspace_id=WORKSPACE_A,
@@ -451,7 +450,7 @@ class TestCache:
         # Second call — cache hit (None), label still falls back to UUID.
         out2 = await enrich_display_label(
             base_label=base,
-            tool_name="vault_fetch_file",
+            tool_name="vault_evidence",
             args={"file_id": FILE_A},
             db=isolated_db,
             tenant_id=TENANT_A, workspace_id=WORKSPACE_A,

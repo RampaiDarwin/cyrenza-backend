@@ -1,5 +1,11 @@
 # Design-Partner Onboarding — zero to first cited memo
 
+> **Superseded pilot runbook — do not use for a current design partner.** It
+> predates the current product architecture and the locked acquisition
+> assignment. The governing client, scope, responsibility, evidence, and claim
+> decisions are in
+> [`../strategy/cyrenza_company_decisions_2026-08-24.md`](../strategy/cyrenza_company_decisions_2026-08-24.md).
+
 Audience: whoever runs a pilot onboarding (founder or engineer).
 Outcome: the partner firm has a tenant, their documents are indexed,
 and they have seen one fully-cited deliverable produced from THEIR
@@ -118,9 +124,8 @@ Download the DOCX and check what the proof register checks:
 
 ## 5. Demo rehearsal
 
-Full demo cuts (depth / beautiful artifact / compounding moat) live in
-`docs/integrations/demo-scripts.md`. The bake harness
-(`scripts/bake_credit_memo_grounded.py`) is the unattended rehearsal:
+The bake harness
+The unattended CRE credit-memo acceptance flow is the rehearsal:
 point `CYRENZA_BASE_URL` at the pilot deployment and it runs the
 entire credit-memo flow with self-inspection — run it the night
 before any live session.

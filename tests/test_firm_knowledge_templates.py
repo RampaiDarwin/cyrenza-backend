@@ -51,7 +51,7 @@ class TestTemplateCrud:
         self, db_session,
     ):
         body = ArtifactTemplateIn(
-            artifact_type="cma",
+            artifact_type="cre_valuation",
             override_sections=[
                 {"heading": "Executive Summary", "min_words": 200, "required": True},
                 {"heading": "Comparable Sales", "min_words": 300, "required": True},
@@ -61,7 +61,7 @@ class TestTemplateCrud:
         result = await create_or_update_artifact_template(
             body, auth=_FakeAuth(), session=db_session,
         )
-        assert result.artifact_type == "cma"
+        assert result.artifact_type == "cre_valuation"
         assert result.enabled is False, (
             "New templates default to pending — operator must "
             "explicitly approve."
@@ -73,14 +73,14 @@ class TestTemplateCrud:
     async def test_update_existing_template_upserts(self, db_session):
         auth = _FakeAuth()
         body_v1 = ArtifactTemplateIn(
-            artifact_type="cma",
+            artifact_type="cre_valuation",
             override_sections=[{"heading": "S1", "min_words": 100}],
         )
         await create_or_update_artifact_template(
             body_v1, auth=auth, session=db_session,
         )
         body_v2 = ArtifactTemplateIn(
-            artifact_type="cma",
+            artifact_type="cre_valuation",
             override_sections=[
                 {"heading": "S1", "min_words": 100},
                 {"heading": "S2", "min_words": 200},
@@ -103,7 +103,7 @@ class TestTemplateCrud:
     async def test_approve_promotes_to_live(self, db_session):
         auth = _FakeAuth()
         body = ArtifactTemplateIn(
-            artifact_type="cma",
+            artifact_type="cre_valuation",
             override_sections=[{"heading": "S1", "min_words": 100}],
         )
         pending = await create_or_update_artifact_template(
@@ -118,7 +118,7 @@ class TestTemplateCrud:
     async def test_delete_soft_archives(self, db_session):
         auth = _FakeAuth()
         body = ArtifactTemplateIn(
-            artifact_type="cma", enabled=True,
+            artifact_type="cre_valuation", enabled=True,
             override_sections=[{"heading": "S1", "min_words": 100}],
         )
         live = await create_or_update_artifact_template(
@@ -142,7 +142,7 @@ class TestTemplateCrud:
         # Create one pending, one live.
         await create_or_update_artifact_template(
             ArtifactTemplateIn(
-                artifact_type="cma",
+                artifact_type="cre_valuation",
                 override_sections=[{"heading": "S1", "min_words": 100}],
             ),
             auth=auth, session=db_session,
@@ -161,13 +161,13 @@ class TestTemplateCrud:
         pending_only = await list_artifact_templates(
             enabled=False, auth=auth, session=db_session,
         )
-        assert [t.artifact_type for t in pending_only] == ["cma"]
+        assert [t.artifact_type for t in pending_only] == ["cre_valuation"]
 
     async def test_cross_tenant_access_denied(self, db_session):
         auth_a = _FakeAuth(tenant_id="tenant-a")
         auth_b = _FakeAuth(tenant_id="tenant-b")
         body = ArtifactTemplateIn(
-            artifact_type="cma",
+            artifact_type="cre_valuation",
             override_sections=[{"heading": "S1", "min_words": 100}],
         )
         created = await create_or_update_artifact_template(
@@ -195,12 +195,12 @@ class TestTemplateCacheInvalidation:
         from cyrenza.tools.artifact_synthesis import template_resolver
 
         # Prime the cache with a known entry.
-        template_resolver._template_cache[("t-p5", "cma")] = (
+        template_resolver._template_cache[("t-p5", "cre_valuation")] = (
             (), 9e18,  # absurdly-fresh sentinel
         )
         auth = _FakeAuth()
         body = ArtifactTemplateIn(
-            artifact_type="cma",
+            artifact_type="cre_valuation",
             override_sections=[{"heading": "S1", "min_words": 100}],
         )
         row = await create_or_update_artifact_template(
@@ -208,14 +208,14 @@ class TestTemplateCacheInvalidation:
         )
         # The upsert itself already invalidates; but approve also
         # invalidates. Re-prime so we can verify.
-        template_resolver._template_cache[("t-p5", "cma")] = (
+        template_resolver._template_cache[("t-p5", "cre_valuation")] = (
             (), 9e18,
         )
         await approve_artifact_template(
             row.id, auth=auth, session=db_session,
         )
         # Cache entry gone — next resolve will hit the DB.
-        assert ("t-p5", "cma") not in template_resolver._template_cache
+        assert ("t-p5", "cre_valuation") not in template_resolver._template_cache
 
 
 class TestRevisionsDiff:
@@ -227,9 +227,11 @@ class TestRevisionsDiff:
     ) -> list[ArtifactRow]:
         """Chain: v1 → v2 → v3 with pass-fail state transitions."""
         ts = datetime(2026, 4, 10, tzinfo=UTC)
+        from cyrenza.models import WorkspaceRow
+        db_session.add(WorkspaceRow(id="ws-p5", tenant_id=tenant_id, name="Controlled", slug="controlled", owner_id="u-p5", is_personal=False))
         v1 = ArtifactRow(
             id="a-v1", tenant_id=tenant_id,
-            conversation_id="c-1", title="CMA v1",
+            workspace_id="ws-p5", title="Valuation v1",
             format="docx", storage_path="/p/v1",
             size_bytes=10_000, version=1, is_latest=False,
             review_status="failed",
@@ -238,7 +240,7 @@ class TestRevisionsDiff:
         )
         v2 = ArtifactRow(
             id="a-v2", tenant_id=tenant_id,
-            conversation_id="c-1", title="CMA v1",
+            workspace_id="ws-p5", title="Valuation v1",
             format="docx", storage_path="/p/v2",
             size_bytes=12_000, version=2, is_latest=False,
             parent_artifact_id="a-v1",
@@ -248,7 +250,7 @@ class TestRevisionsDiff:
         )
         v3 = ArtifactRow(
             id="a-v3", tenant_id=tenant_id,
-            conversation_id="c-1", title="CMA — Adjusted Price",
+            workspace_id="ws-p5", title="Valuation - Adjusted Price",
             format="docx", storage_path="/p/v3",
             size_bytes=14_000, version=3, is_latest=True,
             parent_artifact_id="a-v2",
@@ -264,9 +266,11 @@ class TestRevisionsDiff:
         self, db_session,
     ):
         ts = datetime(2026, 4, 10, tzinfo=UTC)
+        from cyrenza.models import WorkspaceRow
+        db_session.add(WorkspaceRow(id="ws-p5", tenant_id="t-p5", name="Controlled", slug="controlled", owner_id="u-p5", is_personal=False))
         solo = ArtifactRow(
             id="a-solo", tenant_id="t-p5",
-            conversation_id="c-1", title="Solo", format="docx",
+            workspace_id="ws-p5", title="Solo", format="docx",
             storage_path="/p/solo", size_bytes=5000, version=1,
             is_latest=True, created_at=ts,
         )

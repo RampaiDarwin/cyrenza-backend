@@ -1,12 +1,4 @@
-"""Vault fetch: query-scoped chunks (Tranche 7 split).
-
-Replaces one mode of the old four-mode ``vault_fetch`` tool. This
-tool has exactly one job — given a ``file_id`` + ``query``, return
-only the top-K semantically relevant chunks inside that file. Uses
-Weaviate's source_id filter + semantic search.
-
-Massive token savings on large PDFs vs reading the whole file.
-"""
+"""Internal query-scoped Vault reader used by ``vault_evidence``."""
 
 from __future__ import annotations
 
@@ -18,6 +10,11 @@ from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
 
 class VaultFetchChunksTool(BaseTool):
+    def authorization_requirement(self, args: dict[str, Any]):
+        from cyrenza.tools.authorization import ToolAuthorizationRequirement
+
+        return ToolAuthorizationRequirement("viewer", "read", allow_shared_read=True)
+
     @property
     def name(self) -> str:
         return "vault_fetch_chunks"
@@ -58,6 +55,8 @@ class VaultFetchChunksTool(BaseTool):
                 },
                 "top_k": {
                     "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20,
                     "description": "Chunks to return (default 5, max 20).",
                     "default": 5,
                 },
@@ -68,9 +67,6 @@ class VaultFetchChunksTool(BaseTool):
     async def execute(self, args: dict[str, Any], ctx: ToolContext) -> ToolResult:
         from sqlalchemy import select
 
-        from cyrenza.matters.retrieval_scoping import (
-            matter_context_from_tool_context,
-        )
         from cyrenza.tools.tool_audit import (
             OUTCOME_HARD_FAIL,
             OUTCOME_OK,
@@ -110,14 +106,23 @@ class VaultFetchChunksTool(BaseTool):
             # restricted/allowed_users, AND wall exclusions for the
             # caller's entity_type. Identical contract; one source of
             # truth.
-            ent_type, ent_id = matter_context_from_tool_context(ctx)
+            ent_type = "deal" if ctx.deal_id else None
+            ent_id = ctx.deal_id
             base = select(VaultFileRow).where(VaultFileRow.id == file_id)
             stmt, py_filter = await apply_vault_acl_with_walls(
                 base, ctx, ctx.db,
                 entity_type=ent_type, entity_id=ent_id,
             )
             file_row = (await ctx.db.execute(stmt)).scalar_one_or_none()
-            if file_row is None or not py_filter(file_row):
+            if file_row is None:
+                from cyrenza.vault.acl import authorized_vault_file
+
+                file_row = await authorized_vault_file(tenant_id=ctx.tenant_id, user_id=ctx.user_id,
+                                                       file_id=file_id, db=ctx.db, tenant_role=ctx.tenant_role)
+                admitted_by_share = file_row is not None and file_row.workspace_id != ctx.workspace_id
+            else:
+                admitted_by_share = False
+            if file_row is None or (not admitted_by_share and not py_filter(file_row)):
                 # Distinguish "file does not exist for this tenant"
                 # from "file exists but you can't see it". We do one
                 # extra cheap check — no ACL — to pick the right code,
@@ -138,16 +143,31 @@ class VaultFetchChunksTool(BaseTool):
                     f"File not found: {file_id}", code=ErrorCode.NOT_FOUND,
                 )
             if not file_row.is_indexed:
-                return ToolResult.error(
-                    f"File is not indexed; fall back to vault_fetch_file "
+                return ToolResult(
+                    is_error=True,
+                    error_message=f"File is not indexed; read the canonical file instead "
                     f"(file_id={file_id})",
-                    code=ErrorCode.VALIDATION,
+                    error_code=ErrorCode.VALIDATION,
+                    data={"retrieval_state": "processing" if file_row.indexing_status in {"pending", "processing"} else "failed"},
                 )
 
-            chunks = await top_chunks_for_query(
-                file_id=file_id, query=query,
-                tenant_id=ctx.tenant_id, k=k,
-            )
+            try:
+                chunks = await top_chunks_for_query(
+                    file_id=file_id, query=query,
+                    tenant_id=ctx.tenant_id, k=k,
+                )
+            # rationale: provider/embedding failures are failed retrieval, not
+            # empty evidence. Do not leak vendor errors or signed URLs.
+            except Exception as exc:
+                await record_invocation(ctx=ctx, tool_name="vault_fetch_chunks",
+                    input_summary={"file_id": file_id},
+                    duration_ms=int((perf_counter() - start) * 1000),
+                    outcome=OUTCOME_HARD_FAIL, error=type(exc).__name__)
+                return ToolResult(
+                    is_error=True,
+                    error_message="Document search could not be completed. This does not establish that the document contains no matching evidence.",
+                    error_code=ErrorCode.PROVIDER, data={"retrieval_state": "failed"},
+                )
             download_url = await get_download_url(
                 file_row.storage_path, backend=file_row.storage_backend,
             )
@@ -158,6 +178,7 @@ class VaultFetchChunksTool(BaseTool):
                 "mode": "query_scoped",
                 "query": query,
                 "chunks": chunks,
+                "retrieval_state": "found" if chunks else "empty",
                 "size_bytes": file_row.size_bytes,
                 "download_url": download_url,
             })

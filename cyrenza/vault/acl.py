@@ -28,9 +28,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import Select, and_, or_
+from sqlalchemy import Select, and_, exists, or_, select
 
-from cyrenza.models import VaultFileRow
+from cyrenza.models import (
+    DealDocumentRow,
+    VaultFileRow,
+    VaultFolderRow,
+    WorkspaceMemberRow,
+    WorkspaceRow,
+)
 
 
 @dataclass
@@ -48,11 +54,17 @@ class _AclCaller:
 
 def _caller_from(auth: Any) -> _AclCaller:
     """Coerce any object carrying the right attributes to ``_AclCaller``."""
+    role = (
+        getattr(auth, "role", None)
+        or getattr(auth, "workspace_role", None)
+        or getattr(auth, "tenant_role", None)
+        or "member"
+    )
     return _AclCaller(
         user_id=getattr(auth, "user_id", "") or "",
         tenant_id=getattr(auth, "tenant_id", "") or "",
         workspace_id=getattr(auth, "workspace_id", None),
-        role=getattr(auth, "role", "member") or "member",
+        role=str(role),
     )
 
 
@@ -223,21 +235,24 @@ async def apply_vault_acl_with_walls(
     caller = _caller_from(auth)
 
     wall_excluded: frozenset[str] = frozenset()
+    all_wall_excluded: frozenset[tuple[str, str]] = frozenset()
     if entity_type and caller.user_id and caller.tenant_id:
-        try:
-            from cyrenza.security.walls import excluded_entity_ids_for_user
-            wall_excluded = await excluded_entity_ids_for_user(
-                user_id=caller.user_id,
-                tenant_id=caller.tenant_id,
-                entity_type=entity_type,
-                db=db,
-            )
-        # rationale: walls fail-open on infrastructure errors; vault access
-        # doesn't 500 on a transient DB blip — entity-scope filter still applies.
-        except Exception:
-            wall_excluded = frozenset()
+        from cyrenza.security.walls import excluded_entity_ids_for_user
+        wall_excluded = await excluded_entity_ids_for_user(
+            user_id=caller.user_id,
+            tenant_id=caller.tenant_id,
+            entity_type=entity_type,
+            db=db,
+        )
+    elif caller.user_id and caller.tenant_id:
+        from cyrenza.security.walls import excluded_entities_for_user
+        all_wall_excluded = await excluded_entities_for_user(
+            user_id=caller.user_id,
+            tenant_id=caller.tenant_id,
+            db=db,
+        )
 
-    return apply_vault_acl(
+    acl_stmt, acl_filter = apply_vault_acl(
         stmt, auth,
         include_deleted=include_deleted,
         include_pending=include_pending,
@@ -245,3 +260,372 @@ async def apply_vault_acl_with_walls(
         entity_id=entity_id,
         wall_excluded_entity_ids=wall_excluded,
     )
+    if entity_type == "deal":
+        excluded_deal_ids = wall_excluded
+    elif entity_type is None:
+        excluded_deal_ids = frozenset(
+            excluded_id
+            for excluded_type, excluded_id in all_wall_excluded
+            if excluded_type == "deal"
+        )
+    else:
+        # A caller may request a Property- or other entity-scoped result while
+        # the same file is also linked to a restricted Deal. Resolve that
+        # independent axis explicitly; selecting one scope never disables the
+        # other wall.
+        from cyrenza.security.walls import excluded_entity_ids_for_user
+        excluded_deal_ids = await excluded_entity_ids_for_user(
+            user_id=caller.user_id,
+            tenant_id=caller.tenant_id,
+            entity_type="deal",
+            db=db,
+        )
+    if excluded_deal_ids:
+        # One Vault version may support several Deals. Its scalar entity_id is
+        # only a projection, so direct reads must deny the file when *any*
+        # authoritative DealDocument relationship crosses an ethical wall.
+        # Keep this in SQL so pagination never counts a denied row.
+        acl_stmt = acl_stmt.where(~exists(
+            select(DealDocumentRow.id).where(
+                DealDocumentRow.tenant_id == caller.tenant_id,
+                DealDocumentRow.vault_file_id == VaultFileRow.id,
+                DealDocumentRow.deal_id.in_(excluded_deal_ids),
+            )
+        ))
+
+    if not all_wall_excluded:
+        return acl_stmt, acl_filter
+
+    def wall_filter(row: VaultFileRow) -> bool:
+        if not acl_filter(row):
+            return False
+        if not row.entity_type or not row.entity_id:
+            return True
+        return (str(row.entity_type), str(row.entity_id)) not in all_wall_excluded
+
+    return acl_stmt, wall_filter
+
+
+async def authorized_vault_files(
+    *,
+    tenant_id: str,
+    workspace_id: str,
+    user_id: str,
+    db: Any,
+    requested_ids: list[str] | None = None,
+    indexed_only: bool = False,
+    latest_only: bool = True,
+    include_deleted: bool = False,
+    include_pending: bool = False,
+    tenant_role: str | None = None,
+) -> list[VaultFileRow]:
+    """Resolve the exact Vault files a workspace user may retrieve.
+
+    Membership, tenant/workspace scope, file ACL, readiness, deletion state,
+    and every active ethical wall are evaluated before results leave SQL.
+    Infrastructure errors propagate so retrieval callers can fail closed.
+    """
+    workspace = (await db.execute(
+        select(WorkspaceRow).where(
+            WorkspaceRow.id == workspace_id,
+            WorkspaceRow.tenant_id == tenant_id,
+            WorkspaceRow.is_active.is_(True),
+        )
+    )).scalar_one_or_none()
+    if workspace is None:
+        return []
+
+    membership = (await db.execute(
+        select(WorkspaceMemberRow).where(
+            WorkspaceMemberRow.tenant_id == tenant_id,
+            WorkspaceMemberRow.workspace_id == workspace_id,
+            WorkspaceMemberRow.user_id == user_id,
+        )
+    )).scalar_one_or_none()
+    is_tenant_admin = tenant_role in {"admin", "super_admin"}
+    shared_basis: list[dict] | None = None
+    if workspace.owner_id != user_id and (workspace.is_personal or membership is None):
+        # Personal workspaces are private even from firm administrators. A
+        # tenant administrator may use ordinary product APIs in a shared
+        # workspace, matching ``require_workspace_member``; ethical walls
+        # below remain non-bypassable.
+        if workspace.is_personal or not is_tenant_admin:
+            # Exact-source reads may use an explicit Deal grant. This never
+            # enables browsing the other person's Vault or folder structure.
+            if not requested_ids or include_deleted:
+                return []
+            from cyrenza.models import DealRow
+            from cyrenza.security.deal_sharing import active_deal_shares
+
+            shares = (await db.scalars(active_deal_shares(tenant_id=tenant_id, user_id=user_id)
+                                      .where(DealRow.workspace_id == workspace_id))).all()
+            links = set((await db.execute(select(DealDocumentRow.deal_id, DealDocumentRow.vault_file_id)
+                .where(DealDocumentRow.tenant_id == tenant_id, DealDocumentRow.deal_id.in_([share.deal_id for share in shares]),
+                       DealDocumentRow.vault_file_id.in_(requested_ids)))).all())
+            shared_basis = [item for share in shares for item in share.evidence if (share.deal_id, item["file_id"]) in links]
+            if not shared_basis:
+                return []
+
+    role = "owner" if workspace.owner_id == user_id else (
+        "admin"
+        if is_tenant_admin or (membership and membership.role in ("admin", "owner"))
+        else "member"
+    )
+    caller = _AclCaller(
+        user_id=user_id,
+        tenant_id=tenant_id,
+        workspace_id=workspace_id,
+        role=role,
+    )
+    stmt, py_filter = await apply_vault_acl_with_walls(
+        select(VaultFileRow), caller, db,
+        include_deleted=include_deleted,
+        include_pending=include_pending,
+    )
+    if shared_basis is not None:
+        # File ACL is part of the exact grant receipt, not a new workspace
+        # role. The subsequent canonical wall checks still apply to all links.
+        from cyrenza.security.deal_sharing import file_share_basis
+
+        stmt = select(VaultFileRow).where(VaultFileRow.tenant_id == tenant_id,
+                VaultFileRow.workspace_id == workspace_id, VaultFileRow.deleted_at.is_(None))
+        if not include_pending:
+            from cyrenza.vault.queries import READY_STATUSES
+            stmt = stmt.where(VaultFileRow.status.in_(READY_STATUSES))
+        def shared_file_filter(row):
+            return row.access_level != "confidential" and file_share_basis(row) in shared_basis
+        py_filter = shared_file_filter
+    if latest_only:
+        stmt = stmt.where(VaultFileRow.is_latest.is_(True))
+    if requested_ids is not None:
+        if not requested_ids:
+            return []
+        stmt = stmt.where(VaultFileRow.id.in_(requested_ids))
+    if indexed_only:
+        stmt = stmt.where(VaultFileRow.is_indexed.is_(True))
+
+    rows = [row for row in (await db.execute(stmt)).scalars().all() if py_filter(row)]
+    if not rows:
+        return []
+
+    # ``VaultFileRow.entity_id`` can describe only one entity while one exact
+    # Vault version may be admitted to several Deals. DealDocumentRow is the
+    # authoritative many-to-many relationship, so wall enforcement must use
+    # every Deal link rather than whichever scalar scope happened to be
+    # written last. A file linked to any Deal hidden from the caller is hidden
+    # in its entirety: derived Work must never reveal that the restricted Deal
+    # exists or contributed evidence.
+    from cyrenza.security.walls import excluded_entity_ids_for_user
+
+    if shared_basis is not None:
+        # Entity walls apply in addition to every linked Deal's walls below.
+        denied_entities = {}
+        for entity_type in {row.entity_type for row in rows if row.entity_type and row.entity_id}:
+            denied_entities[entity_type] = await excluded_entity_ids_for_user(
+                user_id=user_id, tenant_id=tenant_id, entity_type=entity_type, db=db)
+        rows = [row for row in rows if row.entity_id not in denied_entities.get(row.entity_type, ())]
+
+    excluded_deal_ids = await excluded_entity_ids_for_user(
+        user_id=user_id,
+        tenant_id=tenant_id,
+        entity_type="deal",
+        db=db,
+    )
+    if not excluded_deal_ids:
+        return rows
+
+    linked_rows = (await db.execute(
+        select(DealDocumentRow.vault_file_id, DealDocumentRow.deal_id).where(
+            DealDocumentRow.tenant_id == tenant_id,
+            DealDocumentRow.workspace_id == workspace_id,
+            DealDocumentRow.vault_file_id.in_([str(row.id) for row in rows]),
+        )
+    )).all()
+    denied_file_ids = {
+        str(file_id)
+        for file_id, deal_id in linked_rows
+        if str(deal_id) in excluded_deal_ids
+    }
+    return [row for row in rows if str(row.id) not in denied_file_ids]
+
+
+async def authorized_vault_file(
+    *,
+    tenant_id: str,
+    user_id: str,
+    file_id: str,
+    db: Any,
+    latest_only: bool = False,
+    include_deleted: bool = False,
+    include_pending: bool = False,
+    tenant_role: str | None = None,
+) -> VaultFileRow | None:
+    """Resolve one exact Vault row through the canonical read boundary.
+
+    Direct file endpoints need the row's workspace before they can apply
+    membership, file ACL and ethical-wall policy. The initial lookup is used
+    only to discover that scope; no row data leaves this helper unless the
+    complete :func:`authorized_vault_files` policy admits it. This keeps file
+    detail, evidence inspection, citation preview and downloads aligned with
+    Assistant retrieval, including evidence linked to several Deals.
+    """
+    candidate = (
+        await db.execute(
+            select(VaultFileRow).where(
+                VaultFileRow.id == file_id,
+                VaultFileRow.tenant_id == tenant_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if candidate is None:
+        return None
+    rows = await authorized_vault_files(
+        tenant_id=tenant_id,
+        workspace_id=str(candidate.workspace_id),
+        user_id=user_id,
+        db=db,
+        requested_ids=[file_id],
+        latest_only=latest_only,
+        include_deleted=include_deleted,
+        include_pending=include_pending,
+        tenant_role=tenant_role,
+    )
+    return rows[0] if rows else None
+
+
+async def authorized_vault_source_ids(**kwargs: Any) -> list[str]:
+    """Return authorized source IDs for permission-first vector search."""
+    rows = await authorized_vault_files(indexed_only=True, **kwargs)
+    return [str(row.id) for row in rows]
+
+
+async def authorized_vault_folders(
+    *,
+    tenant_id: str,
+    workspace_id: str,
+    user_id: str,
+    db: Any,
+    requested_ids: list[str] | None = None,
+    parent_id: str | None | object = ...,
+    include_deleted: bool = False,
+    tenant_role: str | None = None,
+) -> list[VaultFolderRow]:
+    """Resolve Vault folders through membership, ACL, walls and ancestry.
+
+    Folder names and paths are metadata too.  A restricted ancestor therefore
+    hides its descendants, while mixed-content folders remain visible with
+    file counts filtered independently through :func:`authorized_vault_files`.
+    """
+    workspace = (await db.execute(
+        select(WorkspaceRow).where(
+            WorkspaceRow.id == workspace_id,
+            WorkspaceRow.tenant_id == tenant_id,
+            WorkspaceRow.is_active.is_(True),
+        )
+    )).scalar_one_or_none()
+    if workspace is None:
+        return []
+    membership = (await db.execute(
+        select(WorkspaceMemberRow).where(
+            WorkspaceMemberRow.tenant_id == tenant_id,
+            WorkspaceMemberRow.workspace_id == workspace_id,
+            WorkspaceMemberRow.user_id == user_id,
+        )
+    )).scalar_one_or_none()
+    is_tenant_admin = tenant_role in {"admin", "super_admin"}
+    if workspace.owner_id != user_id and membership is None:
+        if workspace.is_personal or not is_tenant_admin:
+            return []
+    is_privileged = (
+        workspace.owner_id == user_id
+        or is_tenant_admin
+        or (membership is not None and membership.role in {"admin", "owner"})
+    )
+
+    stmt = select(VaultFolderRow).where(
+        VaultFolderRow.tenant_id == tenant_id,
+        VaultFolderRow.workspace_id == workspace_id,
+    )
+    if not include_deleted:
+        stmt = stmt.where(VaultFolderRow.deleted_at.is_(None))
+    all_rows = list((await db.execute(stmt)).scalars().all())
+
+    from cyrenza.security.walls import excluded_entities_for_user
+
+    excluded = await excluded_entities_for_user(
+        user_id=user_id,
+        tenant_id=tenant_id,
+        db=db,
+    )
+
+    def directly_visible(row: VaultFolderRow) -> bool:
+        if row.entity_type and row.entity_id:
+            if (str(row.entity_type), str(row.entity_id)) in excluded:
+                return False
+        if is_privileged or row.access_level in (None, "workspace"):
+            return True
+        if row.owner_id == user_id:
+            return True
+        return (
+            row.access_level == "restricted"
+            and user_id in (row.allowed_users or [])
+        )
+
+    by_id = {str(row.id): row for row in all_rows}
+    direct_ids = {str(row.id) for row in all_rows if directly_visible(row)}
+
+    def ancestry_visible(row: VaultFolderRow) -> bool:
+        seen: set[str] = set()
+        current = row
+        while current.parent_id is not None:
+            parent_key = str(current.parent_id)
+            if parent_key in seen or parent_key not in direct_ids:
+                return False
+            seen.add(parent_key)
+            parent = by_id.get(parent_key)
+            if parent is None:
+                return False
+            current = parent
+        return True
+
+    rows = [
+        row for row in all_rows
+        if str(row.id) in direct_ids and ancestry_visible(row)
+    ]
+    if requested_ids is not None:
+        requested = {str(item) for item in requested_ids}
+        rows = [row for row in rows if str(row.id) in requested]
+    if parent_id is not ...:
+        rows = [row for row in rows if row.parent_id == parent_id]
+    rows.sort(key=lambda row: (row.name.casefold(), str(row.id)))
+    return rows
+
+
+async def authorized_vault_folder(
+    *,
+    tenant_id: str,
+    user_id: str,
+    folder_id: str,
+    db: Any,
+    include_deleted: bool = False,
+    tenant_role: str | None = None,
+) -> VaultFolderRow | None:
+    """Resolve one folder without exposing its workspace before authorization."""
+    candidate = (await db.execute(
+        select(VaultFolderRow).where(
+            VaultFolderRow.id == folder_id,
+            VaultFolderRow.tenant_id == tenant_id,
+        )
+    )).scalar_one_or_none()
+    if candidate is None:
+        return None
+    rows = await authorized_vault_folders(
+        tenant_id=tenant_id,
+        workspace_id=str(candidate.workspace_id),
+        user_id=user_id,
+        db=db,
+        requested_ids=[folder_id],
+        include_deleted=include_deleted,
+        tenant_role=tenant_role,
+    )
+    return rows[0] if rows else None

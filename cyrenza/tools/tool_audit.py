@@ -15,7 +15,7 @@ Usage (from inside a tool's ``execute``):
     try:
         result = await do_real_work(...)
         await record_invocation(
-            ctx=ctx, tool_name="vault_search",
+            ctx=ctx, tool_name="vault_evidence",
             input_summary={"query": args.get("query", "")[:120], ...},
             duration_ms=int((perf_counter() - start) * 1000),
             outcome="ok",
@@ -24,7 +24,7 @@ Usage (from inside a tool's ``execute``):
     # rationale: tool audit is observability-only; never block on a write failure
     except Exception as e:
         await record_invocation(
-            ctx=ctx, tool_name="vault_search",
+            ctx=ctx, tool_name="vault_evidence",
             input_summary={"query": args.get("query", "")[:120]},
             duration_ms=int((perf_counter() - start) * 1000),
             outcome="hard_fail", error=str(e)[:2000],
@@ -53,8 +53,6 @@ logger = structlog.get_logger(__name__)
 OUTCOME_OK = "ok"
 OUTCOME_SOFT_FAIL = "soft_fail"            # recoverable (e.g. empty result but tool ran)
 OUTCOME_HARD_FAIL = "hard_fail"            # exception / tool could not complete
-OUTCOME_REDIRECTED = "redirected_to_batch" # Phase C routing guard fired
-OUTCOME_DELEGATION_DEPTH_EXCEEDED = "delegation_depth_exceeded"  # Tranche 7 — delegate_to_agent ceiling hit
 
 
 async def record_invocation(
@@ -187,7 +185,8 @@ async def sweep_old_audit_rows(db: AsyncSession, *, max_age_hours: int = 48) -> 
         .execution_options(synchronize_session=False)
     )
     await db.commit()
-    count = int(result.rowcount or 0)
+    from cyrenza.db_typing import affected_rows
+    count = affected_rows(result)
     if count:
         logger.info("tool_audit_sweep", deleted=count)
     return count

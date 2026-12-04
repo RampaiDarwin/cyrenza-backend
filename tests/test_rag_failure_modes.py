@@ -88,6 +88,8 @@ class TestVectorStoreUnavailable:
             raise RuntimeError("weaviate nuked")
 
         fake_collection = MagicMock()
+        fake_collection.tenants.exists.return_value = True
+        fake_collection.with_tenant.return_value = fake_collection
         fake_collection.batch.dynamic = _boom
         fake_client.collections.get.return_value = fake_collection
         store._client = fake_client

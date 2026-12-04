@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # Cyrenza — Compliance Narrative for Hong Kong Commercial Real Estate Actors (Investors, Asset Managers, Estate Agents, Property Managers, HK REITs)
 
 **Status:** DRAFT (to be reviewed by Hong Kong solicitor specialised
@@ -34,7 +36,7 @@ ten specialist agents (CRE Acquisition, CRE Underwriting, CRE Asset
 Management, Investment Memorandum, Lease Abstraction, Tenant Credit
 Analysis, Property Valuation, Market Analysis, Capital Markets
 Advisory, Portfolio Strategy) under the supervision of the
-specialist reviewer agent `system-reviewer-commercial-re`.
+CRE professional-output review service `cre-professional-output-review`.
 
 **Regulatory and professional reference framework:**
 
@@ -441,7 +443,7 @@ Hong Kong does not have a binding AI Act. Key framework instruments:
 * HKMA / SFC sector guidance reviewed for financial-sector tenants
 * PROV / WEB / FACT / CONSULT marker provenance supports
   transparency expectation
-* Reviewer agent supports human-oversight expectation
+* Professional-output review service supports human-oversight expectation
 
 ### 9.3 Sector-Specific Considerations
 

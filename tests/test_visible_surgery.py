@@ -439,3 +439,20 @@ class TestLiveTextGuard:
         tail, suppressed = g.flush()
         assert tail == ""
         assert suppressed == 0
+
+    def test_safe_assistant_intent_streams_before_the_block_finishes(self):
+        from cyrenza.pipeline._visible_surgery import LiveTextGuard
+
+        guard = LiveTextGuard()
+        assert guard.feed("I'll explain the cap rate. ") == "I'll explain the cap rate. "
+        assert guard.feed("The calculation follows.") == "The calculation follows."
+        assert guard.flush() == ("", 0)
+
+    def test_tool_status_line_still_stays_off_the_wire(self):
+        from cyrenza.pipeline._visible_surgery import LiveTextGuard
+
+        guard = LiveTextGuard()
+        assert guard.feed("Searching for the proposal…") == ""
+        tail, suppressed = guard.flush()
+        assert tail == ""
+        assert suppressed > 0

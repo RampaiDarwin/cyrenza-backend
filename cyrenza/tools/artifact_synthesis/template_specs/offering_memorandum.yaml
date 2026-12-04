@@ -5,6 +5,9 @@ guidance: >-
   front-loaded (buyer decision criteria). Financials include in-place
   AND proforma. Disclaimer section is boilerplate from
   FirmHouseStyleRow when available.
+vertical: commercial_real_estate
+sub_domain: Dispositions / Capital Markets
+region: global
 sections:
   - heading: Executive Summary
     min_words: 320

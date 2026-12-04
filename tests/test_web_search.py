@@ -12,6 +12,40 @@ import pytest
 from cyrenza.tools.web_search import _redact
 
 
+@pytest.mark.asyncio
+async def test_parallel_search_uses_direct_http_without_optional_sdk(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from cyrenza.tools import web_search as mod
+
+    response = AsyncMock()
+    response.headers = {}
+    response.raise_for_status = lambda: None
+    response.json = lambda: {
+        "results": [{
+            "title": "Treasury rates",
+            "url": "https://home.treasury.gov/rates",
+            "excerpts": ["The ten-year yield is published daily."],
+            "publish_date": "2026-09-04",
+        }]
+    }
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.__aexit__.return_value = None
+    client.post.return_value = response
+    monkeypatch.setattr(mod.httpx, "AsyncClient", lambda **_kwargs: client)
+
+    result = await mod._search_parallel("10-year Treasury yield", "secret", 5)
+
+    assert result.is_error is False
+    assert result.data["provider"] == "parallel_ai"
+    assert result.data["results"][0]["domain"] == "home.treasury.gov"
+    call = client.post.await_args
+    assert call.args[0] == mod.PARALLEL_SEARCH_URL
+    assert call.kwargs["headers"]["x-api-key"] == "secret"
+    assert call.kwargs["json"]["max_results"] == 5
+
+
 class TestRedact:
     """A7 — credential material never survives into log / error
     messages. :func:`_redact` is the single canonical hop for any
@@ -259,13 +293,13 @@ class TestConcurrencyBoundary:
         # INCR + EXPIRE shape the real helper relies on.
         counters: dict[str, int] = {}
 
-        class _FakeHTTPException(Exception):
+        class _FakeHTTPError(Exception):
             status_code = 429
 
         async def _fake_check(key, max_requests, window_seconds):
             counters[key] = counters.get(key, 0) + 1
             if counters[key] > max_requests:
-                raise _FakeHTTPException("too many")
+                raise _FakeHTTPError("too many")
 
         import cyrenza.app_utils as app_utils_mod
         monkeypatch.setattr(

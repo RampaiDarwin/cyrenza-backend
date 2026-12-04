@@ -47,10 +47,9 @@ Design notes:
 """
 from __future__ import annotations
 
-import json
 import re
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Any
 
 import structlog
@@ -131,14 +130,14 @@ def _reassemble_sse_frame(event_type: str, entry_id: str, data: str) -> bytes:
 
 
 async def accumulate_stream(
-    inner: AsyncIterator[bytes],
+    inner: AsyncGenerator[bytes, None],
     *,
     stream_id: str,
     redis: Any,
     tenant_id: str,
     user_id: str,
     conversation_id: str | None,
-) -> AsyncIterator[bytes]:
+) -> AsyncGenerator[bytes, None]:
     """Wrap ``inner`` so every yielded SSE frame is also persisted to
     Redis. Yields the rewritten frame (``id:`` replaced with the Redis
     Stream id) to the ASGI transport.
@@ -209,6 +208,13 @@ async def accumulate_stream(
                     continue
                 event_type, _original_id, data_json = parsed
                 try:
+                    if event_type == "message_start":
+                        import json
+
+                        payload = json.loads(data_json)
+                        actual_conversation = (payload.get("message") or {}).get("conversation_id")
+                        if actual_conversation:
+                            await redis.hset(mkey, mapping={"conversation_id": actual_conversation})
                     entry_id_raw = await redis.xadd(
                         skey,
                         {"event_type": event_type, "data": data_json},
@@ -242,6 +248,9 @@ async def accumulate_stream(
             else:
                 yield frame
     finally:
+        # Propagate disconnect/denial to the producer immediately, including
+        # its provider cleanup and partial-output preservation.
+        await inner.aclose()
         # Stamp the final status so the resume endpoint knows whether
         # to replay-and-close or attach-and-follow.
         status = (
@@ -428,131 +437,3 @@ def sse_frame(event_type: str, entry_id: str, data: str) -> bytes:
 
 def is_terminal_event(event_type: str) -> bool:
     return event_type in _TERMINAL_EVENT_TYPES
-
-
-# ---------------------------------------------------------------------------
-# Tier E4 — external-writer helpers.
-#
-# ``accumulate_stream`` above wraps an existing byte-frame producer
-# (the chat pipeline). The corpus orchestrator doesn't produce SSE
-# bytes — it runs for hours and wants to emit a handful of progress
-# events directly to the Redis Stream without going through the
-# frame-parse dance. These helpers give it a minimal on-ramp:
-#
-#   * :func:`initialise_meta` — set up the meta hash so the resume
-#     endpoint can gate access before the first event arrives.
-#   * :func:`xadd_external_event` — atomic per-event writer.
-#   * :func:`finalise_meta` — flip status to completed / failed.
-#
-# Same keyspace + TTL semantics as the chat accumulator, so the same
-# ``/v1/batches/{stream_id}/events`` endpoint can read back either
-# shape transparently.
-# ---------------------------------------------------------------------------
-
-
-async def initialise_meta(
-    redis: Any,
-    *,
-    stream_id: str,
-    tenant_id: str,
-    user_id: str = "",
-    conversation_id: str | None = None,
-    status: str = "in_progress",
-) -> bool:
-    """Write the meta hash + TTL so the resume endpoint can ACL-gate
-    the stream before the first event lands. Returns True on success,
-    False on Redis outage (caller continues regardless — the stream is
-    live even if resume won't work for it)."""
-    settings = get_settings()
-    ttl = int(getattr(settings, "sse_stream_ttl_seconds", 3600))
-    try:
-        await redis.hset(
-            meta_key(stream_id),
-            mapping={
-                "status": status,
-                "tenant_id": tenant_id or "",
-                "user_id": user_id or "",
-                "conversation_id": conversation_id or "",
-                "started_at": str(time.time()),
-            },
-        )
-        await redis.expire(meta_key(stream_id), ttl)
-        return True
-    # rationale: SSE persistence best-effort; Redis outage must not break the primary stream
-    except Exception as exc:
-        logger.warning(
-            "sse_initialise_meta_failed",
-            error=str(exc)[:200], stream_id=stream_id,
-        )
-        return False
-
-
-async def xadd_external_event(
-    redis: Any,
-    *,
-    stream_id: str,
-    event_type: str,
-    data: dict[str, Any] | None = None,
-) -> str | None:
-    """Emit one event to an external-writer stream (Tier E4).
-
-    Atomic from the writer's perspective. Multiple concurrent writers
-    to the same stream are safe — Redis XADD orders events by arrival
-    time and each gets a distinct entry id.
-
-    Returns the Redis Stream entry id on success, None on failure.
-    Failures are best-effort: the corpus orchestrator keeps running
-    even if one event didn't persist.
-    """
-    settings = get_settings()
-    maxlen = int(getattr(settings, "sse_stream_max_events", 5000))
-    data_json = json.dumps(data or {}, default=str)
-    try:
-        entry_raw = await redis.xadd(
-            stream_key(stream_id),
-            {"event_type": event_type, "data": data_json},
-            maxlen=maxlen,
-            approximate=True,
-        )
-        return (
-            entry_raw.decode()
-            if isinstance(entry_raw, (bytes, bytearray))
-            else str(entry_raw)
-        )
-    # rationale: SSE persistence best-effort; Redis outage must not break the primary stream
-    except Exception as exc:
-        logger.debug(
-            "sse_xadd_external_failed",
-            event_type=event_type, stream_id=stream_id,
-            error=str(exc)[:200],
-        )
-        return None
-
-
-async def finalise_meta(
-    redis: Any,
-    *,
-    stream_id: str,
-    status: str,
-    event_count: int | None = None,
-) -> None:
-    """Flip the meta hash to its terminal state so the resume endpoint
-    knows to stop XREAD-blocking."""
-    settings = get_settings()
-    ttl = int(getattr(settings, "sse_stream_ttl_seconds", 3600))
-    try:
-        mapping: dict[str, str] = {
-            "status": status,
-            "completed_at": str(time.time()),
-        }
-        if event_count is not None:
-            mapping["event_count"] = str(event_count)
-        await redis.hset(meta_key(stream_id), mapping=mapping)
-        await redis.expire(meta_key(stream_id), ttl)
-        await redis.expire(stream_key(stream_id), ttl)
-    # rationale: SSE persistence best-effort; Redis outage must not break the primary stream
-    except Exception as exc:
-        logger.debug(
-            "sse_finalise_meta_failed",
-            error=str(exc)[:200], stream_id=stream_id,
-        )

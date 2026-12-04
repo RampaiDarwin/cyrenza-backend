@@ -30,6 +30,7 @@ from cyrenza.llm.providers import (
     BlockDelta,
     MessageEnd,
     get_provider,
+    stream_model,
 )
 from cyrenza.llm.registry import (
     get_fallback_models,
@@ -105,10 +106,6 @@ async def synthesize(
     # Ensure we never ask for more than the model supports.
     errors: list[str] = []
     last_raw: str = ""
-    last_model: str = ""
-    last_usage_in = 0
-    last_usage_out = 0
-    last_latency = 0.0
 
     for model in models_to_try:
       for parse_attempt in range(2):
@@ -120,11 +117,6 @@ async def synthesize(
                 max_tokens=min(out_cap, model.max_output_tokens),
             )
             last_raw = response.raw_text
-            last_model = response.model_used
-            last_usage_in = response.input_tokens
-            last_usage_out = response.output_tokens
-            last_latency = response.latency_ms
-
             parsed = _parse_synthesis_json(response.raw_text)
             sections = _to_sections(parsed)
             title = parsed.get("title") or spec.title
@@ -236,13 +228,15 @@ async def _complete_once(
         cacheable_system = build_cacheable_system_prompt(
             cached_prefix=system_prompt,
         )
-    event_iter = provider.stream(
+    event_iter = await stream_model(
+        provider=provider,
         model=model,
         system_prompt=cacheable_system,
         messages=messages,
         tools=None,
         temperature=0.4,
         max_tokens=max_tokens,
+        egress_purpose="document_synthesis",
     )
 
     async for event in event_iter:

@@ -6,17 +6,14 @@ the 16% roll-vs-T-12 gap, the physical-vs-economic occupancy gap. Before this
 module, these catches depended on the model's judgment; now the engine
 guarantees them on every package.
 """
-import asyncio
-
 import pytest
 
-from cyrenza.finance.hidden_risks import (
+from cyrenza.cre.hidden_risks import (
     SEV_INFO,
     SEV_INVESTIGATE,
     SEV_MATERIAL,
     scan_hidden_risks,
 )
-from cyrenza.tools.calculator import CalculatorTool
 
 
 def _by_code(scan):
@@ -173,26 +170,3 @@ def test_summary_totals_the_noi_overstatement():
     assert s["total_noi_overstatement"] == pytest.approx(470_000)
     rows = scan.to_rows()
     assert rows[0]["code"] == "tax_basis_understated"       # biggest material first
-
-
-def test_through_the_calculator_tool():
-    res = asyncio.run(CalculatorTool().execute({
-        "operation": "cre_hidden_risk_scan",
-        "values": {"deal": {
-            "cap_rate": 0.05,
-            "seller": {"stated_tax": 500_000, "price": 50_000_000,
-                       "effective_tax_rate": 0.018},
-        }},
-    }, None))
-    assert not res.is_error
-    assert res.data["summary"]["material"] == 1
-    assert res.data["findings"][0]["code"] == "tax_basis_understated"
-    assert res.data["findings"][0]["value_at_cap_impact"] == pytest.approx(8_000_000)
-
-
-def test_malformed_deal_raises_guiding_error():
-    res = asyncio.run(CalculatorTool().execute({
-        "operation": "cre_hidden_risk_scan",
-        "values": {"deal": "not-a-dict"},
-    }, None))
-    assert res.is_error

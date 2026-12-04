@@ -16,25 +16,26 @@ from cyrenza.pipeline._denial_verification_gate import (
     VERIFICATION_TOOL_NAMES,
     build_remediation_messages,
     detect,
+    turn_has_completed_verification,
 )
 
 # Categorical denials of PRIOR FIRM WORK — these must trigger when no
 # verification tool ran this turn.
 _DENIAL_CASES = [
-    "We have not previously advised on Section 338(h)(10) elections.",
-    "The firm has never worked on a matter like this.",
-    "Our firm has no prior work on cross-border carve-outs.",
-    "We have no prior matters involving this counterparty.",
-    "The firm has not produced any analysis of this fund structure.",
-    "No such matter exists in our records.",
+    "We have not previously underwritten a cold-storage conversion.",
+    "The firm has never worked on a deal like this.",
+    "Our firm has no prior work on office-to-residential conversions.",
+    "We have no prior deals involving this sponsor.",
+    "The firm has not produced any analysis of this waterfall structure.",
+    "No such property exists in our records.",
     "There are no prior deals involving Project Atlas.",
-    "We have not handled a dispute of this kind before.",
+    "We have not handled a lease-up of this kind before.",
 ]
 
 # Statements that must NOT trigger — document findings, process
 # statements, third-party denials, softened/unverified framings.
 _NON_DENIAL_CASES = [
-    "The contract does not contain an indemnity clause.",            # doc finding
+    "The lease does not contain an expense cap.",                    # doc finding
     "We have not decided on the final structure yet.",              # process, not history
     "The counterparty has no prior dealings with this vendor.",     # third party, not the firm
     "I haven't found prior firm work on this in what I've checked.", # softened framing
@@ -113,8 +114,8 @@ class TestRemediationMessages:
         assert msgs[0]["content"][0]["type"] == "text"
 
     def test_remediation_names_the_tool_and_two_resolutions(self):
-        # The nudge must name firm_knowledge_check and offer verify-or-soften.
-        assert "firm_knowledge_check" in DENIAL_VERIFICATION_REMEDIATION_TEXT
+        # The nudge must name Firm Intelligence and offer verify-or-soften.
+        assert "firm_intelligence" in DENIAL_VERIFICATION_REMEDIATION_TEXT
         assert "[FIRM:" in DENIAL_VERIFICATION_REMEDIATION_TEXT
 
 
@@ -122,7 +123,25 @@ class TestContract:
     def test_single_retry_cap(self):
         assert MAX_DENIAL_VERIFICATION_RETRIES == 1
 
-    def test_verification_tools_are_the_firm_knowledge_pair(self):
-        assert VERIFICATION_TOOL_NAMES == frozenset(
-            {"firm_knowledge_check", "firm_knowledge_corpus_search"}
-        )
+    def test_verification_uses_the_authoritative_firm_surface(self):
+        assert VERIFICATION_TOOL_NAMES == frozenset({"firm_intelligence"})
+
+    def test_only_completed_query_scoped_search_counts(self):
+        assert turn_has_completed_verification({
+            "firm_intelligence": [{
+                "verification_query": "cold storage precedents",
+                "verification_complete": True,
+            }],
+        })
+        assert not turn_has_completed_verification({
+            "firm_intelligence": [{
+                "verification_query": "",
+                "verification_complete": True,
+            }],
+        })
+        assert not turn_has_completed_verification({
+            "firm_intelligence": [{
+                "verification_query": "cold storage precedents",
+                "verification_complete": False,
+            }],
+        })

@@ -10,15 +10,11 @@ infrastructure (``settings.jwt_secret``):
      ``GET /v1/vault/files/{file_id}/download?signed=TOKEN``.
 
   2. **Connector callback URLs (P1.8)** — HMAC-signed callback
-     endpoints that external systems (iManage / NetDocuments /
-     Datasite / Intralinks webhooks) hit to notify Cyrenza of
+     endpoints that CRE document sources hit to notify Cyrenza of
      document changes. The URL carries a timestamp, a connector
      context (``connector_id``, ``tenant_id``, ``event_type``), a
      nonce, and an HMAC signature. The verifier checks signature
-     freshness + recomputes the HMAC — same ±300s replay-window
-     contract as :mod:`cyrenza.webhooks.dispatch`, which keeps the
-     review surface consistent with the existing webhook delivery
-     path.
+     freshness + recomputes the HMAC using a ±300s replay window.
 
 Design constraints:
 * TTL clamped to **[300s, 86400s]**. 5 min floor to prevent
@@ -58,9 +54,7 @@ logger = structlog.get_logger(__name__)
 TTL_FLOOR_SECONDS = 300
 TTL_CEILING_SECONDS = 86_400
 
-# Connector callback signature replay window — matches
-# cyrenza.webhooks.dispatch.SIGNATURE_MAX_AGE_SECONDS so the two
-# signing paths share the same review surface.
+# Connector callback signature replay window.
 CALLBACK_SIGNATURE_MAX_AGE_SECONDS = 300
 
 
@@ -115,6 +109,7 @@ def issue_signed_url_token(
 
 def verify_signed_url_token(
     token: str, *, expected_tenant_id: str, expected_file_id: str,
+    expected_user_id: str,
 ) -> SignedUrlClaims:
     """Verify a signed URL token. Raises :class:`SignedUrlError` on any
     failure (expired, wrong signature, wrong tenant, wrong file,
@@ -136,6 +131,8 @@ def verify_signed_url_token(
         raise SignedUrlError("Signed URL tenant mismatch")
     if payload.get("file_id") != expected_file_id:
         raise SignedUrlError("Signed URL file mismatch")
+    if payload.get("user_id") != expected_user_id:
+        raise SignedUrlError("Signed URL user mismatch")
 
     return SignedUrlClaims(
         tenant_id=payload["tenant_id"],
@@ -156,9 +153,7 @@ def verify_signed_url_token(
 # the damage of a leaked URL, and a binding to the specific
 # (tenant, connector, event_type) it was issued for.
 #
-# Pattern mirrors cyrenza.webhooks.dispatch — HMAC-SHA256 over a
-# canonical form, with a ±300s replay window. Review surface stays
-# consistent with the outbound-webhook signing path.
+# Pattern: HMAC-SHA256 over a canonical form, with a ±300s replay window.
 # ---------------------------------------------------------------------------
 
 

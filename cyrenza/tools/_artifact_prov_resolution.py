@@ -51,11 +51,12 @@ def classify_prov_failures(failures: list) -> tuple[list[dict[str, Any]], bool]:
 
     firm_fix = (
         "Remove the firm-prior citation or cite an artifact id actually "
-        "returned by firm_knowledge_check — never a constructed one."
+        "returned by Firm Intelligence — never a constructed one."
     )
     chunk_fix = (
         "Cite only a chunk id present verbatim in a source extract from this "
-        "turn; if none exists, state the figure with [UNVERIFIED] instead."
+        "turn; if none exists, remove the citation and state the exact evidence "
+        "limitation in professional prose."
     )
     issues: list[dict[str, Any]] = []
     firm_failed = False

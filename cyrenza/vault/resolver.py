@@ -7,13 +7,13 @@ and dropped the dual model — so this module now does exactly one thing:
 given one or more ``vault_folders.id`` UUIDs, return the file ids
 under any of those folders or their descendants.
 
-Used by the orchestration / batch tools that accept ``folder_id``
-inputs and need to expand them into the file list to operate on.
+Used by evidence consumers that accept ``folder_id`` inputs and need to
+expand them into the canonical files the current user may access.
 
 PR2.B1: every caller MUST pass ``auth`` so :func:`apply_vault_acl` can
 strip ``confidential`` / ``restricted`` files the caller doesn't own.
-Without ACL applied here, vault_analyze_folder / vault_analyze_corpus /
-vault_search was exposing files the per-tool ACL would have hidden.
+Without ACL here, a folder expansion could expose files the normal Vault
+query boundary would hide.
 """
 
 from __future__ import annotations
@@ -99,19 +99,37 @@ async def resolve_folder_to_file_ids(
         .where(VaultFileRow.is_latest == True)  # noqa: E712
     )
     stmt, py_acl_filter = apply_vault_acl(base, auth)
-    stmt = stmt.limit(max_files)
-
     file_ids: list[str] = []
-    for row in (await db.execute(stmt)).scalars().all():
-        if not py_acl_filter(row):
-            continue
-        file_ids.append(row.id)
-        if len(file_ids) >= max_files:
-            logger.warning(
-                "folder_file_limit_reached",
-                limit=max_files, folder_count=len(folder_rows),
-            )
+    scan_stmt = stmt
+    scan_limit = min(max((max_files * 2) + 1, 50), 500)
+    while len(file_ids) < max_files:
+        batch = list((await db.scalars(
+            scan_stmt.order_by(
+                VaultFileRow.created_at.desc(), VaultFileRow.id.desc(),
+            ).limit(scan_limit)
+        )).all())
+        if not batch:
             break
+        for row in batch:
+            if not py_acl_filter(row):
+                continue
+            file_ids.append(row.id)
+            if len(file_ids) >= max_files:
+                logger.warning(
+                    "folder_file_limit_reached",
+                    limit=max_files, folder_count=len(folder_rows),
+                )
+                break
+        if len(file_ids) >= max_files or len(batch) < scan_limit:
+            break
+        last_scanned = batch[-1]
+        scan_stmt = scan_stmt.where(
+            (VaultFileRow.created_at < last_scanned.created_at)
+            | (
+                (VaultFileRow.created_at == last_scanned.created_at)
+                & (VaultFileRow.id < last_scanned.id)
+            )
+        )
 
     logger.info(
         "folders_resolved",

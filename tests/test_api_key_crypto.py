@@ -162,3 +162,44 @@ class TestAuthMiddlewareIntegration:
             select(ApiKeyRow).where(ApiKeyRow.key_prefix == prefix)
         )).scalar_one()
         assert verify_api_key(raw, row.key_hash, row.key_hash_algo) is True
+
+    @pytest.mark.asyncio
+    async def test_key_fails_closed_when_creator_is_not_active(self, db_session):
+        from cyrenza.auth.middleware import _find_active_api_key
+        from cyrenza.models import ApiKeyRow, TenantRow, UserRow
+
+        raw = _fresh_key()
+        hashed, algorithm = hash_new_api_key(raw)
+        tenant = TenantRow(
+            id="inactive-key-tenant",
+            name="Inactive key tenant",
+            slug="inactive-key-tenant",
+            is_active=True,
+        )
+        creator = UserRow(
+            id="inactive-key-user",
+            tenant_id=tenant.id,
+            email="inactive-key@example.com",
+            status="suspended",
+        )
+        key = ApiKeyRow(
+            tenant_id=tenant.id,
+            user_id=creator.id,
+            key_prefix=raw[:20],
+            key_hash=hashed,
+            key_hash_algo=algorithm,
+            scopes=["deals:read"],
+        )
+        db_session.add_all([tenant, creator, key])
+        await db_session.flush()
+
+        assert await _find_active_api_key(raw, db_session) is None
+
+        creator.status = "active"
+        tenant.is_active = False
+        await db_session.flush()
+        assert await _find_active_api_key(raw, db_session) is None
+
+        tenant.is_active = True
+        await db_session.flush()
+        assert (await _find_active_api_key(raw, db_session)).id == key.id

@@ -16,6 +16,7 @@ import pytest
 import structlog
 
 from cyrenza.observability import metrics as metrics_mod
+from cyrenza.observability.cardinality import tenant_label
 from cyrenza.observability.metrics import (
     _METRICS_AVAILABLE,
     REQUEST_COST_ACCUMULATOR_SIZE,
@@ -65,7 +66,7 @@ async def test_two_accumulations_fold_into_one_observation():
     structlog.contextvars.bind_contextvars(request_id=request_id)
 
     labels = {
-        "tenant_id": "tenant-abc",
+        "tenant_id": tenant_label("tenant-abc"),
         "agent_id": "contract-review",
         "outcome": "ok",
     }
@@ -106,7 +107,7 @@ async def test_error_outcome_label_routes_separately():
     structlog.contextvars.bind_contextvars(request_id=request_id)
 
     err_labels = {
-        "tenant_id": "tenant-xyz",
+        "tenant_id": tenant_label("tenant-xyz"),
         "agent_id": "_none_",
         "outcome": "error",
     }

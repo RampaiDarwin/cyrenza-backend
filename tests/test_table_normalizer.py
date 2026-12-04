@@ -33,6 +33,10 @@ def test_parse_number_cases():
     assert parse_number("R4,200") == pytest.approx(4200.0)
     assert parse_number("(1,200)") == pytest.approx(-1200.0)
     assert parse_number("1 450") == pytest.approx(1450.0)
+    assert parse_number("ZAR 112 500,50") == pytest.approx(112500.5)
+    assert parse_number("R 1.234,56 DR") == pytest.approx(-1234.56)
+    assert parse_number("$1,234.56 CR") == pytest.approx(1234.56)
+    assert parse_number("-") is None
     assert parse_number("Suite 4B") is None
     assert parse_number("") is None and parse_number(None) is None
 
@@ -99,7 +103,7 @@ def test_clean_table_changes_nothing_worth_attaching():
 
 def test_wired_through_csv_parse():
     import asyncio
-    from unittest.mock import AsyncMock, patch
+    from unittest.mock import patch
 
     csv_bytes = "\n".join(",".join(r) for r in [
         ['"Deal Roll — May"', "", "", "", ""],
@@ -108,11 +112,42 @@ def test_wired_through_csv_parse():
         ["Total", "", "4500", "15000", "180000"],
     ]).encode()
 
-    from cyrenza.tools.vault import tabular
-    with patch.object(tabular, "read_file_bytes", create=True):
-        with patch("cyrenza.vault.storage.read_file_bytes", new=AsyncMock(return_value=csv_bytes)):
-            res = asyncio.run(tabular.read_tabular(
-                storage_path="x.csv", document_type="csv"))
+    from cyrenza.vault.parser_boundary import extract_tabular_isolated
+
+    async def chunks(*args, **kwargs):
+        yield csv_bytes
+
+    with patch("cyrenza.vault.storage.file_chunk_iterator", chunks):
+        res = asyncio.run(extract_tabular_isolated(
+            "trusted/x.csv", "csv", max_rows=500,
+        ))
     assert "normalized" in res
     assert res["normalized"]["headers"][0] == "Unit"
     assert res["normalized"]["totals_check"][0]["ties"] is True
+
+
+def test_narrow_title_row_does_not_truncate_wider_csv_table():
+    from cyrenza.tools.vault.tabular import _parse_csv
+
+    csv_bytes = (
+        b"Cape Point Centre Rent Roll\n"
+        b"Premises,Lessee,GLA,Passing Rental p.m.\n"
+        b"G01,Harbour Foods,1250,R225000\n"
+    )
+    parsed = _parse_csv(csv_bytes, max_rows=100)
+    assert len(parsed["headers"]) == 4
+    assert parsed["rows"][0] == [
+        "Premises", "Lessee", "GLA", "Passing Rental p.m.",
+    ]
+
+
+def test_repeated_header_inside_table_is_removed():
+    grid = [
+        ["Premises", "Lessee", "Monthly Rent"],
+        ["G01", "Harbour Foods", "R225000"],
+        ["Premises", "Lessee", "Monthly Rent"],
+        ["F02", "Table Mountain Advisory", "R112500"],
+    ]
+    normalized = normalize_table(grid)
+    assert normalized["row_count"] == 2
+    assert normalized["dropped_repeated_headers"] == 1

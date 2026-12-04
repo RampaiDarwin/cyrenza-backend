@@ -101,6 +101,22 @@ class TaskManager:
     def active_count(self) -> int:
         return sum(1 for t in self._tasks if not t.done())
 
+    def active_names(self) -> set[str]:
+        """Return the names of live supervised tasks.
+
+        Readiness uses this to fail closed when a load-bearing in-process
+        worker has exited.  Names are deliberately the stable spawn names,
+        never coroutine reprs or object identifiers.
+        """
+        return {
+            task.get_name()
+            for task in self._tasks
+            if not task.done()
+        }
+
+    def is_active(self, name: str) -> bool:
+        return name in self.active_names()
+
 
 def _record_failure(name: str) -> None:
     """Tick the Prometheus counter if available; no-op otherwise."""

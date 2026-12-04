@@ -51,13 +51,13 @@ class VaultSearchTool(BaseTool):
             "about X' — and for citation-grounded quoting of any matched "
             "passage. "
             "\n"
-            "FOLLOW UP WITH: vault_fetch_chunks(file_id, query) when the "
+            "FOLLOW UP WITH: a query-scoped vault_evidence read when the "
             "snippet is shorter than you need (top hit's combined_score > "
             "0.6 and the answer requires more context), or "
-            "vault_fetch_file when you need the WHOLE document. "
+            "canonical Vault file is needed in full. "
             "\n"
-            "DO NOT USE FOR: analysing 10+ files at once (use "
-            "batch_process or vault_analyze_folder)."
+            "DO NOT USE FOR: structured Deal review; use evidence_review or "
+            "tabular_review."
         )
 
     @property
@@ -80,6 +80,10 @@ class VaultSearchTool(BaseTool):
                         "to that folder AND every descendant folder — useful "
                         "for 'find X inside this deal room'."
                     ),
+                },
+                "scope_source_ids": {
+                    "type": "array", "items": {"type": "string"},
+                    "description": "Internal authorized Collection source scope; never model selected.",
                 },
                 "semantic": {
                     "type": "boolean",
@@ -126,148 +130,27 @@ class VaultSearchTool(BaseTool):
 
         start = perf_counter()
 
-        # Conversation-scoped negative cache — same as
-        # firm_knowledge_check. If a prior turn of this conversation
-        # already vault_searched this exact query and got zero hits,
-        # short-circuit. Vault updates between turns invalidate via TTL.
-        cache_args = {
-            "query": query.lower(),
-            "document_type": doc_type,
-            "scope_folder_id": scope_folder_id,
-            "semantic": semantic,
-        }
+        # Search the current authorized corpus on every instruction. A TTL-only
+        # negative cache can hide newly added evidence or a changed scope.
         try:
-            from cyrenza.tools._conversation_negative_cache import (
-                is_cached_empty as _is_cached_empty,
-            )
-            _cached_empty = await _is_cached_empty(
-                redis=ctx.redis,
-                tenant_id=ctx.tenant_id,
-                conversation_id=ctx.conversation_id,
-                tool_name="vault_search",
-                args=cache_args,
-            )
-        # rationale: cache lookup best-effort; fall through to fresh execution
-        except Exception:
-            _cached_empty = False
-
-        if _cached_empty:
-            elapsed_ms = (perf_counter() - start) * 1000
-            from cyrenza.tools.tool_audit import (
-                OUTCOME_OK as _OK,
-            )
-            from cyrenza.tools.tool_audit import (
-                record_invocation as _record,
-            )
-            await _record(
-                ctx=ctx, tool_name="vault_search",
-                input_summary={
-                    "query": query[:120],
-                    "served_from_negative_cache": True,
-                    "hits": 0,
-                },
-                duration_ms=int(elapsed_ms),
-                outcome=_OK,
-            )
-            return ToolResult.success(
-                {
-                    "query": query,
-                    "results": [],
-                    "total_found": 0,
-                    "cached_from_prior_turn": True,
-                },
-                # Phase D — visible negative-cache indicator so the
-                # user sees "checked previously — no results" rather
-                # than the chip pretending a fresh search ran.
-                preview_text="checked previously · no results",
-            )
-
-        try:
-            # Phase H/I follow-on — matter-preferential retrieval.
-            # When the chat is matter-anchored and no folder scope is
-            # given, a two-pass search runs: matter-scoped first, then
-            # tenant-wide to fill. Same hybrid_search; explicit
-            # source-id constraint on pass 1.
-            from cyrenza.matters.retrieval_scoping import (
-                matter_context_from_tool_context,
-                matter_preferential_retrieve,
-                resolve_matter_source_ids,
-            )
             from cyrenza.tools.vault.hybrid_search import hybrid_search
-            ent_type, ent_id = matter_context_from_tool_context(ctx)
-            scope_stats: dict[str, int] | None = None
-
-            if ent_type and ent_id and not scope_folder_id:
-                matter_files = await resolve_matter_source_ids(
-                    tenant_id=ctx.tenant_id,
-                    entity_type=ent_type,
-                    entity_id=ent_id,
-                    db=ctx.db,
-                )
-
-                async def _matter_scoped(file_ids, k):
-                    return await hybrid_search(
-                        query=query,
-                        tenant_id=ctx.tenant_id,
-                        workspace_id=ctx.workspace_id,
-                        db=ctx.db,
-                        scope_source_ids=file_ids,
-                        document_type=doc_type,
-                        limit=k,
-                        semantic=semantic,
-                        semantic_min_score=semantic_min_score,
-                        auth=ctx,
-                        # Phase F — pass matter entity scope so walls
-                        # + ACL filter on both filename + semantic legs.
-                        entity_type=ent_type, entity_id=ent_id,
-                    )
-
-                async def _tenant_wide(k):
-                    return await hybrid_search(
-                        query=query,
-                        tenant_id=ctx.tenant_id,
-                        workspace_id=ctx.workspace_id,
-                        db=ctx.db,
-                        document_type=doc_type,
-                        limit=k,
-                        semantic=semantic,
-                        semantic_min_score=semantic_min_score,
-                        auth=ctx,
-                        # Phase F — even on the tenant-wide pass we
-                        # still resolve walls for the active entity
-                        # context so the user can't bypass a wall by
-                        # reading a tenant-wide neighbor file.
-                        entity_type=ent_type, entity_id=ent_id,
-                    )
-
-                results, scope_stats = await matter_preferential_retrieve(
-                    matter_source_ids=matter_files,
-                    top_k=limit,
-                    matter_scoped_fetch=_matter_scoped,
-                    tenant_wide_fetch=_tenant_wide,
-                    dedup_key=lambda r: (
-                        r.get("source_id") or r.get("file_id")
-                        or r.get("filename", "")
-                    ),
-                )
-            else:
-                results = await hybrid_search(
-                    query=query,
-                    tenant_id=ctx.tenant_id,
-                    workspace_id=ctx.workspace_id,
-                    db=ctx.db,
-                    scope_folder_id=scope_folder_id,
-                    document_type=doc_type,
-                    limit=limit,
-                    semantic=semantic,
-                    semantic_min_score=semantic_min_score,
-                    # Phase 7 B3: ACL helper needs caller identity.
-                    auth=ctx,
-                    # Phase F — entity_type/entity_id flow through even
-                    # when no matter scope is requested so walls bound
-                    # to the caller's active matter still apply.
-                    entity_type=ent_type, entity_id=ent_id,
-                )
+            deal_id = getattr(ctx, "deal_id", None)
+            ent_type = "deal" if deal_id else None
+            results = await hybrid_search(
+                query=query,
+                tenant_id=ctx.tenant_id,
+                workspace_id=ctx.workspace_id,
+                db=ctx.db,
+                scope_folder_id=scope_folder_id,
+                scope_source_ids=args.get("scope_source_ids"),
+                document_type=doc_type,
+                limit=limit,
+                semantic=semantic,
+                semantic_min_score=semantic_min_score,
+                auth=ctx,
+                entity_type=ent_type,
+                entity_id=deal_id,
+            )
 
             await record_invocation(
                 ctx=ctx, tool_name="vault_search",
@@ -300,37 +183,19 @@ class VaultSearchTool(BaseTool):
                 "query": query,
                 "results": results,
                 "total_found": len(results),
+                "retrieval_state":getattr(results,"retrieval_state","found" if results else "empty"),
+                "attention":getattr(results,"detail",None),
             }
-            if scope_stats is not None:
-                payload["scope"] = {
-                    "matter_preferential": True,
-                    **scope_stats,
-                }
-            # Empty result → mark cache so subsequent same-conversation
-            # calls short-circuit.
-            if len(results) == 0:
-                try:
-                    from cyrenza.tools._conversation_negative_cache import (
-                        mark_empty as _mark_empty,
-                    )
-                    await _mark_empty(
-                        redis=ctx.redis,
-                        tenant_id=ctx.tenant_id,
-                        conversation_id=ctx.conversation_id,
-                        tool_name="vault_search",
-                        args=cache_args,
-                    )
-                # rationale: tool path best-effort — wrapped by ToolResult.error at the outer boundary
-                except Exception:
-                    pass
             # Phase D — preview-text builder. Zero hits surface as a
             # silent-failure signal the user can SEE; multi-hit results
             # carry a count + a hint of where the matches live so the
             # working log carries information beyond the bullet alone.
             _preview = _build_vault_search_preview(
                 results=results,
-                matter_preferential=scope_stats is not None,
+                deal_scoped=False,
             )
+            if payload["retrieval_state"]=="degraded":
+                _preview="Document-content search unavailable; filename results only"
             return ToolResult.success(payload, preview_text=_preview)
         # rationale: vault search best-effort; wrapped by ToolResult.error at the outer boundary
         except Exception as e:
@@ -345,7 +210,7 @@ class VaultSearchTool(BaseTool):
 
 def _build_vault_search_preview(
     *, results: list[dict[str, Any]],
-    matter_preferential: bool,
+    deal_scoped: bool,
 ) -> str | None:
     """Phase D (2026-05-15) — vault_search preview-text generator.
 
@@ -354,7 +219,7 @@ def _build_vault_search_preview(
         to the working log; the audit's "zero-hit vault search reads
         as a successful search" gap)
       * N hits → ``"N files · top: foo.pdf, bar.docx, baz.csv"``
-      * matter-preferential scope adds ``" (matter-scoped)"`` suffix
+      * deal scope adds ``" (deal-scoped)"`` suffix
 
     Returns ``None`` for any unexpected shape — the chip falls back
     to display_label only.
@@ -378,7 +243,7 @@ def _build_vault_search_preview(
         )
         if name:
             titles.append(str(name)[:32])
-    suffix = " (matter-scoped)" if matter_preferential else ""
+    suffix = " (deal-scoped)" if deal_scoped else ""
     if titles:
         return (
             f"{count} file" + ("s" if count != 1 else "")

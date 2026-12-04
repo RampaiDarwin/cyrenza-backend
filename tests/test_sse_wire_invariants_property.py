@@ -29,9 +29,8 @@ The contracts (locked under fuzz):
   8. Cross-tool isolation: events for tool A and tool B may interleave
      in the global stream, but the per-tool ordering invariant holds
      for both.
-  9. (2026-05-11 chip-visibility gate) SILENT tools — registered with
-     ``user_visible=False`` (firm_knowledge_check, calculator,
-     delegate_to_agent, remember, dialogue tools, ...) — still execute
+  9. SILENT domain actions — registered with ``user_visible=False``
+     (``deal_state`` and ``request_user_action``) — still execute
      but emit ZERO chip frames: no ``content_block_start(tool_use)``,
      no ``tool_executing``, no ``tool_result``, no
      ``content_block_stop``. Gated in ``pipeline/stream.py`` and
@@ -41,16 +40,8 @@ The contracts (locked under fuzz):
      landed; the silent side is asserted just as strictly (zero frames,
      not "ignored").
 
-KNOWN REAL EMITTER GAP (pinned by
-``test_progress_events_arrive_before_tool_result``, deliberately red):
-``tool_progress`` is NOT gated by ``_is_visible`` in
-``pipeline/_tool_execution.py`` — the progress race-loop and the
-post-completion queue drain yield unconditionally. A silent tool that
-pushes to its progress queue therefore produces an ORPHAN
-``tool_progress`` frame: no preceding ``tool_executing``, no open block
-for the FE to attach it to. Latent in production today (no
-``user_visible=False`` tool emits progress), but the emitter
-structurally allows it. Fix belongs in the emitter, not here.
+Progress is subject to the same visibility boundary, so a silent action can
+never produce an orphan progress frame without an open frontend block.
 """
 from __future__ import annotations
 
@@ -88,16 +79,17 @@ class _ToolScenario:
 
 
 _KNOWN_TOOL_NAMES = (
-    "web_search", "vault_search", "vault_fetch_file",
-    "firm_knowledge_check", "create_artifact",
-    "calculator", "document_extract", "delegate_to_agent",
+    "deal_state", "request_user_action", "vault_evidence",
+    "document_intelligence", "evidence_review", "tabular",
+    "deal_analysis", "deal_valuation", "deal_decision",
+    "professional_production",
+    "property_surveillance", "firm_intelligence", "market_data",
 )
 
 # 2026-05-11 chip-visibility gate — resolve which fuzzed tool names are
 # "silent" (``user_visible=False``) from the LIVE registry, the same
 # source of truth pipeline/stream.py + pipeline/_tool_execution.py
-# consult at emit time. Resolving (rather than hardcoding
-# firm_knowledge_check / calculator / delegate_to_agent) means a future
+# consult at emit time. Resolving rather than hardcoding visibility means a future
 # visibility flip in the registry automatically re-scopes these
 # invariants instead of letting them rot.
 _SILENT_TOOL_NAMES = frozenset(
@@ -407,7 +399,6 @@ def _stub_args(scenarios: list[_ToolScenario]) -> dict[str, Any]:
         "message_id": "m1",
         "accumulated_text": "",
         "system_prompt": "",
-        "workflow_context": None,
         "settings": SimpleNamespace(sse_heartbeat_interval=5.0),
         "tracer": None,
         "truncate_max_chars": 4000,
@@ -457,9 +448,8 @@ def test_every_tool_has_exactly_one_of_each_lifecycle_event(scenarios: list[_Too
         the 2026-05 duplicate-close bug produced TWO
         content_block_stop events per tool block; Hypothesis would
         have found it on the first iteration).
-      * SILENT tools (user_visible=False in the registry —
-        firm_knowledge_check / calculator / delegate_to_agent among
-        the fuzzed names): exactly ZERO of each. The tool still
+      * SILENT tools (user_visible=False in the registry): exactly ZERO of
+        each. The tool still
         executes; no chip frame may reach the wire. Asserting absence
         (rather than skipping silent tools) locks the gate itself
         under fuzz.
@@ -509,7 +499,7 @@ def test_every_tool_has_exactly_one_of_each_lifecycle_event(scenarios: list[_Too
 _ORPHAN_PROGRESS_MINIMAL = [
     _ToolScenario(
         tool_use_id="tu-1",
-        tool_name="firm_knowledge_check",  # user_visible=False
+        tool_name="deal_state",  # user_visible=False
         progress_events=({"phase": "plan", "percent": 0, "message": ""},),
         succeeds=False,
     ),
@@ -528,21 +518,8 @@ def test_progress_events_arrive_before_tool_result(scenarios: list[_ToolScenario
     AFTER tool_result. Hypothesis would have caught this on any scenario
     with a non-empty progress list. Locked here under random fuzz.
 
-    VERDICT (2026-07-02 test-debt burn-down): DELIBERATELY RED — this
-    is a REAL emitter gap, not a stale expectation, so the invariant is
-    NOT weakened. The 2026-05-11 chip-visibility gate suppresses
-    tool_executing / tool_result / content_block_stop (and
-    content_block_start / input_json_delta in stream.py) for
-    user_visible=False tools, but ``tool_progress`` in
-    ``cyrenza/pipeline/_tool_execution.py`` is yielded WITHOUT the
-    ``_is_visible`` check — both in the exec-vs-queue race loop and in
-    the post-completion queue drain. A silent tool that pushes to its
-    progress queue therefore emits an ORPHAN tool_progress frame the FE
-    cannot correlate to any block. Minimal counterexample: one
-    firm_knowledge_check call with a single progress event → wire shows
-    tool_progress for tu-1 and nothing else for that tool. Latent in
-    production (no silent tool emits progress today). Goes green when
-    the emitter gates progress by visibility — do not "fix" it here.
+    Silent actions are checked as well: their progress remains fully hidden,
+    preventing a frontend event without an open tool block.
     """
     frames = asyncio.run(_run_round(scenarios))
     silent_ids, silent_names = _split_silent(scenarios)

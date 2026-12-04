@@ -1,9 +1,13 @@
-# Editorial Reviewer Runbook
+# Professional Output Review Runbook
 
 **TL;DR:** Every synthesised artifact passes through the
-`system-reviewer` agent before storage — unconditionally. A
+single CRE professional-output review service before storage. A
 fail-with-major triggers ONE synthesis retry; persistent failures
 ship with an issues banner visible to the user.
+
+This review is advisory. Extraction confidence, evidence resolution,
+financial calculations, Deal readiness and approvals are enforced by their
+deterministic domain services.
 
 ## How it fires
 
@@ -12,7 +16,7 @@ produces non-empty content runs the reviewer between the integrity
 gate and storage (`cyrenza/tools/create_artifact.py` ↓
 `cyrenza/tools/artifact_synthesis/reviewer.py::review_artifact`).
 
-The reviewer short-circuits only when the artifact text is empty /
+The service short-circuits only when the artifact text is empty /
 whitespace-only (nothing to review) or on an LLM outage (fail-open
 to avoid blocking delivery).
 
@@ -68,9 +72,8 @@ rate(cyrenza_artifact_reviewer_retries_total[24h])
    LIMIT 20;
    ```
 
-3. The reviewer prompt lives at
-   `cyrenza/agents/definitions/_system/reviewer.yaml`. Edit the
-   severity definitions there if the calibration is off.
+3. The review contract and artifact-specific rubrics live at
+   `cyrenza/tools/artifact_synthesis/professional_review.py`.
 
 ### "Reviewer parse failures spiking"
 
@@ -101,17 +104,10 @@ WHERE id = '<artifact_id>';
 
 ## Rollback
 
-The reviewer is not gated by a flag, so "rollback" means reverting
+The review service is not gated by a flag, so "rollback" means reverting
 the synthesis pipeline code that calls it. The reviewer module
 itself (`cyrenza/tools/artifact_synthesis/reviewer.py`) fails open
 on outage — it never blocks artifact delivery.
 
-For a single artifact stuck in failed-with-banner: there is no
-endpoint to override — the reviewer's verdict is the truth. The
-user re-generates the artifact to ship without the banner.
-
-## Cross-refs
-
-* [`docs/frontend/tranche-10-update.md`](../frontend/tranche-10-update.md) — FE contract.
-* [`cyrenza/agents/definitions/_system/reviewer.yaml`](../../cyrenza/agents/definitions/_system/reviewer.yaml) — reviewer prompt.
-* [`cyrenza/tools/artifact_synthesis/reviewer.py`](../../cyrenza/tools/artifact_synthesis/reviewer.py) — module.
+The review verdict is not approval authority. A failed artifact remains
+visible with issues so a CRE professional can correct and regenerate it.

@@ -9,41 +9,35 @@ import uuid
 from typing import Any
 
 import structlog
+from reportlab.platypus import Flowable
 
 from cyrenza.tools.artifact_synthesis.templates import all_artifact_types
-from cyrenza.tools.base import BaseTool, ToolContext, ToolResult
+from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
 
-# Phase 7 Stage 7: derive the create_artifact tool's `artifact_type` enum
-# from the YAML template registry instead of maintaining a hand-edited list.
-# Cached at import time — TEMPLATES is read-only at runtime so the enum is
-# stable for the process lifetime.
+# Derive the public artifact-type enum from the CRE template registry.
 def _build_web_source_metadata(ctx: Any) -> dict[str, dict[str, Any]]:
-    """T12.P1 — collapse the turn-level tool log into a url_hash
+    """Collapse the turn-level tool log into a url_hash
     → metadata join map for the renderer. Drawn from
-    ``ctx.tool_results_this_turn`` across both ``web_search`` and
-    ``web_fetch_url``; later entries win on collision so a
-    full-fetch's richer title overrides a search-snippet title for
-    the same URL. Returns an empty dict if the tool log is empty
-    or absent."""
+    ``ctx.tool_results_this_turn['market_data']``. Later entries win on
+    collision, so a read-source result can enrich an earlier search result for
+    the same URL. Returns an empty dict if the turn has no market evidence."""
     meta: dict[str, dict[str, Any]] = {}
     try:
         turn_log = getattr(ctx, "tool_results_this_turn", {}) or {}
-        for tool_name in ("web_search", "web_fetch_url"):
-            for row in turn_log.get(tool_name, []):
-                if not isinstance(row, dict):
-                    continue
-                uh = row.get("url_hash") or ""
-                if not uh:
-                    continue
-                # Merge shallowly — later rows win on collision.
-                existing = meta.get(uh) or {}
-                existing.update({
-                    k: v for k, v in row.items()
-                    if k in ("url", "title", "snippet", "published_at", "domain")
-                    and v
-                })
-                meta[uh] = existing
+        for row in turn_log.get("market_data", []):
+            if not isinstance(row, dict):
+                continue
+            uh = row.get("url_hash") or ""
+            if not uh:
+                continue
+            existing = meta.get(uh) or {}
+            existing.update({
+                k: v for k, v in row.items()
+                if k in ("url", "title", "snippet", "published_at", "domain")
+                and v
+            })
+            meta[uh] = existing
     # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
     except Exception:
         return {}
@@ -64,16 +58,21 @@ def _artifact_type_enum() -> list[str]:
     except Exception:
         return [
             "report", "memo", "analysis", "brief", "plan", "proposal",
-            "investment_memo", "due_diligence", "credit_analysis",
-            "contract_review", "case_memo", "cma",
-            "strategic_recommendation", "positioning_doc",
-            "policy_analysis", "valuation", "operational_review",
+            "cre_investment_memo", "due_diligence", "credit_analysis",
+            "credit_memo", "cre_valuation", "lease_abstract", "underwriting_memo",
+            "rfp_response", "estoppel_certificate_review",
+            "valuation",
         ]
 
 logger = structlog.get_logger(__name__)
 
 
 class CreateArtifactTool(BaseTool):
+    def authorization_requirement(self, args: dict[str, Any]):
+        from cyrenza.tools.authorization import ToolAuthorizationRequirement
+
+        return ToolAuthorizationRequirement("editor", "produce_deliverable")
+
     @property
     def name(self) -> str:
         return "create_artifact"
@@ -89,9 +88,9 @@ class CreateArtifactTool(BaseTool):
             "\n"
             "USAGE: Write your conversational analysis in chat first (the user "
             "sees that live). Then call create_artifact with: "
-            "(1) `artifact_type` e.g. investment_memo, due_diligence, cma, contract_review, "
-            "    strategic_recommendation, credit_analysis, valuation, case_memo, "
-            "    policy_analysis, operational_review, positioning_doc — or generic "
+            "(1) `artifact_type` e.g. cre_investment_memo, underwriting_memo, "
+            "    credit_memo, lease_abstract, rent_roll_analysis, valuation, "
+            "    due_diligence, cre_valuation, or generic "
             "    report/memo/analysis/brief/plan/proposal; "
             "(2) `audience` — executive, board, client, internal_peer, or regulator; "
             "(3) `findings` — the structured data (metrics, tables, risks, recommendations, "
@@ -134,18 +133,15 @@ class CreateArtifactTool(BaseTool):
                         "domain-specific type fits. The full enum is auto-generated "
                         "from the YAML template registry under "
                         "cyrenza/tools/artifact_synthesis/template_specs/. "
-                        "Audience picking heuristic: investment_memo / valuation / "
-                        "fairness_opinion / pitch_book → board; due_diligence / "
-                        "fpa_plan / treasury_review / operational_review → executive; "
-                        "contract_review / cma / opinion_letter / claims_report → "
-                        "client; underwriting_memo / case_memo / lease_abstract → "
-                        "internal_peer; actuarial_report / regulatory_compliance_memo "
-                        "/ dpia → regulator."
+                        "Audience picking heuristic: cre_investment_memo / "
+                        "credit_memo / valuation → board; due_diligence / "
+                        "asset_business_plan → executive; "
+                        "cre_valuation / rfp_response / estoppel_certificate_review → "
+                        "client; underwriting_memo / lease_abstract / "
+                        "rent_roll_analysis → internal_peer; zoning_and_entitlements_memo "
+                        "→ regulator."
                     ),
-                    # Phase 7 Stage 7 — auto-derived from the template registry so
-                    # adding a new template_specs/*.yaml is the only step needed for
-                    # the LLM to learn about a new type. Computed once at import
-                    # time (TEMPLATES is module-level and read-only at runtime).
+                    # Auto-derived from the template registry.
                     "enum": _artifact_type_enum(),
                 },
                 "audience": {
@@ -162,11 +158,7 @@ class CreateArtifactTool(BaseTool):
                         "Industry for domain-specific tone. Usually omit — the synthesis "
                         "engine derives it from the calling agent."
                     ),
-                    "enum": [
-                        "legal", "finance", "insurance", "commercial_real_estate",
-                        "residential_real_estate", "consulting", "marketing",
-                        "business", "general",
-                    ],
+                    "enum": ["commercial_real_estate", "general"],
                 },
                 "findings": {
                     "type": "object",
@@ -455,61 +447,22 @@ class CreateArtifactTool(BaseTool):
                 except Exception:
                     pass
 
-        # If we STILL have nothing after reconstitution, the only
-        # remaining defense is the sections payload. Without that
-        # there is genuinely no content — but rather than returning
-        # a hard error to the model, we synthesize a minimal
-        # placeholder so the artifact slot is filled. The reviewer +
-        # integrity gate downstream will flag the thin output for
-        # post-render attention; the chat-level UX never sees a
-        # "tool failed" recap.
+        # Never manufacture a downloadable shell when no work product exists.
+        # A visible failure is recoverable; a placeholder IC memo or model can
+        # be mistaken for reviewed CRE work and breaks the product's evidence
+        # contract.
         if fmt in text_formats and not content.strip() and not sections:
-            content = (
-                f"# {title}\n\n"
-                "*This artifact slot was generated as a placeholder because "
-                "the upstream drafting payload was empty. Please retry the "
-                "request with the substantive content attached, or contact "
-                "your administrator if this issue persists.*\n"
+            return ToolResult.error(
+                "Artifact content is required. Draft or attach the substantive "
+                "work product before creating the file.",
+                code=ErrorCode.VALIDATION,
             )
-            content_source = "placeholder"
-            try:
-                logger.warning(
-                    "create_artifact_placeholder_emitted",
-                    conversation_id=ctx.conversation_id,
-                    title=title[:80],
-                    fmt=fmt,
-                )
-            # rationale: tool path best-effort — wrapped by ToolResult.error at the outer boundary
-            except Exception:
-                pass
         if fmt in ("xlsx", "csv") and not table_data and not content.strip():
-            # 2026-05-11: must-never-fail also applies to spreadsheet
-            # formats. Emit a placeholder rather than bouncing back a hard
-            # error. 2026-06-11: the placeholder is now an informative GRID
-            # (not a single cell) so it clears the hollow-workbook
-            # integrity floor it would otherwise trip — that floor exists
-            # to catch ACCIDENTAL hollowness; this is deliberate and says
-            # so on every row.
-            table_data = {
-                "headers": ["Status", "Detail"],
-                "rows": [
-                    ["placeholder", f"{title} — no payload arrived"],
-                    ["expected", "table_data with headers + rows (or sheets)"],
-                    ["alternative", "findings.tables, or markdown tables in content"],
-                    ["action", "retry the create_artifact call with data"],
-                ],
-            }
-            content_source = "placeholder_spreadsheet"
-            try:
-                logger.warning(
-                    "create_artifact_spreadsheet_placeholder_emitted",
-                    conversation_id=ctx.conversation_id,
-                    title=title[:80],
-                    fmt=fmt,
-                )
-            # rationale: tool path best-effort — wrapped by ToolResult.error at the outer boundary
-            except Exception:
-                pass
+            return ToolResult.error(
+                "Spreadsheet data is required. Provide table_data or substantive "
+                "content before creating the file.",
+                code=ErrorCode.VALIDATION,
+            )
 
         # T12.P7 — content-driven format suggestion. Computed pre-
         # synthesis so the suggestion reflects the caller's intent,
@@ -539,7 +492,7 @@ class CreateArtifactTool(BaseTool):
         # Branding (tenant settings) + applicable ArtifactTemplateRow.
         # Extracted to _artifact_branding so the two-tier resolution
         # has its own module. The template row is reused below by
-        # the synthesis path to apply workflow-pinned section
+        # the synthesis path to apply explicitly selected section
         # overrides.
         from cyrenza.tools._artifact_branding import (
             load_branding_and_template,
@@ -576,20 +529,8 @@ class CreateArtifactTool(BaseTool):
         reviewer_model_used: str | None = None
         review_issues_payload: list[dict] | None = None
         review_retry_count_value = 0
-        # Phase-1 feature flag, now resolved through the per-tenant
-        # canary layer (finishing item 4). Falls back to the global
-        # `settings.artifact_synthesis_enabled` when no tenant override
-        # exists.
-        from cyrenza.feature_flags import is_flag_enabled as _flag
-        synthesis_flag_on = await _flag(
-            "artifact_synthesis_enabled",
-            tenant_id=ctx.tenant_id,
-            db=ctx.db,
-            agent_id=ctx.agent_name or None,
-        )
         if (
-            synthesis_flag_on
-            and fmt in ("docx", "pdf", "pptx", "markdown", "html")
+            fmt in ("docx", "pdf", "pptx", "markdown", "html")
             and _should_run_synthesis(args)
         ):
             try:
@@ -617,9 +558,7 @@ class CreateArtifactTool(BaseTool):
                 try:
                     _turn_log = getattr(ctx, "tool_results_this_turn", None) or {}
                     _avail: list[dict] = []
-                    for _vt in ("vault_search", "vault_fetch_chunks",
-                                "vault_fetch_file"):
-                        for _hit in (_turn_log.get(_vt) or []):
+                    for _hit in (_turn_log.get("vault_evidence") or []):
                             if not isinstance(_hit, dict):
                                 continue
                             _cid = str(_hit.get("chunk_id") or "")
@@ -638,11 +577,14 @@ class CreateArtifactTool(BaseTool):
                                 )[:160],
                             })
                     _seen_m: set[str] = set()
-                    _avail = [
-                        a for a in _avail
-                        if not (a["marker"] in _seen_m
-                                or _seen_m.add(a["marker"]))
-                    ][:40]
+                    _deduplicated_avail: list[dict[str, Any]] = []
+                    for available in _avail:
+                        marker = str(available["marker"])
+                        if marker in _seen_m:
+                            continue
+                        _seen_m.add(marker)
+                        _deduplicated_avail.append(available)
+                    _avail = _deduplicated_avail[:40]
                     if _avail:
                         spec.findings.extras["available_vault_citations"] = {
                             "instruction": (
@@ -678,43 +620,21 @@ class CreateArtifactTool(BaseTool):
                     db = getattr(ctx, "db", None) or getattr(ctx, "session", None)
                     if tenant_id and db is not None:
                         spec.tenant_id = tenant_id
-                        # Phase 7 Stage 8: gate the override-layer lookups
-                        # behind the per-industry rollout flag. When the
-                        # tenant has opted out of Phase 7 for this
-                        # industry, skip all Stage 4 resolution and let
-                        # the synthesis fall back to the base registry.
-                        from cyrenza.rollout.phase7 import phase7_active_for
-                        _agent_id_ctx = getattr(ctx, "agent_name", None) or None
-                        stage4_active = await phase7_active_for(
-                            spec.domain,
-                            tenant_id=tenant_id, db=db,
-                            agent_id=_agent_id_ctx,
+                        spec.resolved_template = await resolve_template_for(
+                            spec.artifact_type, tenant_id=tenant_id, db=db,
                         )
-                        if stage4_active:
-                            spec.resolved_template = await resolve_template_for(
-                                spec.artifact_type, tenant_id=tenant_id, db=db,
-                            )
-                            spec.resolved_type_guidance = await resolve_type_guidance_for(
-                                spec.artifact_type,
-                                _base_type_guidance(spec.artifact_type),
-                                tenant_id=tenant_id, db=db,
-                            )
-                            spec.house_style = await get_house_style(
-                                tenant_id=tenant_id, db=db,
-                            )
+                        spec.resolved_type_guidance = await resolve_type_guidance_for(
+                            spec.artifact_type,
+                            _base_type_guidance(spec.artifact_type),
+                            tenant_id=tenant_id, db=db,
+                        )
+                        spec.house_style = await get_house_style(
+                            tenant_id=tenant_id, db=db,
+                        )
 
-                        # Tranche 7: a workflow-pinned ArtifactTemplateRow
-                        # that carries ``sections`` in its template_config
-                        # overrides both the base-registry template AND
-                        # any tenant-level Stage 4 override. The workflow
-                        # author explicitly chose THIS template for THIS
-                        # run, so it wins. ``template`` comes from the
-                        # branding-template load block above; guard against
-                        # the outer import-fail case where it was never
-                        # assigned.
-                        _workflow_template = locals().get("template")
-                        if ctx.workflow_template_id and _workflow_template is not None:
-                            cfg = _workflow_template.template_config or {}
+                        artifact_template = locals().get("template")
+                        if ctx.artifact_template_id and artifact_template is not None:
+                            cfg = artifact_template.template_config or {}
                             tpl_sections = cfg.get("sections") or []
                             if isinstance(tpl_sections, list) and tpl_sections:
                                 from cyrenza.tools.artifact_synthesis.template_resolver import (
@@ -727,22 +647,17 @@ class CreateArtifactTool(BaseTool):
                                         if isinstance(s, dict) and s.get("heading")
                                     )
                                     logger.info(
-                                        "workflow_template_sections_applied",
-                                        template_id=ctx.workflow_template_id,
+                                        "artifact_template_sections_applied",
+                                        template_id=ctx.artifact_template_id,
                                         section_count=len(spec.resolved_template),
                                     )
                                 # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
                                 except Exception as _wtpl_err:
                                     logger.warning(
-                                        "workflow_template_sections_invalid",
-                                        template_id=ctx.workflow_template_id,
+                                        "artifact_template_sections_invalid",
+                                        template_id=ctx.artifact_template_id,
                                         error=str(_wtpl_err)[:200],
                                     )
-                        else:
-                            logger.info(
-                                "phase7_stage4_gated_off",
-                                tenant_id=tenant_id, domain=spec.domain,
-                            )
                 # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
                 except Exception as _stage4_err:
                     logger.debug(
@@ -1057,7 +972,7 @@ class CreateArtifactTool(BaseTool):
                 _xd_this = _xd_extract(
                     (args.get("findings") or {}).get("key_metrics") or []
                 )
-                _xd_deal = getattr(ctx, "_phase_h_entity_id", None)
+                _xd_deal = ctx.deal_id
                 _xd_db = getattr(ctx, "db", None)
                 if _xd_this and ctx.conversation_id and _xd_db is not None:
                     _xd_rows = (await _xd_db.execute(
@@ -1123,21 +1038,41 @@ class CreateArtifactTool(BaseTool):
             if _prov_outcome.review_status_override:
                 review_status = _prov_outcome.review_status_override
 
-            # Store the artifact
-            from cyrenza.vault.storage import store_artifact
-            storage_path, download_url = await store_artifact(
-                artifact_id=artifact_id,
-                filename=f"{_slugify(title)}.{fmt}",
-                content=file_bytes,
-                tenant_id=ctx.tenant_id,
-            )
+            # Generation may outlive the request's initial permission check.
+            # Fence external storage and persistence against account cleanup.
+            if ctx.enforce_authorization:
+                from cyrenza.security.purge_lock import require_account_write_access
 
-            # Save metadata to DB
+                await require_account_write_access(ctx.db, ctx.user_id, tenant_id=ctx.tenant_id)
             if not ctx.conversation_id:
                 return ToolResult.error(
                     "Cannot create artifact without a conversation context",
                     code="validation_error",
                 )
+            # Store the artifact
+            from cyrenza.vault.storage import store_artifact
+            try:
+                storage_path, download_url = await store_artifact(
+                    artifact_id=artifact_id,
+                    filename=f"{_slugify(title)}.{fmt}",
+                    content=file_bytes,
+                    tenant_id=ctx.tenant_id,
+                )
+            # rationale: storage providers use different exception types; a
+            # write may precede a lost acknowledgement. Log details internally,
+            # return explicit uncertain failure, and never retry by format.
+            except Exception:
+                logger.exception("artifact_storage_failed", artifact_id=artifact_id)
+                return ToolResult.error(
+                    "Document saving could not be confirmed; no downloadable document is available. "
+                    "This is a storage failure, not a document-format or evidence problem. "
+                    "Changing format or relaxing evidence requirements will not resolve it. "
+                    "Do not retry production in this turn. Preserve and explain the supported results "
+                    "already available, and state that the requested document remains unfinished.",
+                    code="document_storage_unavailable",
+                )
+
+            # Save metadata to DB
             from cyrenza.tools._artifact_persistence import (
                 persist_artifact,
             )
@@ -1168,124 +1103,10 @@ class CreateArtifactTool(BaseTool):
                 generate_preview(artifact_id, fmt, storage_path, ctx.tenant_id),
             )
 
-            # Option A — when the reviewer ships an artifact with
-            # ``review_status='failed'`` AND at least one blocking or
-            # major issue, emit an event-triggered brief to the
-            # operator. The artifact still ships (reviewer never
-            # blocks delivery — see CLAUDE.md principle 7); the brief
-            # is the proactive surface telling the user "this needs
-            # your attention." Severity 7 is above the default
-            # materiality_floor of 5; the artifact_id is the dedup
-            # source so a retry that re-persists the same artifact
-            # collapses to one brief.
-            if (
-                review_status == "failed"
-                and review_issues_payload
-                and ctx.user_id
-            ):
-                _has_blocking_or_major = any(
-                    isinstance(issue, dict)
-                    and issue.get("severity") in {"blocking", "major"}
-                    for issue in review_issues_payload
-                )
-                if _has_blocking_or_major:
-                    try:
-                        from cyrenza.scheduler.brief_composer import (
-                            BriefItem,
-                        )
-                        from cyrenza.scheduler.brief_events import (
-                            TRIGGER_REVIEWER_BLOCKING,
-                            emit_brief_event,
-                        )
-                        _blocking_count = sum(
-                            1 for i in review_issues_payload
-                            if isinstance(i, dict)
-                            and i.get("severity") == "blocking"
-                        )
-                        _major_count = sum(
-                            1 for i in review_issues_payload
-                            if isinstance(i, dict)
-                            and i.get("severity") == "major"
-                        )
-                        await emit_brief_event(
-                            session=ctx.db,
-                            tenant_id=ctx.tenant_id,
-                            user_id=ctx.user_id,
-                            workspace_id=ctx.workspace_id,
-                            trigger_kind=TRIGGER_REVIEWER_BLOCKING,
-                            item=BriefItem(
-                                kind="reviewer_blocking",
-                                title=str(title or "(artifact)")[:200],
-                                summary=(
-                                    f"Reviewer flagged "
-                                    f"{_blocking_count} blocking + "
-                                    f"{_major_count} major issue(s). "
-                                    f"Artifact shipped; review the "
-                                    f"issues banner before sharing."
-                                ),
-                                source_id=f"reviewer_blocking:{artifact_id}",
-                                delta="new",
-                                extra={
-                                    "artifact_id": artifact_id,
-                                    "format": fmt,
-                                    "blocking_count": _blocking_count,
-                                    "major_count": _major_count,
-                                },
-                            ),
-                        )
-                    # rationale: brief emission best-effort; never breaks artifact delivery
-                    except Exception as _be_err:
-                        logger.debug(
-                            "reviewer_blocking_brief_event_failed",
-                            error=str(_be_err)[:200],
-                        )
-
-            # Tranche 8 Loop A: auto-index the artifact into the firm-
-            # knowledge corpus when the tenant has opted in. The ingest
-            # module reads the ``tenant_quotas.firm_knowledge_auto_index``
-            # flag itself and no-ops when off.
-            #
-            # Remediation Phase 6 (B10) — was previously
-            # ``asyncio.create_task(_firm_knowledge_ingest_safe(...))``
-            # which dropped silently on process restart / task
-            # exception. Now a durable row is enqueued;
-            # scheduler.runner drains the queue on a 60s tick with
-            # retry + DLQ. Artifact delivery is never blocked by a
-            # queue-write failure; the enqueue helper swallows + logs.
-            try:
-                from cyrenza.knowledge.ingest import (
-                    ArtifactIngestInput,
-                    enqueue_firm_knowledge_ingest,
-                )
-                _synthesized_text = (
-                    synthesis_result.to_markdown()
-                    if synthesis_used and synthesis_result is not None
-                    else (content or "")
-                )
-                await enqueue_firm_knowledge_ingest(
-                    ArtifactIngestInput(
-                        artifact_id=artifact_id,
-                        tenant_id=ctx.tenant_id,
-                        user_id=ctx.user_id,
-                        workspace_id=ctx.workspace_id,
-                        agent_id=(ctx.agent_name or "unknown"),
-                        title=title,
-                        content=_synthesized_text,
-                        artifact_type=str(args.get("artifact_type") or "report"),
-                        audience=str(args.get("audience") or "internal_peer"),
-                        format=fmt,
-                        had_user_edits=False,   # first-publish; edits ↑ medium
-                        was_rejected=False,
-                        conversation_id=ctx.conversation_id,
-                    ),
-                    db=ctx.db,
-                )
-            # rationale: artifact path best-effort — wrapped by ToolResult.error at the outer boundary; internal fallbacks log + continue
-            except Exception as _fk_err:
-                logger.debug(
-                    "firm_knowledge_ingest_enqueue_failed",
-                    error=str(_fk_err)[:200],
-                )
+            # Artifact completion preserves the produced result and its exact
+            # evidence; it does not publish institutional knowledge. Precedent,
+            # Performance Learning and Standards cross into Firm Intelligence
+            # only through an explicit authenticated governance action.
 
             _result_payload: dict[str, Any] = {
                 "artifact_id": artifact_id,
@@ -1333,15 +1154,6 @@ class CreateArtifactTool(BaseTool):
         except Exception as e:
             logger.error(f"Artifact creation failed: {e}")
             return ToolResult.error(f"Failed to create {fmt} artifact: {e}")
-
-
-# Note: the pre-Phase-6 helper ``_firm_knowledge_ingest_safe`` used
-# to live here. It was the fire-and-forget ``asyncio.create_task``
-# target for firm-knowledge ingest and was removed alongside
-# Remediation Phase 6 (B10) — see ``cyrenza.knowledge.ingest.
-# enqueue_firm_knowledge_ingest`` and
-# ``drain_firm_knowledge_ingest_queue`` for the durable replacement.
-
 
 # Pure helpers (_should_run_synthesis, _slugify, _legacy_split_markdown,
 # _restructure_content) and tabular renderers (_create_xlsx,
@@ -1474,7 +1286,7 @@ def _strip_plan_and_checkpoint_headings(text: str) -> str:
 def _create_docx(
     title: str,
     content: str,
-    sections: list[dict],
+    sections: list[dict[str, Any]] | None,
     branding: dict | None = None,
     charts: list[dict] | None = None,
     agent_name: str = "",
@@ -1703,7 +1515,7 @@ def _create_docx(
 
     # ── Inline markdown parser ───────────────────────────────────
     # Parses: **bold**, *italic*, ***bold-italic***, `code`, [text](url)
-    _INLINE_RE = re.compile(
+    inline_re = re.compile(
         r'(\*\*\*(.+?)\*\*\*)'     # ***bold-italic***
         r'|(\*\*(.+?)\*\*)'         # **bold**
         r'|(\*(.+?)\*)'             # *italic*
@@ -1744,7 +1556,7 @@ def _create_docx(
     def _add_inline_runs_plain(paragraph, text: str) -> None:
         """Original inline-markdown parser without sentinel handling."""
         last_end = 0
-        for m in _INLINE_RE.finditer(text):
+        for m in inline_re.finditer(text):
             # Add plain text before this match
             if m.start() > last_end:
                 run = paragraph.add_run(text[last_end:m.start()])
@@ -1903,11 +1715,11 @@ def _create_docx(
                     run.font.name = "Courier New"
                     run.font.size = Pt(9)
                     run.font.color.rgb = RGBColor(0x33, 0x33, 0x33)
-                    pPr = para._p.get_or_add_pPr()
-                    shd = pPr.makeelement(qn("w:shd"), {
+                    paragraph_properties = para._p.get_or_add_pPr()
+                    shd = paragraph_properties.makeelement(qn("w:shd"), {
                         qn("w:val"): "clear", qn("w:color"): "auto", qn("w:fill"): "f5f5f5",
                     })
-                    pPr.append(shd)
+                    paragraph_properties.append(shd)
                     para.paragraph_format.left_indent = Cm(0.5)
                     para.paragraph_format.space_before = Pt(6)
                     para.paragraph_format.space_after = Pt(6)
@@ -2008,13 +1820,13 @@ def _create_docx(
                     run.font.size = Pt(9)
                     run.font.color.rgb = RGBColor(0x33, 0x33, 0x33)
                     # Gray background on paragraph
-                    pPr = para._p.get_or_add_pPr()
-                    shd = pPr.makeelement(qn("w:shd"), {
+                    paragraph_properties = para._p.get_or_add_pPr()
+                    shd = paragraph_properties.makeelement(qn("w:shd"), {
                         qn("w:val"): "clear",
                         qn("w:color"): "auto",
                         qn("w:fill"): "f5f5f5",
                     })
-                    pPr.append(shd)
+                    paragraph_properties.append(shd)
                     para.paragraph_format.left_indent = Cm(0.5)
                     para.paragraph_format.space_before = Pt(6)
                     para.paragraph_format.space_after = Pt(6)
@@ -2118,7 +1930,7 @@ def _create_docx(
 def _create_pdf(
     title: str,
     content: str,
-    sections: list[dict],
+    sections: list[dict[str, Any]] | None,
     branding: dict | None = None,
     charts: list[dict] | None = None,
     agent_name: str = "",
@@ -2223,6 +2035,8 @@ def _create_pdf(
         subject=title,
     )
     styles = getSampleStyleSheet()
+    styles["Normal"].allowWidows = 0
+    styles["Normal"].allowOrphans = 0
 
     # Custom styles with brand color.
     # Phase G.5 — CJK locales swap Helvetica/Helvetica-Bold for the
@@ -2230,22 +2044,22 @@ def _create_pdf(
     styles.add(ParagraphStyle(
         "H1Brand", parent=styles["Heading1"],
         textColor=primary_color, fontSize=18, spaceAfter=8, spaceBefore=16,
-        fontName=_body_font_bold,
+        fontName=_body_font_bold, keepWithNext=True,
     ))
     styles.add(ParagraphStyle(
         "H2Brand", parent=styles["Heading2"],
         textColor=primary_color, fontSize=15, spaceAfter=6, spaceBefore=12,
-        fontName=_body_font_bold,
+        fontName=_body_font_bold, keepWithNext=True,
     ))
     styles.add(ParagraphStyle(
         "H3Brand", parent=styles["Heading3"],
         fontSize=12, spaceAfter=4, spaceBefore=10,
-        fontName=_body_font_bold,
+        fontName=_body_font_bold, keepWithNext=True,
     ))
     styles.add(ParagraphStyle(
         "H4Brand", parent=styles["Heading4"],
         fontSize=11, spaceAfter=4, spaceBefore=8,
-        fontName=_body_font_bold,
+        fontName=_body_font_bold, keepWithNext=True,
     ))
     styles.add(ParagraphStyle(
         "BulletItem", parent=styles["Normal"],
@@ -2275,7 +2089,7 @@ def _create_pdf(
     def _escape_html(text: str) -> str:
         return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
-    story = []
+    story: list[Flowable] = []
 
     _use_professional_pdf = (
         professional_format
@@ -2290,7 +2104,7 @@ def _create_pdf(
         from datetime import datetime as _dt_pdf
 
         from reportlab.platypus import PageBreak
-        from reportlab.platypus.flowables import HRFlowable as _HRF
+        from reportlab.platypus.flowables import HRFlowable
 
         # ── Cover Page ──────────────────────────────────────────
         story.append(Spacer(1, 2.5 * inch))
@@ -2300,7 +2114,7 @@ def _create_pdf(
         )
         story.append(Paragraph(_escape_html(title), cover_title_style))
         story.append(Spacer(1, 8))
-        story.append(_HRF(width="60%", thickness=2, color=primary_color))
+        story.append(HRFlowable(width="60%", thickness=2, color=primary_color))
         story.append(Spacer(1, 16))
 
         # Note: agent_name intentionally not rendered on the cover — the firm
@@ -2504,7 +2318,7 @@ def _create_pdf(
                             style_cmds.append(
                                 ("BACKGROUND", (0, row_idx), (-1, row_idx), HexColor("#f0f4ff"))
                             )
-                    table.setStyle(TableStyle(style_cmds))
+                    table.setStyle(TableStyle(style_cmds))  # type: ignore[arg-type]
                     story.append(table)
                     story.append(Spacer(1, 0.15 * inch))
                 continue
@@ -2554,7 +2368,7 @@ def _create_pdf(
             i += 1
 
     if _use_professional_pdf and restructured_pdf:
-        from reportlab.platypus import PageBreak as _PB
+        from reportlab.platypus import PageBreak
 
         # ── Executive Summary (rendered after cover/TOC, before body) ──
         # Defined here (not in the cover/TOC block above) so the nested
@@ -2571,7 +2385,7 @@ def _create_pdf(
             )
             story.append(Spacer(1, 0.1 * inch))
             _parse_content_to_story(restructured_pdf["executive_summary"])
-            story.append(_PB())
+            story.append(PageBreak())
 
         # Main sections with page breaks before H1.
         # Phase G.2 — every heading routes through _emit_heading
@@ -2579,7 +2393,7 @@ def _create_pdf(
         for si, sec in enumerate(restructured_pdf["sections"]):
             if sec["title"]:
                 if sec["level"] == 1 and si > 0:
-                    story.append(_PB())
+                    story.append(PageBreak())
                 level = sec["level"] if sec["level"] <= 4 else 4
                 _emit_heading(sec["title"], level=level)
                 story.append(Spacer(1, 0.1 * inch))
@@ -2588,7 +2402,7 @@ def _create_pdf(
 
         # Appendices
         if restructured_pdf["appendix_sections"]:
-            story.append(_PB())
+            story.append(PageBreak())
             _emit_heading("Appendices", level=1)
             story.append(Spacer(1, 0.1 * inch))
             for app in restructured_pdf["appendix_sections"]:
@@ -2598,7 +2412,9 @@ def _create_pdf(
     elif sections:
         for section in sections:
             _emit_heading(section.get("title", ""), level=1)
-            story.append(Spacer(1, 0.1 * inch))
+            heading_gap = Spacer(1, 0.1 * inch)
+            heading_gap.keepWithNext = True
+            story.append(heading_gap)
             section_content = section.get("content", "")
             if section_content:
                 _parse_content_to_story(section_content)
@@ -2637,8 +2453,8 @@ def _create_pdf(
             appendix_labels as _appendix_labels,
         )
         _pdf_labels = _appendix_labels(locale)
-        from reportlab.platypus import PageBreak as _PB
-        story.append(_PB())
+        from reportlab.platypus import PageBreak
+        story.append(PageBreak())
         _emit_heading(_pdf_labels["footnotes"], level=1)
         story.append(Spacer(1, 0.1 * inch))
         footnote_style = ParagraphStyle(
@@ -2697,7 +2513,7 @@ def _extract_bullet_lines(body: str) -> list[str]:
 def _create_pptx(
     title: str,
     content: str,
-    sections: list[dict],
+    sections: list[dict[str, Any]] | None,
     branding: dict | None = None,
     charts: list[dict] | None = None,
     agent_name: str = "",
@@ -2758,7 +2574,6 @@ def _create_pptx(
     has_any_marker = bool(
         pmap.records or pmap.web_records or pmap.fact_records
         or pmap.consultation_records or pmap.firm_records
-        or pmap.capiq_records or pmap.westlaw_records
         or pmap.costar_records
     )
 
@@ -2943,7 +2758,7 @@ def _create_pptx(
         # FE has a "click the firm artifact" affordance.
         firm_lines = [
             f"[{rec.short_ref()}] artifact_id={rec.artifact_id}, "
-            f"matter_or_topic={rec.matter_id_or_topic}"
+            f"deal_or_topic={rec.deal_id_or_topic}"
             for rec in pmap.firm_records
         ]
         builder.add_content_slide(

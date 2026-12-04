@@ -1,5 +1,10 @@
 # Memo Validation Outreach — who, where, what to say (2026-06-11)
 
+> **Historical validation plan — do not use for current outreach.** The current
+> design-partner assignment, initial client, responsibility boundary, and claim
+> rules are controlled by
+> [`../strategy/cyrenza_company_decisions_2026-08-24.md`](../strategy/cyrenza_company_decisions_2026-08-24.md).
+
 > **The artifact:** `docs/demo/cyrenza_demo_ic_memo_vault_grounded.docx` — the memo whose 36
 > footnotes trace to the actual uploaded deal documents. This is the file you show.
 > **The goal is NOT a sale.** It is 10 minutes of a professional's eyes and three answers.

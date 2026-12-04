@@ -244,45 +244,17 @@ _FILLER_PATTERNS_BASE: tuple[re.Pattern, ...] = tuple(
 )
 
 _FILLER_EXCLUSIONS_BY_INDUSTRY: dict[str, set[str]] = {
-    "legal": {
-        r"\bas stated (?:above|earlier|previously)\b",
-        r"\bas mentioned (?:above|earlier|previously)\b",
-    },
-    "insurance": {
-        r"\bas stated (?:above|earlier|previously)\b",
-        r"\bas mentioned (?:above|earlier|previously)\b",
-    },
     "commercial_real_estate": {
         r"\bas stated (?:above|earlier|previously)\b",
     },
 }
 
 # ---------------------------------------------------------------------------
-# Per-industry gate thresholds (T-AE Phase 0 P0.3).
-#
-# The previous single-global thresholds under-fit some verticals:
-#
-#   * Legal and insurance professional writing is structurally
-#     hedge-heavy ("may be subject to", "could be interpreted",
-#     "depending on jurisdiction") — a 0.30 uncited-hedge ceiling
-#     flags legitimate professional prose. Raised to 0.45.
-#   * Legal memos and insurance coverage opinions are denser than CRE
-#     underwriting memos — a 3.0x narrative ratio over-weights the
-#     structured-number verticals where the artifact IS mostly
-#     numbers. Dropped to 2.0 for legal/insurance, 2.5 for consulting
-#     / marketing / residential / business, preserved at 3.0 for
-#     CRE / finance.
-#   * Filler rate stays at 3.0 per 1000 words globally (the existing
-#     per-industry pattern exclusions already tune this via
-#     ``_FILLER_EXCLUSIONS_BY_INDUSTRY``).
-#   * Provenance coverage minimum stays at 0.80 for every vertical —
-#     this is the core quality bar that makes the provenance moat
-#     meaningful, and loosening it would undermine the entire
-#     four-marker story.
+# CRE artifact quality thresholds.
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class IndustryGateThresholds:
-    """Per-industry thresholds for the quality gate's soft rules."""
+    """Thresholds for the quality gate's soft rules."""
     narrative_ratio_min: float
     hedge_uncited_density_max: float
     provenance_coverage_min: float
@@ -290,58 +262,15 @@ class IndustryGateThresholds:
 
 
 _GATE_THRESHOLDS_BY_INDUSTRY: dict[str, IndustryGateThresholds] = {
-    "legal": IndustryGateThresholds(
-        narrative_ratio_min=2.0,
-        hedge_uncited_density_max=0.45,
-        provenance_coverage_min=0.80,
-        filler_rate_per_1000_max=3.0,
-    ),
-    "insurance": IndustryGateThresholds(
-        narrative_ratio_min=2.0,
-        hedge_uncited_density_max=0.45,
-        provenance_coverage_min=0.80,
-        filler_rate_per_1000_max=3.0,
-    ),
-    "finance": IndustryGateThresholds(
-        narrative_ratio_min=3.0,
-        hedge_uncited_density_max=0.25,
-        provenance_coverage_min=0.80,
-        filler_rate_per_1000_max=3.0,
-    ),
     "commercial_real_estate": IndustryGateThresholds(
         narrative_ratio_min=3.0,
         hedge_uncited_density_max=0.25,
         provenance_coverage_min=0.80,
         filler_rate_per_1000_max=3.0,
     ),
-    "residential_real_estate": IndustryGateThresholds(
-        narrative_ratio_min=2.5,
-        hedge_uncited_density_max=0.30,
-        provenance_coverage_min=0.80,
-        filler_rate_per_1000_max=3.0,
-    ),
-    "consulting": IndustryGateThresholds(
-        narrative_ratio_min=2.5,
-        hedge_uncited_density_max=0.30,
-        provenance_coverage_min=0.80,
-        filler_rate_per_1000_max=3.0,
-    ),
-    "marketing": IndustryGateThresholds(
-        narrative_ratio_min=2.5,
-        hedge_uncited_density_max=0.30,
-        provenance_coverage_min=0.80,
-        filler_rate_per_1000_max=3.0,
-    ),
-    "business": IndustryGateThresholds(
-        narrative_ratio_min=2.5,
-        hedge_uncited_density_max=0.30,
-        provenance_coverage_min=0.80,
-        filler_rate_per_1000_max=3.0,
-    ),
 }
 
-# Default thresholds for unknown industries — the previous single
-# set of global constants. Mid-tier across every axis.
+# Safe fallback for generic CRE work without an explicit domain.
 _DEFAULT_GATE_THRESHOLDS = IndustryGateThresholds(
     narrative_ratio_min=3.0,
     hedge_uncited_density_max=0.30,
@@ -902,35 +831,20 @@ def evaluate(
         ))
         score -= 0.1
 
-    # 9. Capability 2 — hedging density in CONCLUSION sections (SHADOW MODE).
-    #
-    # Counts modal / epistemic hedges ("might", "could", "perhaps",
-    # "possibly", "seems", "appears", "arguably", "potentially",
-    # "somewhat") inside Recommendation / Decision / Conclusion
-    # sections. Pure observability today — records a metric + logs
-    # a warn when density > 35%. Flip to ``issues.append`` after the
-    # 2-week observation window documented on this check's plan
-    # entry so tenants can first review "would have failed" counts
-    # on the admin dashboard before the gate starts rejecting.
-    # Phase B (2026-05-15) — per-locale conclusion-hedge vocabulary.
+    # 9. Flag indecisive recommendation and conclusion language.
     hedge_density = _conclusion_hedge_density(
         result, hedge_words=_locale_conclusion_hedges,
     )
     if hedge_density > _CONCLUSION_HEDGE_DENSITY_WARN:
-        try:
-            from cyrenza.observability.metrics import (
-                record_artifact_conclusion_hedge_shadow,
-            )
-            record_artifact_conclusion_hedge_shadow(density=hedge_density)
-        # rationale: quality gate internal guard; ultimate fallback is to accept with warnings rather than fail the turn
-        except Exception:
-            pass
-        logger.warning(
-            "conclusion_hedge_density_shadow",
-            density=round(hedge_density, 3),
-            threshold=_CONCLUSION_HEDGE_DENSITY_WARN,
-            artifact_type=spec.artifact_type,
-        )
+        issues.append(QualityIssue(
+            code="conclusion_hedge_density",
+            message=(
+                f"Recommendation language is overly hedged "
+                f"({hedge_density:.0%} of sentences). State the decision, "
+                f"conditions, and unresolved risks directly."
+            ),
+            severity="warning",
+        ))
 
     score = max(0.0, min(1.0, score))
     errors_present = any(i.severity == "error" for i in issues)

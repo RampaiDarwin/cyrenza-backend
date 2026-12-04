@@ -45,8 +45,7 @@ async def _insert_artifact(
         row = ArtifactRow(
             id=artifact_id,
             tenant_id="test-tenant-456",
-            conversation_id="conv-r6",
-            message_id="msg-r6",
+            workspace_id="test-ws-001",
             title="Test artifact",
             format="docx",
             storage_path=f"artifacts/{artifact_id}.docx",

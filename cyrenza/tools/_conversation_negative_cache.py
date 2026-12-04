@@ -1,8 +1,7 @@
 """Conversation-scoped negative cache for read-only retrieval tools.
 
-The Aurora MSA transcript exposed a wasteful pattern: ``firm_knowledge_check``,
-``vault_search`` fired with the same (or near-same) query
-on EVERY substantive turn, each returning empty results. The agent has no
+Repeated Vault evidence searches can fire with the same query on every
+substantive turn, each returning empty results. The Assistant has no
 cross-turn memory of "we already checked, nothing there" — so every turn
 costs latency, tokens, and chip noise for a verdict already established.
 
@@ -26,8 +25,7 @@ Design notes:
 * **Fail-open.** Any Redis error or missing redis client returns False
   for ``is_cached_empty`` — the tool falls through to a normal execution.
 
-Wired into: ``firm_knowledge_check``. (``vault_search``
-follow the same pattern; add when needed.)
+Wired into the internal Vault search primitive.
 """
 from __future__ import annotations
 

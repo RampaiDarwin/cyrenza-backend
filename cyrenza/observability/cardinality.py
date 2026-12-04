@@ -17,6 +17,8 @@ safely call :meth:`label` from multiple tasks.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import threading
 
 OTHER_LABEL = "_other_"
@@ -33,16 +35,16 @@ class TenantLabelCap:
         self._lock = threading.Lock()
 
     def label(self, tenant_id: str) -> str:
-        """Return ``tenant_id`` if tracked or if there's room; else
-        ``"_other_"``."""
+        """Return a bounded pseudonymous label, never the tenant identifier."""
         if not tenant_id:
             return OTHER_LABEL
+        pseudonym = _tenant_pseudonym(tenant_id)
         with self._lock:
-            if tenant_id in self._tracked:
-                return tenant_id
+            if pseudonym in self._tracked:
+                return pseudonym
             if len(self._tracked) < self._max:
-                self._tracked.add(tenant_id)
-                return tenant_id
+                self._tracked.add(pseudonym)
+                return pseudonym
             return OTHER_LABEL
 
     def tracked_count(self) -> int:
@@ -63,3 +65,19 @@ TENANT_LABEL_CAP = TenantLabelCap(max_tenants=200)
 def tenant_label(tenant_id: str) -> str:
     """Convenience wrapper over the module-level singleton."""
     return TENANT_LABEL_CAP.label(tenant_id)
+
+
+def _tenant_pseudonym(tenant_id: str) -> str:
+    from cyrenza.config import get_settings
+
+    settings = get_settings()
+    secret = (
+        str(getattr(settings, "metrics_tenant_hash_secret", "") or "").strip()
+        or str(settings.jwt_secret)
+    )
+    digest = hmac.new(
+        secret.encode("utf-8"),
+        tenant_id.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"tenant_{digest[:20]}"

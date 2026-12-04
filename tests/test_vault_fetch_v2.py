@@ -1,8 +1,7 @@
-"""Tests for the three split vault-fetch tools (Tranche 7).
+"""Tests for the internal Vault evidence readers.
 
-Covers ``vault_fetch_file`` (single-file / indexed-chunks / tabular),
-``vault_fetch_chunks`` (query-scoped), and ``vault_fetch_folder``
-(fan-out + soft/hard redirect behaviour).
+Covers single-file, indexed-chunk and tabular evidence reads used by the
+``vault_evidence`` domain action.
 
 The Weaviate + storage-backend dependencies are mocked — these tests
 exercise dispatch logic, response shape, and the routing-redirect
@@ -12,16 +11,14 @@ the tabular unit tests.
 
 from __future__ import annotations
 
-import uuid
 from unittest.mock import AsyncMock
 
 import pytest
 
-from cyrenza.models import VaultFileRow, VaultFolderRow
+from cyrenza.models import VaultFileRow
 from cyrenza.tools.base import ToolContext
 from cyrenza.tools.vault_fetch_chunks import VaultFetchChunksTool
 from cyrenza.tools.vault_fetch_file import VaultFetchFileTool
-from cyrenza.tools.vault_fetch_folder import VaultFetchFolderTool
 
 TENANT = "t-fetch"
 WORKSPACE = "ws-fetch"
@@ -43,17 +40,6 @@ async def _seed_file(
     db_session.add(f)
     await db_session.flush()
     return f
-
-
-async def _seed_folder(db_session, *, name="Target", fid=None):
-    folder = VaultFolderRow(
-        id=fid or str(uuid.uuid4()),
-        tenant_id=TENANT, workspace_id=WORKSPACE, parent_id=None,
-        name=name, path=name, owner_id=USER,
-    )
-    db_session.add(folder)
-    await db_session.flush()
-    return folder
 
 
 def _ctx(db_session):
@@ -96,14 +82,60 @@ async def test_file_single_file_mode(db_session, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('content', ['', ' \n\t '])
+async def test_empty_extraction_is_a_failed_read_not_citable_evidence(db_session, monkeypatch, content):
+    await _seed_file(db_session, fid='unreadable', indexed=False)
+    monkeypatch.setattr('cyrenza.tools.tool_audit.record_invocation', AsyncMock())
+    monkeypatch.setattr('cyrenza.vault.reader.read_file_content', AsyncMock(return_value=content))
+    download = AsyncMock(return_value='/download/unreadable')
+    monkeypatch.setattr('cyrenza.vault.storage.get_download_url', download)
+    result = await VaultFetchFileTool().execute({'file_id': 'unreadable'}, _ctx(db_session))
+    assert result.is_error
+    assert result.data['retrieval_state'] == 'failed'
+    assert 'clearer' in result.error_message
+    assert 'content' not in result.data
+    assert '[SRC:' not in str(result.data)
+    download.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_unsafe_page_read_returns_exact_recovery_without_citing_its_text(db_session, monkeypatch):
+    from cyrenza.vault.reader import VaultEvidenceQualityError
+
+    await _seed_file(db_session, fid='unsafe-pages', indexed=False)
+    monkeypatch.setattr('cyrenza.tools.tool_audit.record_invocation', AsyncMock())
+    monkeypatch.setattr('cyrenza.vault.reader.read_file_content', AsyncMock(side_effect=VaultEvidenceQualityError([2, 4])))
+    download = AsyncMock()
+    monkeypatch.setattr('cyrenza.vault.storage.get_download_url', download)
+    result = await VaultFetchFileTool().execute({'file_id': 'unsafe-pages'}, _ctx(db_session))
+    assert result.is_error and result.data['retrieval_state'] == 'failed'
+    assert result.data['unreadable_pages'] == [2, 4]
+    assert 'clearer copy' in result.error_message
+    assert 'content' not in result.data
+    download.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_offset_past_end_is_not_misreported_as_unreadable(db_session, monkeypatch):
+    await _seed_file(db_session, fid='end-of-readable')
+    monkeypatch.setattr('cyrenza.tools.tool_audit.record_invocation', AsyncMock())
+    monkeypatch.setattr('cyrenza.vault.reader.read_file_content', AsyncMock(return_value='Readable lender proposal'))
+    monkeypatch.setattr('cyrenza.vault.storage.get_download_url', AsyncMock(return_value='/download/readable'))
+    result = await VaultFetchFileTool().execute({'file_id': 'end-of-readable', 'offset': 200}, _ctx(db_session))
+    assert not result.is_error
+    assert result.data['total_chars'] == len('Readable lender proposal')
+    assert result.data['has_more'] is False
+
+
+@pytest.mark.asyncio
 async def test_file_tabular_mode_for_csv(db_session, monkeypatch):
     await _seed_file(db_session, fid="f-csv", doc_type="csv")
     monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation",
                         AsyncMock(return_value=None))
-    monkeypatch.setattr(
-        "cyrenza.vault.storage.read_file_bytes",
-        AsyncMock(return_value=b"Name,Revenue\nAcme,100M\nCorp,200M\n"),
-    )
+    async def chunks(*args, **kwargs):
+        yield b"Name,Revenue\nAcme,100M\nCorp,200M\n"
+
+    monkeypatch.setattr("cyrenza.vault.storage.file_chunk_iterator", chunks)
     monkeypatch.setattr("cyrenza.vault.storage.get_download_url",
                         AsyncMock(return_value="/download/f-csv"))
 
@@ -195,6 +227,48 @@ async def test_chunks_missing_query_400(db_session, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("failure_at", ["embedding", "search", "wrong_source"])
+async def test_document_question_never_reports_retrieval_failure_as_empty(db_session, monkeypatch, failure_at):
+    from types import SimpleNamespace
+
+    from cyrenza.tools.vault_evidence import VaultEvidenceTool
+
+    await _seed_file(db_session, fid="question-file", doc_type="pdf", indexed=True)
+    monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation", AsyncMock())
+    embed = AsyncMock(return_value=[0.1])
+    if failure_at == "embedding":
+        embed.side_effect = RuntimeError("private provider response")
+    search = AsyncMock(return_value=[{"source_id": "another-file", "chunk_id": "wrong", "content": "Must not cite"}])
+    if failure_at == "search":
+        search.side_effect = RuntimeError("private provider response")
+    monkeypatch.setattr("cyrenza.tools.vault.chunk_select.async_embed_text", embed)
+    monkeypatch.setattr("cyrenza.tools.vault.chunk_select.get_vector_store",
+        AsyncMock(return_value=SimpleNamespace(search=search)))
+    result = await VaultEvidenceTool().safe_execute({"instruction": "Establish the lease expiry",
+        "query": "Lease expiry", "file_ids": ["question-file"]}, _ctx(db_session))
+    assert result.is_error
+    assert result.data["retrieval_state"] == "failed"
+    assert "private provider response" not in str(result)
+    assert "Must not cite" not in str(result)
+    assert "does not establish" in result.error_message
+
+
+@pytest.mark.asyncio
+async def test_successful_document_search_with_no_matches_is_explicitly_empty(db_session, monkeypatch):
+    from types import SimpleNamespace
+
+    await _seed_file(db_session, fid="empty-search", indexed=True)
+    monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation", AsyncMock())
+    monkeypatch.setattr("cyrenza.tools.vault.chunk_select.async_embed_text", AsyncMock(return_value=[0.1]))
+    monkeypatch.setattr("cyrenza.tools.vault.chunk_select.get_vector_store",
+        AsyncMock(return_value=SimpleNamespace(search=AsyncMock(return_value=[]))))
+    monkeypatch.setattr("cyrenza.vault.storage.get_download_url", AsyncMock(return_value="/controlled"))
+    result = await VaultFetchChunksTool().safe_execute({"file_id": "empty-search", "query": "rare clause"}, _ctx(db_session))
+    assert not result.is_error and result.data["retrieval_state"] == "empty"
+    assert result.data["chunks"] == []
+
+
+@pytest.mark.asyncio
 async def test_chunks_returns_top_k(db_session, monkeypatch):
     await _seed_file(db_session, fid="f-pdf", doc_type="pdf", indexed=True)
     monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation",
@@ -234,99 +308,7 @@ async def test_chunks_rejects_unindexed_file(db_session, monkeypatch):
     )
     assert result.is_error
     assert "not indexed" in (result.error_message or "").lower()
-    assert "vault_fetch_file" in (result.error_message or "")
-
-
-# ---------------------------------------------------------------
-# vault_fetch_folder
-# ---------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_folder_missing_folder_id_400(db_session, monkeypatch):
-    monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation",
-                        AsyncMock(return_value=None))
-    tool = VaultFetchFolderTool()
-    result = await tool.execute({}, _ctx(db_session))
-    assert result.is_error
-    assert "folder_id is required" in (result.error_message or "")
-
-
-@pytest.mark.asyncio
-async def test_folder_small_folder(db_session, monkeypatch):
-    folder = await _seed_folder(db_session, name="Small", fid="fld-small")
-    for i in range(5):
-        await _seed_file(db_session, fid=f"sm-{i}", folder_id=folder.id,
-                         doc_type="pdf", indexed=False)
-    monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation",
-                        AsyncMock(return_value=None))
-    tool = VaultFetchFolderTool()
-    result = await tool.execute({"folder_id": folder.id}, _ctx(db_session))
-    assert not result.is_error
-    assert result.data["mode"] == "folder_fanout"
-    assert result.data["file_count"] == 5
-    assert result.data.get("routing_redirected") is False
-
-
-@pytest.mark.asyncio
-async def test_folder_mid_folder_soft_redirect(db_session, monkeypatch):
-    """21-100 files → fan-out + suggested_next_action hint."""
-    folder = await _seed_folder(db_session, name="Mid", fid="fld-mid")
-    for i in range(30):
-        await _seed_file(db_session, fid=f"md-{i}", folder_id=folder.id,
-                         doc_type="pdf", indexed=False)
-    monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation",
-                        AsyncMock(return_value=None))
-    tool = VaultFetchFolderTool()
-    result = await tool.execute({"folder_id": folder.id}, _ctx(db_session))
-    assert not result.is_error
-    assert result.data["file_count"] == 30
-    assert result.data.get("suggested_next_action")
-    assert result.data["suggested_next_action"]["tool"] == "batch_process"
-    assert len(result.data["files"]) == 20
-    assert result.data["truncated_files"] == 10
-
-
-@pytest.mark.asyncio
-async def test_folder_big_folder_hard_refuse(db_session, monkeypatch):
-    """>100 files → ToolResult.error with routing redirect."""
-    folder = await _seed_folder(db_session, name="Big", fid="fld-big")
-    for i in range(120):
-        await _seed_file(db_session, fid=f"bg-{i}", folder_id=folder.id,
-                         doc_type="pdf", indexed=False)
-    monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation",
-                        AsyncMock(return_value=None))
-    tool = VaultFetchFolderTool()
-    result = await tool.execute({"folder_id": folder.id}, _ctx(db_session))
-    assert result.is_error
-    assert "batch_process" in (result.error_message or "").lower()
-
-
-@pytest.mark.asyncio
-async def test_folder_not_found(db_session, monkeypatch):
-    monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation",
-                        AsyncMock(return_value=None))
-    tool = VaultFetchFolderTool()
-    result = await tool.execute({"folder_id": "no-such-folder"}, _ctx(db_session))
-    assert result.is_error
-    assert "not found" in (result.error_message or "").lower()
-
-
-@pytest.mark.asyncio
-async def test_folder_routing_response_shape_is_structured(db_session, monkeypatch):
-    """Soft-redirect hint contains ``tool`` + ``reason`` +
-    ``recommended_input`` keys so the agent can act mechanically."""
-    folder = await _seed_folder(db_session, name="Hint", fid="fld-hint")
-    for i in range(25):
-        await _seed_file(db_session, fid=f"h-{i}", folder_id=folder.id,
-                         doc_type="pdf", indexed=False)
-    monkeypatch.setattr("cyrenza.tools.tool_audit.record_invocation",
-                        AsyncMock(return_value=None))
-    tool = VaultFetchFolderTool()
-    result = await tool.execute({"folder_id": folder.id}, _ctx(db_session))
-    sna = result.data["suggested_next_action"]
-    assert set(sna.keys()) >= {"tool", "reason", "recommended_input"}
-    assert sna["tool"] == "batch_process"
+    assert "canonical file" in (result.error_message or "")
 
 
 # ---------------------------------------------------------------

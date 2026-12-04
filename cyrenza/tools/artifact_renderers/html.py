@@ -157,7 +157,6 @@ class HtmlRenderer:
         has_markers = (
             pmap.records or pmap.web_records or pmap.fact_records
             or pmap.consultation_records or pmap.firm_records
-            or pmap.capiq_records or pmap.westlaw_records
             or pmap.costar_records
         )
 
@@ -238,14 +237,6 @@ class HtmlRenderer:
                 f"\n  <ol>\n{drawer_items}\n  </ol>\n</aside>"
             )
         if pmap.web_records:
-            try:
-                from cyrenza.observability.metrics import (
-                    record_artifact_citation_shadow_diff,
-                )
-                record_artifact_citation_shadow_diff(stage="render")
-            # rationale: renderer guard; wrapped at outer boundary
-            except Exception:
-                pass
             from cyrenza.tools._backends._trust import tier_label
 
             def _trust_attrs(rec) -> str:
@@ -320,8 +311,8 @@ class HtmlRenderer:
                 f'[{rec.short_ref()}] '
                 f'<span class="firm-artifact-id">artifact_id=<code>'
                 f"{_html.escape(rec.artifact_id)}</code></span> "
-                f'<span class="firm-matter">matter_or_topic=<code>'
-                f"{_html.escape(rec.matter_id_or_topic)}</code></span>"
+                f'<span class="firm-deal">deal_or_topic=<code>'
+                f"{_html.escape(rec.deal_id_or_topic)}</code></span>"
                 f"</li>"
                 for rec in pmap.firm_records
             )
@@ -335,8 +326,8 @@ class HtmlRenderer:
         if pmap.consultation_records:
             _consult_meta = spec.consultation_metadata or {}
             _consult_li: list[str] = []
-            for rec in pmap.consultation_records:
-                _hit = _consult_meta.get(rec.consultation_id) or {}
+            for consultation_record in pmap.consultation_records:
+                _hit = _consult_meta.get(consultation_record.consultation_id) or {}
                 _sub_q = (_hit.get("sub_question") or "").strip()
                 _conf = _hit.get("confidence")
                 _dur = _hit.get("duration_ms")
@@ -368,13 +359,13 @@ class HtmlRenderer:
                     if extras_html_parts else ""
                 )
                 _consult_li.append(
-                    f'  <li id="consult-{rec.short_ref()}" '
-                    f'data-marker-id="{rec.marker_id}" '
-                    f'data-consultation-id="{_html.escape(rec.consultation_id)}">'
-                    f'[{rec.short_ref()}] '
-                    f'<span class="consult-to">{_html.escape(rec.to_agent)}</span> '
+                    f'  <li id="consult-{consultation_record.short_ref()}" '
+                    f'data-marker-id="{consultation_record.marker_id}" '
+                    f'data-consultation-id="{_html.escape(consultation_record.consultation_id)}">'
+                    f'[{consultation_record.short_ref()}] '
+                    f'<span class="consult-to">{_html.escape(consultation_record.to_agent)}</span> '
                     f'<span class="consult-from">'
-                    f"(requested by {_html.escape(rec.from_agent)})</span>"
+                    f"(requested by {_html.escape(consultation_record.from_agent)})</span>"
                     f"{extras_html}"
                     f"</li>"
                 )
@@ -390,8 +381,6 @@ class HtmlRenderer:
         _domain_drawers: list[
             tuple[str, str, str, list[DomainNativeProvenanceRecord]]
         ] = [
-            (labels["capiq_sources"], "capiq-sources-drawer", "capiq", pmap.capiq_records),
-            (labels["westlaw_sources"], "westlaw-sources-drawer", "westlaw", pmap.westlaw_records),
             (labels["costar_sources"], "costar-sources-drawer", "costar", pmap.costar_records),
         ]
         for heading, drawer_id, provider, records in _domain_drawers:

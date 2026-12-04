@@ -28,20 +28,6 @@ from cyrenza.vault.storage import read_file_bytes
 logger = structlog.get_logger(__name__)
 
 
-async def _resolve_workspace_domain(
-    workspace_id: str, db: AsyncSession,
-) -> str:
-    """Lookup the domain / industry for a workspace. Returns "" when
-    the workspace has no industry set or the row is missing."""
-    try:
-        from cyrenza.models import WorkspaceRow
-        ws = await db.get(WorkspaceRow, workspace_id)
-        return (ws.industry or "") if ws else ""
-    # rationale: reindex best-effort; partial reindex better than aborted sweep
-    except Exception:
-        return ""
-
-
 async def reindex_all_documents(
     tenant_id: str,
     db: AsyncSession,
@@ -81,9 +67,6 @@ async def reindex_all_documents(
 
     logger.info("reindex_started", tenant_id=tenant_id, total_files=total)
 
-    # Cache workspace → domain lookups so we don't round-trip per file.
-    domain_cache: dict[str, str] = {}
-
     for i in range(0, total, batch_size):
         batch = files[i : i + batch_size]
         for file_row in batch:
@@ -91,13 +74,6 @@ async def reindex_all_documents(
                 # Phase 7 M8: per-file transactional boundary. Only the
                 # current file's chunk_count update rolls back on
                 # failure — files 1..N-1 stay committed.
-                ws_id = file_row.workspace_id
-                if ws_id not in domain_cache:
-                    domain_cache[ws_id] = await _resolve_workspace_domain(
-                        ws_id, db,
-                    )
-                domain = domain_cache[ws_id]
-
                 content_bytes = await read_file_bytes(
                     file_row.storage_path,
                     backend=file_row.storage_backend,
@@ -109,7 +85,7 @@ async def reindex_all_documents(
                     source_id=file_row.id,
                     source_name=file_row.filename,
                     tenant_id=tenant_id,
-                    domain=domain,
+                    domain="commercial_real_estate",
                     use_hierarchical=True,
                     db=db,
                 )

@@ -32,9 +32,13 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
-# Override URL from settings
+# Migrations may use a separately privileged identity. Local tests and
+# development fall back to DATABASE_URL when MIGRATION_DATABASE_URL is empty.
 settings = get_settings()
-config.set_main_option("sqlalchemy.url", settings.database_url)
+config.set_main_option(
+    "sqlalchemy.url",
+    settings.migration_database_url or settings.database_url,
+)
 
 
 def run_migrations_offline() -> None:

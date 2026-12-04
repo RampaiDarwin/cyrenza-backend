@@ -26,17 +26,15 @@ class AllProvidersFailedError(ProviderError):
 
 
 # ---------------------------------------------------------------------------
-# Typed provider-surface errors — Phase 0 routing classifier contract.
+# Typed provider-surface errors.
 #
-# Every error returned by ``cyrenza.llm.routing.classifier.classify`` is one
-# of these. They all subclass :class:`ProviderError` so a single
-# ``except ProviderError`` in the executor catches the family, and they
-# each carry a stable :attr:`code` so dashboards/log pivots can split the
-# family by failure mode without isinstance chains.
+# They all subclass :class:`ProviderError` so runtime provider and fallback
+# boundaries can catch the family consistently, while each stable
+# :attr:`code` supports operational reporting by failure mode.
 #
 # Constructor signature is ``(message, provider="")`` for every subclass
 # except :class:`RateLimitError` (which also accepts ``retry_after``).
-# Contract pinned by tests/test_exceptions_hierarchy.py.
+# Contract pinned by ``tests/test_exceptions_hierarchy.py``.
 # ---------------------------------------------------------------------------
 
 

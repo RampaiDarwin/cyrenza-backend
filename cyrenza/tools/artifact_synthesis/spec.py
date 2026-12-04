@@ -42,23 +42,18 @@ class ArtifactType:
     PLAN = "plan"
     PROPOSAL = "proposal"
 
-    # Domain-specific (prefixed with domain for unambiguous routing).
-    # NOTE: this is the shared template/blueprint library, intentionally broader
-    # than the CRE-scoped catalog (cyrenza/tools/artifact_synthesis/catalog/):
-    # blueprints for shelved verticals are retained as reversible infrastructure
-    # and document-engine fixtures. artifact_type is an open string; unknown
-    # values still fall back to the generic REPORT template.
-    INVESTMENT_MEMO = "investment_memo"
+    # CRE-specific templates plus durable generic fallbacks. artifact_type is
+    # still an open string; unknown values fall back to REPORT.
+    CRE_INVESTMENT_MEMO = "cre_investment_memo"
     DUE_DILIGENCE = "due_diligence"
     CREDIT_ANALYSIS = "credit_analysis"
-    CONTRACT_REVIEW = "contract_review"
-    CASE_MEMO = "case_memo"
-    CMA = "cma"  # Comparative Market Analysis (residential real estate)
-    STRATEGIC_RECOMMENDATION = "strategic_recommendation"
-    POSITIONING_DOC = "positioning_doc"
-    POLICY_ANALYSIS = "policy_analysis"
+    CREDIT_MEMO = "credit_memo"
+    LEASE_ABSTRACT = "lease_abstract"
+    UNDERWRITING_MEMO = "underwriting_memo"
+    RFP_RESPONSE = "rfp_response"
+    ESTOPPEL_CERTIFICATE_REVIEW = "estoppel_certificate_review"
     VALUATION = "valuation"
-    OPERATIONAL_REVIEW = "operational_review"
+    CRE_VALUATION = "cre_valuation"
 
     @classmethod
     def all(cls) -> list[str]:
@@ -108,14 +103,7 @@ class Audience:
 class Domain:
     """Industry routing for picking a domain-specific template."""
 
-    LEGAL = "legal"
-    FINANCE = "finance"
-    INSURANCE = "insurance"
     COMMERCIAL_REAL_ESTATE = "commercial_real_estate"
-    RESIDENTIAL_REAL_ESTATE = "residential_real_estate"
-    CONSULTING = "consulting"
-    MARKETING = "marketing"
-    BUSINESS = "business"
     GENERAL = "general"
 
     @classmethod

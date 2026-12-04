@@ -48,9 +48,7 @@ _STABLE_TTL = 86_400           # 24h — regulatory / legal
 _TTL_BY_BACKEND: dict[str, int] = {
     "general": _DEFAULT_TTL,
     "news": _DEFAULT_TTL,
-    "financial": _DEFAULT_TTL,
     "regulatory": _STABLE_TTL,
-    "legal": _STABLE_TTL,
 }
 
 _NAMESPACE = "cache:web_search"

@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # Commercial Real Estate Vertical Compliance Pack
 
 **Status:** DRAFT — awaiting outside counsel review
@@ -44,7 +46,7 @@ distinctive diligence patterns:
 |---|---|---|
 | Asset scoping | `entity_type='asset'` on memories + vault files | migration 066 |
 | Firm-knowledge default ON | Moat-building across portfolio | T-AE P0.2 |
-| Reviewer archetypes | Underwriting / debt / asset-management specialist reviewers | T-AE P0.7 + Phase 3 |
+| Professional output | One advisory CRE review service with artifact-specific rubrics | Application code |
 | LP reporting integrity | SOC 2 Type II + (Enterprise) SOC 1 Type II | External attestation |
 | Lender-diligence package | SOC 2 + security narrative + IR plan | This pack |
 

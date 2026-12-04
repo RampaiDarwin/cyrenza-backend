@@ -16,86 +16,18 @@ from __future__ import annotations
 
 EXPECTED_ROUTES: set[tuple[str, str]] = {
     # tenants.py
-    ("GET", "/admin/tenants"),
-    ("GET", "/admin/tenants/{tenant_id}/usage"),
-    ("POST", "/admin/tenants/{tenant_id}/quota"),
     ("PATCH", "/admin/tenants/{tenant_id}/spend-limit"),
     # quotas.py
     ("GET", "/admin/upload-budget"),
     ("POST", "/admin/upload-budget/reset"),
     ("GET", "/admin/spend/daily"),
     ("GET", "/admin/vault/embedding-budget"),
-    # feature_flags.py
-    ("GET", "/admin/flags"),
-    ("POST", "/admin/flags/{flag_name}"),
-    ("DELETE", "/admin/flags/{flag_name}"),
     # templates.py
     ("GET", "/admin/templates/overrides"),
     ("POST", "/admin/templates/overrides/{artifact_type}"),
     ("DELETE", "/admin/templates/overrides/{artifact_type}"),
     ("GET", "/admin/templates/house-style"),
     ("PUT", "/admin/templates/house-style"),
-    # debug.py — ops
-    ("GET", "/admin/agents/health"),
-    ("POST", "/admin/reindex"),
-    ("POST", "/admin/reload-agents"),
-    # debug.py — ingestion DLQ
-    ("GET", "/admin/vault/ingestion-dlq"),
-    ("POST", "/admin/vault/ingestion-retry/{pending_id}"),
-    # debug.py — end-to-end trace
-    ("GET", "/admin/debug/trace/{stream_id}"),
-    ("GET", "/admin/debug/trace/by-request/{request_id}"),
-    ("GET", "/admin/debug/trace/by-message/{message_id}"),
-    # debug.py — metrics rollups
-    ("GET", "/admin/metrics/failure-rates"),
-    ("GET", "/admin/metrics/cost"),
-    ("GET", "/admin/metrics/watchers"),
-    ("GET", "/admin/metrics/overview"),
-    ("GET", "/admin/metrics/drift"),
-    ("POST", "/admin/metrics/drift/{alert_id}/ack"),
-    ("GET", "/admin/metrics/drift/baselines"),
-    # debug.py — reviewer rollup
-    ("GET", "/admin/review-rollup/{tenant_id}"),
-    # debug.py — circuit-breaker break-glass (PR-I7 follow-up)
-    ("GET", "/admin/circuit-breakers"),
-    ("POST", "/admin/circuit-breakers/{name}/{action}"),
-    # tenants.py — provider-override (region/compliance pinning, migration 064)
-    ("GET", "/admin/tenants/{tenant_id}/provider-override"),
-    ("PUT", "/admin/tenants/{tenant_id}/provider-override"),
-    ("DELETE", "/admin/tenants/{tenant_id}/provider-override"),
-    # corpus_budgets.py — per-tenant corpus-analyse byte/doc budgets
-    ("GET", "/admin/corpus-budgets"),
-    ("POST", "/admin/corpus-budgets"),
-    ("DELETE", "/admin/corpus-budgets/{approval_id}"),
-    # embedding_budget.py — observation + enforcement override
-    ("GET", "/admin/embedding-budget/status"),
-    ("GET", "/admin/embedding-budget/readiness"),
-    ("POST", "/admin/embedding-budget/enforcement/{tenant_id}"),
-    # shadow_tests.py — A/B prompt-override shadow runs
-    ("GET", "/admin/shadow-tests"),
-    ("POST", "/admin/shadow-tests"),
-    ("GET", "/admin/shadow-tests/{test_id}"),
-    ("GET", "/admin/shadow-tests/{test_id}/diffs"),
-    ("POST", "/admin/shadow-tests/{test_id}/abandon"),
-    ("POST", "/admin/shadow-tests/{test_id}/promote"),
-    # routing.py — routing-tuner proposals + learned thresholds
-    ("GET", "/admin/routing/proposals"),
-    ("POST", "/admin/routing/proposals/{proposal_id}/approve"),
-    ("POST", "/admin/routing/proposals/{proposal_id}/reject"),
-    ("GET", "/admin/routing/thresholds"),
-    # learning.py — effectiveness + per-workflow learning
-    ("GET", "/admin/learning/effectiveness"),
-    ("GET", "/admin/workflows/{workflow_id}/learning"),
-    # connectors.py — connector KEK rotation + envelope backfill
-    ("GET", "/admin/connectors/kek-status"),
-    ("POST", "/admin/connectors/rotate-kek"),
-    ("POST", "/admin/connectors/backfill-envelope"),
-    # firm_pov.py — firm-POV synthesis review queue
-    ("GET", "/admin/firm-pov"),
-    ("GET", "/admin/firm-pov/{pov_id}"),
-    ("PATCH", "/admin/firm-pov/{pov_id}"),
-    ("POST", "/admin/firm-pov/{pov_id}/approve"),
-    ("POST", "/admin/firm-pov/{pov_id}/reject"),
     # walls.py — ethical-wall (Chinese-wall) CRUD + membership
     ("GET", "/admin/walls"),
     ("POST", "/admin/walls"),
@@ -103,42 +35,24 @@ EXPECTED_ROUTES: set[tuple[str, str]] = {
     ("PATCH", "/admin/walls/{wall_id}"),
     ("DELETE", "/admin/walls/{wall_id}"),
     ("POST", "/admin/walls/{wall_id}/toggle"),
-    # firm_knowledge_seed.py — historical-seeding lifecycle (Phase H.3)
-    ("GET", "/admin/firm-knowledge/seed"),
-    ("POST", "/admin/firm-knowledge/seed"),
-    ("GET", "/admin/firm-knowledge/seed/{job_id}"),
-    ("POST", "/admin/firm-knowledge/seed/{job_id}/approve"),
-    ("POST", "/admin/firm-knowledge/seed/{job_id}/reject"),
-    # async_work.py — background async-work queue + cost + drift + decisions
-    ("GET", "/admin/async-work/queue"),
-    ("POST", "/admin/async-work/queue/{item_id}/retry"),
-    ("GET", "/admin/async-work/cost"),
-    ("GET", "/admin/async-work/decisions"),
-    ("GET", "/admin/async-work/dlq"),
-    ("GET", "/admin/async-work/drift"),
-    # chat_reviewer.py — flagged-message review surface
-    ("GET", "/admin/chat-reviewer/flagged-messages"),
-    ("GET", "/admin/chat-reviewer/stats"),
-    # workflow_promotion.py — promote a chat message into a saved workflow
-    ("POST", "/admin/workflows/promote-from-message/{message_id}"),
-    # quality-overview — aggregate quality dashboard
-    ("GET", "/admin/quality-overview"),
+    # firm_knowledge.py — Firm Intelligence administration
+    ("POST", "/admin/firm-knowledge/artifact-templates"),
+    ("GET", "/admin/firm-knowledge/artifact-templates"),
+    ("PATCH", "/admin/firm-knowledge/artifact-templates/{template_id}/approve"),
+    ("DELETE", "/admin/firm-knowledge/artifact-templates/{template_id}"),
 }
 
 
 def _collect_admin_routes() -> set[tuple[str, str]]:
-    from cyrenza.routers.admin import router as admin_router
+    from cyrenza.app import create_app
 
+    schema = create_app().openapi()
     actual: set[tuple[str, str]] = set()
-    for route in admin_router.routes:
-        path = getattr(route, "path", None)
-        methods = getattr(route, "methods", None) or set()
-        if path is None or not methods:
+    for path, operations in schema["paths"].items():
+        if not path.startswith("/v1/admin/"):
             continue
-        for m in methods:
-            if m == "HEAD":
-                continue  # FastAPI auto-adds HEAD for GETs
-            actual.add((m, path))
+        for method in operations:
+            actual.add((method.upper(), path.removeprefix("/v1")))
     return actual
 
 
@@ -175,10 +89,10 @@ def test_app_mounts_admin_router_once():
     """Sanity check that app.py still wires the admin package in."""
     from cyrenza.app import create_app
 
-    app = create_app()
     admin_paths = {
-        getattr(r, "path", "") for r in app.routes
-        if getattr(r, "path", "").startswith("/v1/admin/")
+        path
+        for path in create_app().openapi()["paths"]
+        if path.startswith("/v1/admin/")
     }
     # Every expected route appears once under the /v1 prefix.
     expected_under_v1 = {f"/v1{p}" for _, p in EXPECTED_ROUTES}

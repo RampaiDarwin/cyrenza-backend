@@ -342,3 +342,51 @@ async def test_admin_endpoints_require_admin_role(tenant_fixture, db_session):
             auth=auth, session=db_session,
         )
     assert exc.value.status_code == 403
+@pytest.mark.asyncio
+async def test_paid_connector_does_not_dispatch_when_budget_store_fails(monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock
+
+    from cyrenza.tools.base import ToolContext
+    from cyrenza.tools.costar_query import CoStarQueryTool
+
+    monkeypatch.setattr("cyrenza.tools._runtime_connector_tool.load_credentials_for_tenant",
+                        AsyncMock(return_value={"access_token": "synthetic"}))
+    db = AsyncMock()
+    response = MagicMock()
+    response.scalar_one_or_none.return_value = None
+    db.execute.return_value = response
+    cache = AsyncMock()
+    cache.incrbyfloat.side_effect = ConnectionError("synthetic cache outage")
+    tool = CoStarQueryTool()
+    paid = AsyncMock()
+    free = AsyncMock()
+    monkeypatch.setattr(tool.connector, "query_paid", paid)
+    monkeypatch.setattr(tool.connector, "query_free", free)
+    result = await tool.execute({"query": "Industrial comparables"}, ToolContext(
+        tenant_id="firm", user_id="user", workspace_id="workspace", db=db, redis=cache))
+    assert result.is_error
+    assert result.error_code == "provider_transient"
+    paid.assert_not_awaited()
+    free.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_connector_budget_lookup_failure_does_not_select_default_cap():
+    from unittest.mock import AsyncMock
+
+    from cyrenza.billing.runtime_connector_spend import BudgetUnavailableError, check_and_reserve
+
+    db, cache = AsyncMock(), AsyncMock()
+    db.execute.side_effect = ConnectionError("synthetic database outage")
+    with pytest.raises(BudgetUnavailableError):
+        await check_and_reserve(tenant_id="firm", provider="costar", estimated_cost_usd=0.25,
+                                redis=cache, db=db)
+    cache.incrbyfloat.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_unavailable_connector_spend_is_not_zero():
+    from cyrenza.billing.runtime_connector_spend import BudgetUnavailableError, current_spend
+
+    with pytest.raises(BudgetUnavailableError):
+        await current_spend(tenant_id="firm", provider="costar", redis=None)

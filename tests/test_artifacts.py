@@ -154,6 +154,33 @@ class TestJsonGeneration:
 
 class TestArtifactEndToEnd:
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("fmt", ["docx", "pdf"])
+    async def test_storage_failure_is_not_a_format_failure(self, db_session, mock_redis, fmt):
+        from sqlalchemy import select
+
+        from cyrenza.exceptions import StorageError
+        from cyrenza.models import ArtifactRow
+        from cyrenza.tools.create_artifact import CreateArtifactTool
+
+        with patch("cyrenza.vault.storage.store_artifact", new_callable=AsyncMock) as store:
+            store.side_effect = StorageError("private bucket path and provider diagnostic")
+            result = await CreateArtifactTool().execute({
+                "title": "Lender comparison",
+                "format": fmt,
+                "content": "The comparison is available. The recommendation remains for professional review.",
+            }, _make_ctx(db_session, mock_redis))
+
+        store.assert_awaited_once()
+        assert result.is_error
+        assert result.error_code == "document_storage_unavailable"
+        assert "could not be confirmed" in result.error_message
+        assert "not a document-format" in result.error_message
+        assert "Do not retry" in result.error_message
+        assert "private bucket" not in result.to_content_string()
+        assert "artifact_id" not in result.data
+        assert not (await db_session.execute(select(ArtifactRow))).scalars().all()
+
+    @pytest.mark.asyncio
     async def test_full_artifact_creation(self, db_session, mock_redis):
         """Create an artifact through the tool and verify it's stored."""
         from cyrenza.tools.create_artifact import CreateArtifactTool
@@ -321,22 +348,7 @@ class TestPdfGeneration:
 
 class TestArtifactValidation:
     @pytest.mark.asyncio
-    async def test_empty_docx_emits_placeholder_never_fails(self, db_session, mock_redis):
-        """2026-05-11 contract change: artifact generation MUST NEVER
-        fail. If the model calls create_artifact with no content + no
-        sections + no recoverable conversation history, the tool emits
-        a placeholder DOCX rather than returning an error. The reviewer
-        + integrity gate downstream flag the thin output, but the chat
-        UX never sees a "tool failed" recap.
-
-        Previously this returned ToolResult.error and the agent would
-        narrate the failure in chat ("The DOCX failed because the
-        export call was made without passing the package text…"). That
-        was the half-talking pattern users complained about — a tool
-        failure surfaced as user-visible prose. Now: the artifact slot
-        is always filled, the user sees a chip + downloadable shell,
-        and the model retries with proper content on the next turn.
-        """
+    async def test_empty_docx_is_rejected_as_not_a_work_product(self, db_session, mock_redis):
         from cyrenza.tools.create_artifact import CreateArtifactTool
 
         tool = CreateArtifactTool()
@@ -346,20 +358,12 @@ class TestArtifactValidation:
             {"title": "Empty", "format": "docx"},
             ctx,
         )
-        # Must NOT error out
-        assert not result.is_error, (
-            f"Artifact generation must never fail. Got: {result.error_message}"
-        )
-        # Must produce a real artifact slot (id + bytes)
-        assert result.data.get("artifact_id")
-        assert (result.data.get("size_bytes") or 0) > 0
+        assert result.is_error
+        assert "content is required" in result.error_message
+        assert not result.data.get("artifact_id")
 
     @pytest.mark.asyncio
-    async def test_empty_xlsx_emits_placeholder_never_fails(self, db_session, mock_redis):
-        """2026-05-11 contract: spreadsheet artifacts also follow the
-        must-never-fail rule. Empty XLSX produces a single-cell
-        placeholder, not an error.
-        """
+    async def test_empty_xlsx_is_rejected_as_not_a_model(self, db_session, mock_redis):
         from cyrenza.tools.create_artifact import CreateArtifactTool
 
         tool = CreateArtifactTool()
@@ -369,9 +373,9 @@ class TestArtifactValidation:
             {"title": "Empty Spreadsheet", "format": "xlsx"},
             ctx,
         )
-        assert not result.is_error
-        assert result.data.get("artifact_id")
-        assert (result.data.get("size_bytes") or 0) > 0
+        assert result.is_error
+        assert "Spreadsheet data is required" in result.error_message
+        assert not result.data.get("artifact_id")
 
     @pytest.mark.asyncio
     async def test_reconstitutes_content_from_prior_assistant_turns(

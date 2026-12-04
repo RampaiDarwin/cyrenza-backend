@@ -1,0 +1,16 @@
+{
+  "fields": {
+    "tenant_name": "Atlantic Grocer",
+    "suite": "G01",
+    "rentable_area": 2450.0,
+    "base_rent_monthly": 367500.0,
+    "lease_expiration_date": "2031-06-30"
+  },
+  "evidence": {
+    "tenant_name": {"sheet": "Rent Roll", "row": 8, "column": "B"},
+    "suite": {"sheet": "Rent Roll", "row": 8, "column": "A"},
+    "rentable_area": {"sheet": "Rent Roll", "row": 8, "column": "D"},
+    "base_rent_monthly": {"sheet": "Rent Roll", "row": 8, "column": "F"},
+    "lease_expiration_date": {"sheet": "Rent Roll", "row": 8, "column": "J"}
+  }
+}

@@ -113,7 +113,7 @@ _NARRATION_SUBJECT = (
     r"(?:the|a|this|that|our)?\s*"
     r"(?:[a-z][a-z'\-]{0,15}\s+){0,3}?"
     r"(?:vault|folder|files?|claim\s+files?|filing|firm|firm's|firm['']s|"
-    r"investigation(?:\s+file)?|matter|deal|case|library|discovery|"
+    r"deal(?:\s+file)?|property|library|diligence|"
     r"prior\s+work|history|knowledge\s+base|corpus|specialist|"
     r"consultation|documents?|materials|comps?|comparables?|"
     r"transcripts?|policies|policy|memo|memos|chunks?|notes?)"
@@ -241,7 +241,7 @@ _TOOL_FAILURE_NARRATION_RE = re.compile(
     r"tool\s+call|artifact)(?:\s+step)?(?:\s*,)?\s+but"
     r"|"
     # "the {tool} call was made without…"
-    r"(?:The\s+)?(?:export\s+call|tool\s+call|create_artifact\s+call|"
+    r"(?:The\s+)?(?:export\s+call|tool\s+call|production\s+call|"
     r"artifact\s+(?:call|request|payload))\s+"
     r"(?:was\s+made\s+without|did\s+not\s+include|lacked|"
     r"failed\s+to\s+pass)"
@@ -562,8 +562,16 @@ class LiveTextGuard:
         start of responses).
         """
         out_parts: list[str] = []
-        for ch in combined:
+        for idx, ch in enumerate(combined):
             self._line_buffer += ch
+            if ch in " \t" and not _TOOL_STATUS_PREFIX_RE.match(self._line_buffer.strip()):
+                # The first word has resolved and cannot start a tool-status
+                # line. Release ordinary Assistant prose immediately, even if
+                # the model keeps the same text block open for a long task.
+                held = self._line_buffer
+                self._line_buffer = ""
+                self._real_content_emitted = True
+                return "".join(out_parts) + held + combined[idx + 1:]
             if ch == "\n":
                 line = self._line_buffer.rstrip("\n")
                 self._line_buffer = ""
@@ -576,9 +584,8 @@ class LiveTextGuard:
                     self._real_content_emitted = True
                     # Anything left in combined after this char goes
                     # out unfiltered. Slice it from the original.
-                    idx = combined.index(ch) + 1
-                    if idx < len(combined):
-                        out_parts.append(combined[idx:])
+                    if idx + 1 < len(combined):
+                        out_parts.append(combined[idx + 1:])
                     return "".join(out_parts)
         # No newline arrived yet. Hold the buffer unless we've hit the
         # escape-hatch ceiling, at which point we emit + give up.

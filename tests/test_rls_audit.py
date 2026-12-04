@@ -12,7 +12,11 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from cyrenza.exceptions import RLSConfigError
-from cyrenza.security.rls import _TENANT_SCOPED_TABLES
+from cyrenza.security.rls import (
+    _SYSTEM_DATABASE_ROLES,
+    _TENANT_ROOT_TABLES,
+    expected_rls_policies,
+)
 from cyrenza.security.rls_audit import verify_rls_policies
 
 
@@ -39,15 +43,32 @@ def _row(table: str, policy: str) -> MagicMock:
     r = MagicMock()
     r.tablename = table
     r.policyname = policy
+    r.relrowsecurity = True
+    r.relforcerowsecurity = True
+    if policy.endswith("_tenant_isolation"):
+        r.cmd = "ALL"
+        tenant_column = _TENANT_ROOT_TABLES.get(table, "tenant_id")
+        r.qual = (
+            f"{tenant_column} = current_setting('app.current_tenant_id', true)"
+        )
+        r.with_check = r.qual
+    elif policy.endswith("_identity_lookup"):
+        r.cmd = "SELECT"
+        r.qual = f"current_user = '{_SYSTEM_DATABASE_ROLES['identity']}'"
+        r.with_check = None
+    elif policy.endswith("_platform_access"):
+        r.cmd = "ALL"
+        r.qual = f"current_user = '{_SYSTEM_DATABASE_ROLES['platform']}'"
+        r.with_check = r.qual
+    else:
+        r.cmd = "ALL"
+        r.qual = f"current_user = '{_SYSTEM_DATABASE_ROLES['worker']}'"
+        r.with_check = r.qual
     return r
 
 
 def _full_policy_set() -> list:
-    rows = []
-    for table in _TENANT_SCOPED_TABLES:
-        rows.append(_row(table, f"{table}_tenant_isolation"))
-        rows.append(_row(table, f"{table}_admin_bypass"))
-    return rows
+    return [_row(table, policy) for table, policy in sorted(expected_rls_policies())]
 
 
 @pytest.mark.asyncio
@@ -67,13 +88,13 @@ async def test_raises_when_one_isolation_policy_missing():
 
 
 @pytest.mark.asyncio
-async def test_raises_when_admin_bypass_missing():
+async def test_raises_when_legacy_worker_bypass_remains():
     rows = _full_policy_set()
-    rows = [r for r in rows if r.policyname != "memories_admin_bypass"]
+    rows.append(_row("memories", "memories_worker_access"))
     engine = _build_engine_mock(rows)
     with pytest.raises(RLSConfigError) as exc:
         await verify_rls_policies(engine)
-    assert "memories_admin_bypass" in str(exc.value)
+    assert "memories_worker_access" in str(exc.value)
 
 
 @pytest.mark.asyncio
@@ -86,8 +107,7 @@ async def test_raises_when_many_missing_with_truncated_message():
         await verify_rls_policies(engine)
     msg = str(exc.value)
     assert "policies missing" in msg
-    # Count should be (2 * len(_TENANT_SCOPED_TABLES)) - 4
-    expected_missing = 2 * len(_TENANT_SCOPED_TABLES) - 4
+    expected_missing = len(expected_rls_policies()) - 4
     assert str(expected_missing) in msg
 
 
@@ -98,3 +118,23 @@ async def test_noop_for_sqlite():
     await verify_rls_policies(engine)  # no raise
     # Crucially, never opens a connection on SQLite
     engine.begin.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_raises_when_force_rls_is_disabled():
+    rows = _full_policy_set()
+    rows[0].relforcerowsecurity = False
+    engine = _build_engine_mock(rows)
+    with pytest.raises(RLSConfigError) as exc:
+        await verify_rls_policies(engine)
+    assert "FORCE RLS" in str(exc.value)
+
+
+@pytest.mark.asyncio
+async def test_raises_when_policy_predicate_is_wrong():
+    rows = _full_policy_set()
+    rows[0].qual = "true"
+    engine = _build_engine_mock(rows)
+    with pytest.raises(RLSConfigError) as exc:
+        await verify_rls_policies(engine)
+    assert "malformed" in str(exc.value)

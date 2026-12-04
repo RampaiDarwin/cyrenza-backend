@@ -5,12 +5,13 @@ guidance: >-
   reconciliation, full DCF schedule in the Income Approach, comp set
   with adjustments in the Sales Comparison Approach. Value presented
   as a range with central tendency.
-vertical: finance
+vertical: commercial_real_estate
 sub_domain: Valuation
 region: global
 aliases:
   - "valuation report"
   - "valuation analysis"
+  - "real estate valuation"
   - "business valuation"
   - "enterprise valuation"
   - "valuation opinion"

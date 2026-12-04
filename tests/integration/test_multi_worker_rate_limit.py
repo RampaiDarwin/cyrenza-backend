@@ -12,8 +12,8 @@ requests each (240 total) must produce exactly 60 admissions and 180
 rate-limit rejections across the fleet. Any worker observing >15
 admissions alone would prove a per-process counter bug.
 
-Runs under ``real_redis``. CI spins up a Redis service container;
-locally it defaults to ``redis://localhost:6379/15``.
+Runs under ``real_redis`` against an explicitly configured disposable Redis
+database. It never guesses a developer Redis instance.
 """
 
 from __future__ import annotations
@@ -30,7 +30,12 @@ pytestmark = pytest.mark.real_redis
 
 
 def _redis_url() -> str:
-    return os.environ.get("CYRENZA_TEST_REDIS_URL", "redis://localhost:6379/15")
+    url = os.environ.get("CYRENZA_TEST_REDIS_URL", "").strip()
+    if not url:
+        pytest.skip(
+            "real_redis tests require an explicit disposable CYRENZA_TEST_REDIS_URL"
+        )
+    return url
 
 
 def _worker_fire(tenant_id: str, n: int, redis_url: str) -> tuple[int, int]:

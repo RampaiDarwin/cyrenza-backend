@@ -153,20 +153,20 @@ def verify_artifact_produced(
             # call shipped a 2-cell "Sheet1" workbook past the old <2 floor.
             # A real deliverable schedule has dozens of cells; 8 is the
             # boundary that still admits a legitimate tiny 2-row table.
-            _XLSX_MIN_CELLS = 8
+            xlsx_min_cells = 8
             populated = 0
             for ws in wb.worksheets:
                 for row in ws.iter_rows():
                     for c in row:
                         if c.value not in (None, ""):
                             populated += 1
-                            if populated >= _XLSX_MIN_CELLS:
+                            if populated >= xlsx_min_cells:
                                 break
-                    if populated >= _XLSX_MIN_CELLS:
+                    if populated >= xlsx_min_cells:
                         break
-                if populated >= _XLSX_MIN_CELLS:
+                if populated >= xlsx_min_cells:
                     break
-            if populated < _XLSX_MIN_CELLS:
+            if populated < xlsx_min_cells:
                 return IntegrityCheck(
                     ok=False,
                     reason="hollow_workbook",

@@ -9,7 +9,7 @@ Two detection paths — both must pass:
 
   2. **Resource-derived workspace boundary** — endpoint takes a
      ``*_id`` parameter (file_id, artifact_id, conversation_id,
-     workflow_id, connector_id, watcher_id, schedule_id, message_id,
+     workflow_id, connector_id, schedule_id, message_id,
      folder_id) and the resource carries a workspace_id foreign key.
      Without enforcement, anyone in the tenant can pass any
      resource_id and operate on it — the exact gap the audit was
@@ -41,10 +41,10 @@ _RESOURCE_ID_PARAMS = frozenset({
     "workflow_id",
     "schedule_id",
     "connector_id",
-    "watcher_id",
     "message_id",
     "run_id",
     "revision_id",
+    "collection_id",
 })
 
 
@@ -53,26 +53,6 @@ _RESOURCE_ID_PARAMS = frozenset({
 # endpoint that doesn't take workspace_id meaningfully" or similar.
 _WORKSPACE_MEMBERSHIP_EXEMPT: dict[str, str] = {
     # --- 2026-06-04: verified exemptions (admin-gated / self-scoped) ---
-    ("admin/workflow_learning.py", "get_workflow_learning_report"):
-        "tenant-admin report; gated by require_admin_role at function entry",
-    ("admin/workflow_promotion.py", "promote_from_message"):
-        "tenant-admin promotion; gated by require_admin_role at function entry",
-    ("admin/firm_knowledge_seed.py", "create_and_stage_seed_job"):
-        "tenant-admin seed; gated by require_admin at function entry",
-    ("matters.py", "list_user_proactive_messages"):
-        "self-scoped to auth.user_id; lists caller's own messages, no workspace data exposed",
-    ("workflows.py", "list_workflow_revisions"):
-        "membership enforced via _load_workflow_for_revision_read helper (viewer)",
-    ("workflows.py", "get_workflow_revision"):
-        "membership enforced via _load_workflow_for_revision_read helper (viewer)",
-    # Admin-only endpoints — already gated by auth.role check; tenant
-    # admins can hit any workspace by design.
-    ("admin/debug.py", "admin_reindex"):
-        "tenant-admin reindex; gated by auth.role check + helper bypasses tenant admins anyway",
-    # Watchers — workspace_id is auth-derived (auth.workspace_id || "");
-    # there is no caller-supplied workspace_id to gate.
-    ("watchers.py", "create_watcher"):
-        "watcher workspace_id sourced from auth context, not request",
     # OAuth callback — workspace_id flows through Redis state,
     # validated against the original authorize call's tenant + workspace.
     ("connectors.py", "oauth_callback"):
@@ -82,22 +62,36 @@ _WORKSPACE_MEMBERSHIP_EXEMPT: dict[str, str] = {
     # not an input param. Already gated by require_org_role admin.
     ("org.py", "remove_user"):
         "tenant-admin user-removal; workspace_id is internal column ref for membership cleanup",
-    # Self-action endpoint — user deleting their own account; the
-    # `workspace_id` reference is internal cleanup of their own
-    # WorkspaceMemberRow rows.
-    ("users.py", "delete_own_account"):
-        "self-delete; workspace_id is internal column ref for own-membership cleanup",
-    # Tenant-admin debug endpoint — message_id resolves to a routing
-    # decision; gated by require_admin_role(auth) at the start. Tenant
-    # admins inspect any message in their tenant for support.
-    ("admin/debug.py", "admin_debug_trace_by_message"):
-        "tenant-admin debug; gated by require_admin_role at function entry",
-    # NOTE: the ("admin/benchmarks.py", "get_benchmark_run") exemption was
-    # removed 2026-07-02 — both cyrenza/routers/admin/benchmarks.py and
-    # cyrenza/routers/benchmarks.py no longer exist (only stale .pyc remain),
-    # so the exempt entry pointed at a deleted (file, function) pair and
-    # tripped test_exempt_list_entries_actually_exist. Nothing to gate.
 }
+
+# These are mandatory narrower guards, not exemptions. They enforce private
+# ownership or exact evidence disclosure without inventing workspace membership.
+_SCOPED_GUARDS = {
+    ("chat.py", "chat_completions"): "admit_instruction",
+    ("collections.py", "list_collections"): "visible_collections",
+    ("collections.py", "get_collection_selection"): "selected_collection",
+    ("collections.py", "update_collection_selection"): "set_selected_collection",
+    ("collections.py", "get_collection"): "require_collection",
+    ("collections.py", "update_collection"): "require_collection",
+    ("collections.py", "archive_collection"): "require_collection",
+    ("collections.py", "restore_collection"): "require_collection",
+    ("collections.py", "remove_empty_collection"): "require_collection",
+    ("collections.py", "add_files"): "require_collection",
+    ("collections.py", "list_files"): "require_collection",
+    ("collections.py", "list_results"): "require_collection",
+    ("cre_tabular.py", "live_tabular_updates"): "require_tabular_access",
+    ("deal_sharing.py", "list_deal_sharing"): "require_deal_share_manager",
+    ("deal_sharing.py", "share_deal"): "require_deal_share_manager",
+    ("deal_sharing.py", "revoke_deal_share"): "require_deal_share_manager",
+    ("vault.py", "issue_vault_signed_url"): "authorized_vault_file",
+    ("vault.py", "download_vault_file"): "authorized_vault_file",
+}
+
+
+def _calls_scoped_guard(node, guard):
+    return any(isinstance(child, ast.Await) and isinstance(child.value, ast.Call)
+               and isinstance(child.value.func, ast.Name) and child.value.func.id == guard
+               for child in ast.walk(node))
 
 
 def _router_files() -> list[Path]:
@@ -206,6 +200,9 @@ def test_every_workspace_scoped_endpoint_enforces_membership():
                 continue
             if _function_calls_require_member(fn):
                 continue
+            guard = _SCOPED_GUARDS.get((rel_key, fn.name))
+            if guard and _calls_scoped_guard(fn, guard):
+                continue
             exempt_key = (rel_key, fn.name)
             if exempt_key in _WORKSPACE_MEMBERSHIP_EXEMPT:
                 continue
@@ -219,6 +216,29 @@ def test_every_workspace_scoped_endpoint_enforces_membership():
                 f"rationale."
             )
     assert not violations, "\n".join(violations)
+
+
+@pytest.mark.parametrize(('key', 'guard'), _SCOPED_GUARDS.items())
+def test_scoped_guard_is_mandatory_and_detected_if_removed(key, guard):
+    tree = ast.parse((_ROUTERS_DIR / key[0]).read_text())
+    fn = next(node for node in _walk_async_functions(tree) if node.name == key[1])
+    assert _calls_scoped_guard(fn, guard)
+    for node in ast.walk(fn):
+        if isinstance(node, ast.Name) and node.id == guard:
+            node.id = 'guard_removed'
+    assert not _calls_scoped_guard(fn, guard)
+
+
+def test_chat_json_and_streaming_delegate_to_the_same_mandatory_guard():
+    chat_tree = ast.parse((_ROUTERS_DIR / "chat.py").read_text())
+    chat = next(fn for fn in _walk_async_functions(chat_tree) if fn.name == "chat_completions")
+    assert _calls_scoped_guard(chat, "execute_instruction")
+    assert _calls_scoped_guard(chat, "admit_instruction")
+    admission_tree = ast.parse((_ROUTERS_DIR.parent / "assistant/instructions.py").read_text())
+    admission = next(fn for fn in _walk_async_functions(admission_tree) if fn.name == "admit_instruction")
+    execution = next(fn for fn in _walk_async_functions(admission_tree) if fn.name == "execute_instruction")
+    assert _calls_scoped_guard(admission, "require_workspace_member")
+    assert _calls_scoped_guard(execution, "admit_instruction")
 
 
 def test_exempt_list_entries_actually_exist():

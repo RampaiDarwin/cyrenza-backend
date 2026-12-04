@@ -38,6 +38,7 @@ async def _seed_versioned_pair(db_session):
         size_bytes=1536, storage_path=f"vault/{tenant}/{ws}/{v2_id}/report.pdf",
         owner_id=user, version=2, is_latest=True,
         parent_file_id=v1_id,
+        status="ready", security_status="clean",
     )
     pending = PendingIngestionRow(
         file_id=v2_id, tenant_id=tenant, workspace_id=ws,
@@ -60,7 +61,7 @@ def _patch_session_factory(db_session):
         async def __aexit__(self, *exc):
             return False
 
-    return patch("cyrenza.db._session_factory", _Factory())
+    return patch("cyrenza.db._worker_session_factory", _Factory())
 
 
 class TestReuploadCleanup:
@@ -88,8 +89,15 @@ class TestReuploadCleanup:
 
         with _patch_session_factory(db_session), \
              patch(
-                "cyrenza.vault.reader.read_file_content",
-                new=AsyncMock(return_value="v2 content " * 50),
+                "cyrenza.vault.parser_boundary.extract_text_isolated",
+                new=AsyncMock(return_value=__import__(
+                    "cyrenza.vault.parser_boundary", fromlist=["IsolatedTextResult"],
+                ).IsolatedTextResult(
+                    text="v2 content " * 50,
+                    extraction_method="digital",
+                    ocr_used=False,
+                    pages=(),
+                )),
              ), \
              patch(
                 "cyrenza.rag.ingestion.ingest_document",

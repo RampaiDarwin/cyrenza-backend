@@ -1,164 +1,130 @@
-"""GDPR purge lock — Phase 7 remediation B4.
+"""Tenant-scoped, ownership-fenced coordination for account cleanup.
 
-A GDPR purge deletes every trace of a user: vault files, artifacts,
-messages, memories, audit-log PII. Pre-remediation there was no barrier
-against a concurrent upload racing the purge: purge reads the user's
-vault rows at T0, a background agent uploads a new file at T0.5, purge
-deletes at T1 — the new file survives the purge.
-
-This module plugs that hole:
-
-* :func:`acquire_purge_lock` — idempotent single-writer lock keyed on
-  ``user_id``. Uses the ``gdpr_purge_locks`` table (one row per active
-  purge) so the lock is durable across process crashes. Returns
-  ``True`` if this caller now owns the lock.
-* :func:`release_purge_lock` — always-succeeds release by ``user_id``.
-* :func:`is_purge_in_progress` — read-side check used by the upload
-  endpoints to short-circuit with HTTP 423 Locked when an active lock
-  exists.
-* ``lease_expires_at`` — if the purge process dies without calling
-  release, the vault reconciler
-  (:func:`cyrenza.vault.reconciler.sweep_expired_purge_locks`) reaps
-  the stuck lock so the user isn't permanently blocked from uploads.
-
-The lock table uses ``user_id`` as PK so the ``INSERT ... ON CONFLICT
-DO NOTHING`` approach below behaves correctly across concurrent
-callers.
+This lock coordinates deletion; it does not establish a retention policy or
+authorize deletion of firm records. A lost/unknown lease stops execution.
 """
-
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime, timedelta
 
-import structlog
-from sqlalchemy import delete, select
+from fastapi import HTTPException
+from sqlalchemy import and_, delete, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from cyrenza.models import GdprPurgeLockRow
+from cyrenza.db_typing import affected_rows
+from cyrenza.models import GdprPurgeLockRow, UserRow
 
-logger = structlog.get_logger(__name__)
+DEFAULT_LEASE_SECONDS = 3600
+
+
+class PurgeCoordinationError(HTTPException):
+    """Unknown deletion state must not authorize writes or cleanup."""
+    def __init__(self):
+        super().__init__(503, "Account cleanup coordination is temporarily unavailable; retry shortly")
+
+
+class PurgeLeaseLostError(RuntimeError):
+    """This cleanup attempt no longer owns the account's lease."""
+
+
+async def require_account_write_access(db: AsyncSession, user_id: str, *, tenant_id: str) -> None:
+    """Fence a write transaction against cleanup's exclusive account lock.
+
+    Shared locks allow independent writes to proceed together, while cleanup
+    cannot establish its irreversible start until those transactions finish.
+    Call again after commits; request-time authorization alone is insufficient.
+    """
+    user = await db.scalar(select(UserRow).where(
+        UserRow.id == user_id, UserRow.tenant_id == tenant_id,
+    ).with_for_update(read=True).execution_options(populate_existing=True))
+    if user is None or user.status != "active" or user.deletion_started_at is not None:
+        raise PermissionError("This account cannot create or change work")
 
 
 def _now_utc() -> datetime:
     return datetime.now(UTC)
 
 
-def _as_utc_aware(dt: datetime) -> datetime:
-    """Make *dt* timezone-aware (treat naive as UTC).
-
-    SQLite loses timezone info on write; Postgres preserves it. Every
-    comparison with ``datetime.now(timezone.utc)`` needs both sides on
-    the same footing.
-    """
-    if dt is None:
-        return dt
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
-
-
-# Default lease: 1 hour. A real GDPR purge completes in seconds-to-minutes
-# for a typical user's data; one hour is the far-tail scenario (huge
-# tenant, big vault). The reconciler will reap this on a 15-min cadence.
-DEFAULT_LEASE_SECONDS: int = 3600
-
-
 async def acquire_purge_lock(
-    db: AsyncSession,
-    user_id: str,
-    *,
+    db: AsyncSession, user_id: str, *, tenant_id: str,
     lease_seconds: int = DEFAULT_LEASE_SECONDS,
-    started_by_user_id: str | None = None,
-    reason: str | None = None,
-) -> bool:
-    """Try to acquire the purge lock for *user_id*.
-
-    Returns ``True`` iff this caller now holds the lock. Returns
-    ``False`` when another purge is already in progress (lock row
-    exists AND lease has not expired).
-
-    Implementation notes:
-
-    * Uses a portable pattern that works on both SQLite (tests) and
-      PostgreSQL (prod). We select-then-insert within one transaction;
-      the ``user_id`` primary key makes the insert atomic — two
-      concurrent acquirers can't both succeed.
-    * On expired lease: we delete the stale row and insert a fresh
-      one. This path is how the reconciler-recovered case completes
-      without operator intervention.
-    """
+    started_by_user_id: str | None = None, reason: str | None = None,
+) -> str | None:
+    """Atomically claim an absent/expired lease; return its unique owner token."""
+    if not user_id or not tenant_id or lease_seconds <= 0:
+        raise ValueError("Purge lease requires a user, tenant and positive duration")
+    insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
     now = _now_utc()
-    lease_expires = now + timedelta(seconds=lease_seconds)
-
-    existing = await db.get(GdprPurgeLockRow, user_id)
-    if existing is not None:
-        if _as_utc_aware(existing.lease_expires_at) > now:
-            # Held by another active purge.
-            return False
-        # Stale lease — reclaim.
-        await db.delete(existing)
-        await db.flush()
-
-    row = GdprPurgeLockRow(
-        user_id=user_id,
-        started_at=now,
-        lease_expires_at=lease_expires,
-        started_by_user_id=started_by_user_id,
-        reason=reason,
-    )
-    db.add(row)
+    token = str(uuid.uuid4())
+    values = dict(user_id=user_id, tenant_id=tenant_id, owner_token=token,
+                  started_at=now, lease_expires_at=now+timedelta(seconds=lease_seconds),
+                  started_by_user_id=started_by_user_id, reason=reason)
+    statement = insert(GdprPurgeLockRow).values(**values).on_conflict_do_update(
+        index_elements=["user_id"],
+        set_=values,
+        where=and_(GdprPurgeLockRow.tenant_id == tenant_id,
+                   GdprPurgeLockRow.lease_expires_at <= now),
+    ).returning(GdprPurgeLockRow.owner_token)
     try:
+        acquired = (await db.execute(statement)).scalar_one_or_none()
         await db.commit()
-    # rationale: defensive guard; failure is logged at this site, user path unaffected
-    except Exception:
-        # A concurrent acquirer beat us to the PK. Roll back and report
-        # non-acquisition.
+        return acquired
+    except SQLAlchemyError as exc:
         await db.rollback()
-        logger.debug(
-            "purge_lock_insert_conflict",
-            user_id=user_id,
-        )
+        raise PurgeCoordinationError() from exc
+
+
+async def renew_purge_lock(
+    db: AsyncSession, user_id: str, *, tenant_id: str, owner_token: str,
+    lease_seconds: int = DEFAULT_LEASE_SECONDS,
+) -> bool:
+    """Fence and extend this attempt inside its transaction, without committing work."""
+    if not owner_token or lease_seconds <= 0:
         return False
-
-    logger.info(
-        "purge_lock_acquired",
-        user_id=user_id,
-        lease_expires_at=lease_expires.isoformat(),
-    )
-    return True
-
-
-async def release_purge_lock(db: AsyncSession, user_id: str) -> None:
-    """Release the purge lock for *user_id*.
-
-    Always succeeds — idempotent over repeated calls and tolerates
-    a non-existent lock (e.g. lease already reaped by the
-    reconciler).
-    """
-    stmt = delete(GdprPurgeLockRow).where(GdprPurgeLockRow.user_id == user_id)
-    result = await db.execute(stmt)
-    await db.commit()
-    if int(result.rowcount or 0):
-        logger.info("purge_lock_released", user_id=user_id)
+    now = _now_utc()
+    result = await db.execute(update(GdprPurgeLockRow).where(
+        GdprPurgeLockRow.user_id == user_id,
+        GdprPurgeLockRow.tenant_id == tenant_id,
+        GdprPurgeLockRow.owner_token == owner_token,
+        GdprPurgeLockRow.lease_expires_at > now,
+    ).values(lease_expires_at=now+timedelta(seconds=lease_seconds))
+      .execution_options(synchronize_session=False))
+    return affected_rows(result) == 1
 
 
-async def is_purge_in_progress(db: AsyncSession, user_id: str) -> bool:
-    """True iff an unexpired purge lock exists for *user_id*.
+async def release_purge_lock(
+    db: AsyncSession, user_id: str, *, tenant_id: str, owner_token: str,
+) -> bool:
+    """Release only this owner; caller owns commit/rollback of its transaction."""
+    if not owner_token:
+        return False
+    result = await db.execute(delete(GdprPurgeLockRow).where(
+        GdprPurgeLockRow.tenant_id == tenant_id,
+        GdprPurgeLockRow.user_id == user_id,
+        GdprPurgeLockRow.owner_token == owner_token,
+    ).execution_options(synchronize_session=False))
+    return affected_rows(result) == 1
 
-    The read path on upload endpoints consults this before touching
-    storage or DB. Returns False on DB errors (fail-open on the
-    read-only check — a stuck DB shouldn't block uploads).
-    """
+
+async def is_purge_in_progress(db: AsyncSession, user_id: str, *, tenant_id: str) -> bool:
+    """An active lease or started cleanup blocks uploads, including retry gaps."""
     try:
-        stmt = (
-            select(GdprPurgeLockRow)
-            .where(GdprPurgeLockRow.user_id == user_id)
-            .limit(1)
-        )
-        row = (await db.execute(stmt)).scalar_one_or_none()
-    # rationale: defensive guard; failure is logged at this site, user path unaffected
-    except Exception as e:
-        logger.warning("purge_lock_read_failed", user_id=user_id, error=str(e))
-        return False
-
-    if row is None:
-        return False
-    return _as_utc_aware(row.lease_expires_at) > _now_utc()
+        result = await db.execute(select(GdprPurgeLockRow.user_id).where(
+            GdprPurgeLockRow.tenant_id == tenant_id,
+            GdprPurgeLockRow.user_id == user_id,
+            GdprPurgeLockRow.lease_expires_at > _now_utc(),
+        ).limit(1))
+        if result.scalar_one_or_none() is not None:
+            return True
+        started = await db.execute(select(UserRow.id).where(
+            UserRow.id == user_id, UserRow.tenant_id == tenant_id,
+            UserRow.deletion_started_at.is_not(None),
+        ).limit(1))
+        return started.scalar_one_or_none() is not None
+    # rationale: any unknown coordination state must block upload/cleanup.
+    except Exception as exc:
+        raise PurgeCoordinationError() from exc

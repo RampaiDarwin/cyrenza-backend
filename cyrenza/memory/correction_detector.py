@@ -54,7 +54,7 @@ class CorrectionDetection:
     is_correction: bool
     wrong_statement: str = ""        # what the agent said (if parseable)
     correct_fact: str = ""           # the user's correction
-    scope: str = "workspace"         # conversation | workspace | tenant
+    scope: str = "conversation"      # automatic corrections never outlive the conversation
     confidence: float = 0.0          # 0..1
 
     def summarised(self) -> str:
@@ -109,13 +109,11 @@ _SYSTEM = (
     "If so, extract:\n"
     "  * wrong_statement: what the agent said that's wrong.\n"
     "  * correct_fact: the correct information as the user stated it.\n"
-    "  * scope: 'conversation' (only this conversation), 'workspace' "
-    "(this firm's practice), or 'tenant' (firm-wide).\n"
     "  * confidence: 0..1 based on how explicit the correction is.\n\n"
     "Return ONLY a fenced JSON object:\n"
     "```json\n"
     '{"is_correction": true, "wrong_statement": "...", '
-    '"correct_fact": "...", "scope": "workspace", "confidence": 0.9}\n'
+    '"correct_fact": "...", "confidence": 0.9}\n'
     "```\n"
     "If the user is NOT correcting the agent, return:\n"
     "```json\n"
@@ -128,30 +126,21 @@ _SYSTEM = (
 async def _call_classifier(
     *, user_message: str, assistant_previous: str,
 ) -> str:
-    from cyrenza.llm.providers import BlockDelta, get_provider
-    from cyrenza.llm.registry import (
-        BACKGROUND_MODEL,
-        get_model,
-        live_equivalent_model,
-    )
+    from cyrenza.llm.providers import BlockDelta, stream_with_fallback
+    from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
 
-    # Redirect the billing-dead model id to the live equivalent (e.g. the
-    # all-Bedrock config maps the OpenAI BACKGROUND_MODEL to Claude on
-    # Bedrock). stream_with_fallback does this for the main loop; direct
-    # provider.stream() call sites must do it themselves or they hit a
-    # dead provider and fail open on every call.
-    model = live_equivalent_model(get_model(BACKGROUND_MODEL))
-    provider = get_provider(model.provider)
+    model = get_model(BACKGROUND_MODEL)
     user = (
         f"Agent previously said:\n---\n{assistant_previous[:2000]}\n---\n"
         f"User replied:\n---\n{user_message[:2000]}\n---"
     )
     parts: list[str] = []
-    async for event in provider.stream(
+    events, _, _ = await stream_with_fallback(
         model=model, system_prompt=_SYSTEM,
         messages=[{"role": "user", "content": user}],
         tools=None, temperature=0.0, max_tokens=500,
-    ):
+    )
+    async for event in events:
         if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
             parts.append(event.text)
     return "".join(parts).strip()
@@ -171,9 +160,6 @@ def _parse_classifier_output(raw: str) -> CorrectionDetection:
         return CorrectionDetection(is_correction=False)
     if not bool(data.get("is_correction")):
         return CorrectionDetection(is_correction=False)
-    scope = str(data.get("scope") or "workspace").strip().lower()
-    if scope not in ("conversation", "workspace", "tenant"):
-        scope = "workspace"
     try:
         confidence = float(data.get("confidence") or 0.0)
     except (TypeError, ValueError):
@@ -182,6 +168,6 @@ def _parse_classifier_output(raw: str) -> CorrectionDetection:
         is_correction=True,
         wrong_statement=str(data.get("wrong_statement") or "").strip()[:500],
         correct_fact=str(data.get("correct_fact") or "").strip()[:1000],
-        scope=scope,
+        scope="conversation",
         confidence=min(1.0, max(0.0, confidence)),
     )

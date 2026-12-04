@@ -1,12 +1,8 @@
 #!/usr/bin/env python3
-"""Local CI stopgap — faithfully mirrors the PR-tier jobs in .github/workflows/ci.yml.
+"""Run the pull-request-tier Cyrenza gates on an engineering workstation.
 
-GitHub Actions has NEVER succeeded on this repo (every run fails at startup
-with `startup_failure`). It is an account/repo-level block — proven NOT a
-file bug: actionlint is clean and a valid manual dispatch fails identically.
-The fix lives in GitHub billing/verification settings, not in code. Until
-Actions is unblocked, this runner enforces the same gates on a developer
-machine.
+This runner mirrors the relevant jobs in ``.github/workflows/ci.yml`` so an
+engineer can reproduce a gate before pushing or while CI is unavailable.
 
 Faithfulness contract
 ----------------------
@@ -21,14 +17,12 @@ Stdlib only (argparse, subprocess, time, shutil, sys, os, pathlib). No deps.
 Usage
 -----
     python scripts/run_ci.py            # --full (default): every PR-tier gate
-    python scripts/run_ci.py --fast     # lint + dormant-flag + agent-produces (sub-30s pre-push subset)
+    python scripts/run_ci.py --fast     # lint + dormant flags + Assistant runtime contract
     python scripts/run_ci.py --list     # print the gate table and exit
     python scripts/run_ci.py --with-infra   # additionally run real_db + real_redis against ephemeral test URLs
 
 Environment toggles
 -------------------
-    CYRENZA_ROUTING_CALIBRATED=1   include the calibrated routing-quality suite
-                                   (mirrors ci.yml's `if: vars.ROUTING_CALIBRATED`)
     CYRENZA_TEST_DB_URL=...        ephemeral Postgres URL for the real_db gate (--with-infra)
     CYRENZA_TEST_REDIS_URL=...     ephemeral Redis URL for the real_redis gate (--with-infra)
 
@@ -39,15 +33,17 @@ from __future__ import annotations
 
 import argparse
 import os
+import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 # The repo root is the parent of scripts/. All gates run from here so the
-# commands match ci.yml's working directory (the checkout root) exactly.
+# commands match ci.yml's working directory (the checkout root).
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # Dev-database ports that must NEVER be the target of the destructive infra
@@ -93,7 +89,15 @@ def _pytest(args: str) -> list[str]:
     dev box regardless of a stale .pytest_cache. The marker sets and target
     paths are identical to ci.yml.
     """
-    return [PYTHON, "-m", "pytest", *args.split(), "--tb=line", "-p", "no:cacheprovider"]
+    return [
+        PYTHON,
+        "-m",
+        "pytest",
+        *shlex.split(args),
+        "--tb=line",
+        "-p",
+        "no:cacheprovider",
+    ]
 
 
 # --------------------------------------------------------------------------- #
@@ -111,14 +115,38 @@ class Gate:
 
 
 def _ruff_argv() -> list[str]:
+    paths = ["cyrenza", "scripts", "tests", "alembic"]
     if RUFF:
-        return [RUFF, "check", "cyrenza", "scripts", "tests"]
+        return [RUFF, "check", *paths]
     # No ruff binary anywhere — degrade to `python -m ruff` so the failure is
     # explicit (ModuleNotFoundError) rather than a silently-dropped gate.
-    return [PYTHON, "-m", "ruff", "check", "cyrenza", "scripts", "tests"]
+    return [PYTHON, "-m", "ruff", "check", *paths]
 
 
-# Standard PR-tier gates — these always run on --full and the first three on
+def _mypy_argv() -> list[str]:
+    """Use the project interpreter so declared stubs and SDKs are visible."""
+    return [PYTHON, "-m", "mypy", "cyrenza"]
+
+
+def _bandit_argv() -> list[str]:
+    return [PYTHON, "-m", "bandit", "-r", "cyrenza", "-q", "-ll"]
+
+
+def _pip_audit_argv() -> list[str]:
+    return [
+        PYTHON,
+        "-m",
+        "pip_audit",
+        "--local",
+        "--skip-editable",
+        "--cache-dir",
+        str(Path(tempfile.gettempdir()) / "cyrenza-pip-audit"),
+        "--progress-spinner",
+        "off",
+    ]
+
+
+# Standard PR-tier gates — these always run on --full and the fast subset on
 # --fast. Order matches the ci.yml job list (lint first, bellwether last).
 STANDARD_GATES: list[Gate] = [
     Gate(
@@ -126,6 +154,24 @@ STANDARD_GATES: list[Gate] = [
         mirrors="lint (Lint (ruff))",
         tier="fast",
         argv=_ruff_argv(),
+    ),
+    Gate(
+        name="type-check",
+        mirrors="lint (Mypy application type contract)",
+        tier="fast",
+        argv=_mypy_argv(),
+    ),
+    Gate(
+        name="security-scan",
+        mirrors="lint (Bandit medium/high security contract)",
+        tier="fast",
+        argv=_bandit_argv(),
+    ),
+    Gate(
+        name="dependency-audit",
+        mirrors="lint (Dependency vulnerability contract)",
+        tier="fast",
+        argv=_pip_audit_argv(),
     ),
     Gate(
         name="dormant-flag-gate",
@@ -146,43 +192,34 @@ STANDARD_GATES: list[Gate] = [
         ],
     ),
     Gate(
-        name="agent-produces-gate",
-        mirrors="agent-produces-gate (Agent produces gate)",
+        name="assistant-runtime-contract",
+        mirrors="assistant-runtime-contract (Cyrenza Assistant runtime contract)",
         tier="fast",
-        argv=_pytest("tests/test_agent_produces_resolves.py -q"),
+        argv=_pytest(
+            "tests/test_cyrenza_assistant_contract.py "
+            "tests/test_cre_capability_packs.py -q"
+        ),
     ),
     Gate(
         name="unit-tests",
         mirrors="unit-tests (Unit tests (mocked LLM))",
         tier="full",
         argv=_pytest(
-            'tests/ -m "not integration and not quality_beats and not replay_smoke '
-            'and not replay_full and not chaos and not real_db and not real_redis and not e2e" -q'
+            'tests/ -m "not integration and not chaos and not real_db '
+            'and not real_redis and not real_weaviate and not vault_infra '
+            'and not e2e" -n 4 --dist loadfile --tb=short '
+            '--durations=25 '
+            '--cov=cyrenza --cov-branch --cov-report=term '
+            '--cov-fail-under=65'
         ),
     ),
     Gate(
-        name="replay-smoke",
-        mirrors="replay-smoke (Replay corpus smoke)",
+        name="cre-pipeline",
+        mirrors="cre-pipeline (CRE pipeline acceptance)",
         tier="full",
-        argv=_pytest("tests/replay_corpus/ -m replay_smoke -q"),
-    ),
-    Gate(
-        name="cma-bellwether",
-        mirrors="cma-bellwether (CMA bellwether (pipeline beat))",
-        tier="full",
-        argv=_pytest("tests/test_pipeline_beats.py -q"),
+        argv=_pytest("tests/test_cre_transaction_e2e.py -q"),
     ),
 ]
-
-
-def _check_routing() -> tuple[bool, str]:
-    if os.environ.get("CYRENZA_ROUTING_CALIBRATED") == "1":
-        return True, ""
-    return (
-        False,
-        "CYRENZA_ROUTING_CALIBRATED != 1 (mirrors ci.yml `if: vars.ROUTING_CALIBRATED`; "
-        "calibrated routing needs a paid/rate-limited embedding + Gemini provider)",
-    )
 
 
 def _check_db() -> tuple[bool, str]:
@@ -213,19 +250,6 @@ def _check_redis() -> tuple[bool, str]:
         )
     return True, ""
 
-
-# Routing gate — included only when CYRENZA_ROUTING_CALIBRATED=1. Mirrors the
-# ci.yml `routing-quality` job (three test files) which is itself gated on the
-# repo variable ROUTING_CALIBRATED.
-ROUTING_GATE = Gate(
-    name="routing-quality",
-    mirrors="routing-quality (Routing quality (calibrated))",
-    tier="routing",
-    argv=_pytest(
-        "tests/test_routing_quality.py tests/test_routing_multilingual.py tests/test_routing_ambiguity.py -q"
-    ),
-    gate_check=_check_routing,
-)
 
 # Infra gates — included only with --with-infra AND a valid ephemeral URL.
 # These mirror ci.yml's rls-integration (real Postgres) + rate-limit-integration
@@ -269,13 +293,6 @@ def select_gates(mode: str, with_infra: bool) -> tuple[list[Gate], list[tuple[Ga
     else:  # full
         to_run = list(STANDARD_GATES)
 
-    # Routing gate: applies in both modes per its env toggle.
-    should_run, reason = _check_routing()
-    if should_run:
-        to_run.append(ROUTING_GATE)
-    else:
-        skipped.append((ROUTING_GATE, reason))
-
     # Infra gates: only considered with --with-infra; otherwise listed skipped.
     for g in INFRA_GATES:
         if not with_infra:
@@ -309,7 +326,16 @@ def run_gate(gate: Gate) -> Result:
     print(f"  $ {' '.join(gate.argv)}\n", flush=True)
     start = time.monotonic()
     # Stream output live: inherit stdout/stderr, no capture.
-    proc = subprocess.run(gate.argv, cwd=str(REPO_ROOT))
+    gate_environment = os.environ.copy()
+    gate_environment.setdefault(
+        "PIP_CACHE_DIR",
+        str(Path(tempfile.gettempdir()) / "cyrenza-pip-cache"),
+    )
+    proc = subprocess.run(
+        gate.argv,
+        cwd=str(REPO_ROOT),
+        env=gate_environment,
+    )
     elapsed = time.monotonic() - start
     passed = proc.returncode == 0
     status = "PASS" if passed else "FAIL"
@@ -385,7 +411,7 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument(
         "--fast",
         action="store_true",
-        help="sub-30s pre-push subset: lint + dormant-flag-gate + agent-produces-gate only",
+        help="fast pre-push subset: lint, security, dormant flags, and Assistant runtime contract",
     )
     group.add_argument(
         "--full",

@@ -61,6 +61,7 @@ from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 logger = structlog.get_logger(__name__)
 
 SERPER_URL = "https://google.serper.dev/search"
+PARALLEL_SEARCH_URL = "https://api.parallel.ai/v1beta/search"
 
 
 # T11.P1 — URL canonicalisation + dedup. Tracking parameters
@@ -364,6 +365,11 @@ class WebSearchTool(BaseTool):
             )
             _backend_entry = BACKEND_REGISTRY.get("general")
             _requested_intent = "general"
+        if _backend_entry is None:
+            return ToolResult.error(
+                "No web-search backend is configured",
+                code=ErrorCode.PROVIDER,
+            )
         _backend = _requested_intent
 
         # T11.P1 — cache hop. Cache key is keyed on (query, backend,
@@ -619,30 +625,50 @@ async def _dispatch_general_search(
     """
     settings = get_settings()
     result: ToolResult | None = None
+    denied: list[str] = []
+
+    from cyrenza.llm.usage import ProviderAccountingUnavailableError
+    from cyrenza.security.ai_egress import AIEgressDeniedError
 
     if settings.parallel_api_key:
-        parallel_result = await _search_parallel(
-            query, settings.parallel_api_key, num_results,
-        )
-        if parallel_result and not parallel_result.is_error:
-            result = parallel_result
-        else:
-            logger.warning(
-                "parallel_search_failed",
-                error=getattr(parallel_result, "error_message", None),
+        try:
+            parallel_result = await _search_parallel(
+                query, settings.parallel_api_key, num_results,
             )
+            if parallel_result and not parallel_result.is_error:
+                result = parallel_result
+            else:
+                logger.warning(
+                    "parallel_search_failed",
+                    error=getattr(parallel_result, "error_message", None),
+                )
+        except AIEgressDeniedError:
+            denied.append("parallel_ai")
+        except ProviderAccountingUnavailableError:
+            return ToolResult.error("Research could not establish its usage record.", code=ErrorCode.PERMISSION)
 
     if result is None and settings.serper_api_key:
-        result = await _search_serper(
-            query, num_results, settings.serper_api_key,
-        )
+        try:
+            result = await _search_serper(
+                query, num_results, settings.serper_api_key,
+            )
+        except AIEgressDeniedError:
+            denied.append("serper")
+        except ProviderAccountingUnavailableError:
+            return ToolResult.error("Research could not establish its usage record.", code=ErrorCode.PERMISSION)
 
     if result is None:
-        result = ToolResult.error(
-            "Web search not configured. Set PARALLEL_API_KEY "
-            "or SERPER_API_KEY.",
-            code=ErrorCode.PROVIDER,
-        )
+        if denied:
+            result = ToolResult.error(
+                "No configured search provider is approved for this firm.",
+                code=ErrorCode.PERMISSION,
+            )
+        else:
+            result = ToolResult.error(
+                "Web search not configured. Set PARALLEL_API_KEY "
+                "or SERPER_API_KEY.",
+                code=ErrorCode.PROVIDER,
+            )
     return result
 
 
@@ -820,7 +846,7 @@ def _sanitize_snippet(text: str, limit: int = 500) -> str:
 # Parallel AI (primary)
 # ---------------------------------------------------------------------------
 
-_PARALLEL_RETRY_DELAYS = (0.5, 1.0, 2.0)  # exponential; 3 attempts total
+_PARALLEL_RETRY_DELAYS = (0.5, 1.0, 2.0)  # initial call plus 3 retries
 _PARALLEL_RETRYABLE_STATUS = {408, 429, 500, 502, 503, 504}
 
 
@@ -828,7 +854,7 @@ def _is_parallel_retryable(exc: Exception) -> bool:
     """True when the Parallel AI exception looks like a transient —
     5xx/408/429 HTTP, network timeout, connection error. Auth +
     validation (4xx other than 408/429) fail fast."""
-    status = getattr(exc, "status_code", None)
+    status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else getattr(exc, "status_code", None)
     if status in _PARALLEL_RETRYABLE_STATUS:
         return True
     name = type(exc).__name__.lower()
@@ -846,38 +872,27 @@ async def _search_parallel(
     errors (5xx, 429, network). Non-retryable errors (auth, validation)
     fail fast on the first attempt.
     """
-    try:
-        import asyncio
+    import asyncio
 
-        from parallel import Parallel
-    except ImportError:
-        return ToolResult.error(
-            "Parallel AI SDK not installed (pip install parallel-web)",
-            code=ErrorCode.PROVIDER,
-        )
+    from cyrenza.llm.usage import ProviderAccountingUnavailableError
+    from cyrenza.security.ai_egress import AIEgressDeniedError
 
-    client = Parallel(api_key=api_key)
     last_exc: Exception | None = None
     attempts = 1 + len(_PARALLEL_RETRY_DELAYS)
     for attempt in range(attempts):
         try:
-            search = await asyncio.to_thread(
-                client.beta.search,
-                objective=query,
-                search_queries=[query],
-                mode="fast",
-                max_results=min(num_results, 20),
-                excerpts={"max_chars_per_result": 3000},
-            )
+            search = await _parallel_post(query, num_results, api_key)
             results: list[dict[str, Any]] = []
             summary_parts: list[str] = []
             access_date = _today_iso()
 
-            for item in search.results:
-                url = getattr(item, "url", "") or ""
-                title = getattr(item, "title", "") or ""
-                excerpts = getattr(item, "excerpts", []) or []
-                publish_date = getattr(item, "publish_date", None)
+            for item in list(search.get("results") or []):
+                if not isinstance(item, dict):
+                    continue
+                url = str(item.get("url") or "")
+                title = str(item.get("title") or "")
+                excerpts = item.get("excerpts") or []
+                publish_date = item.get("publish_date")
                 # B3: sanitise each excerpt at the ingestion boundary.
                 clean_excerpts = [
                     _sanitize_snippet(e, limit=500) for e in excerpts
@@ -917,6 +932,8 @@ async def _search_parallel(
                 "provider": "parallel_ai",
                 "retry_count": attempt,
             })
+        except (AIEgressDeniedError, ProviderAccountingUnavailableError):
+            raise
         # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
         except Exception as e:
             last_exc = e
@@ -945,6 +962,55 @@ async def _search_parallel(
         + (_redact(last_exc) if last_exc is not None else "unknown"),
         code=ErrorCode.PROVIDER,
     )
+
+
+async def _parallel_post(
+    query: str,
+    num_results: int,
+    api_key: str,
+) -> dict[str, Any]:
+    """Call Parallel's Search API directly; no optional SDK dependency."""
+    return await _metered_search_post(
+        endpoint=PARALLEL_SEARCH_URL, provider="parallel_ai", product="search:fast",
+        timeout=30.0, body={
+                "objective": query,
+                "search_queries": [query],
+                "mode": "fast",
+                "max_results": min(num_results, 20),
+                "excerpts": {"max_chars_per_result": 3000},
+        }, headers={
+                "x-api-key": api_key,
+                "Content-Type": "application/json",
+        },
+    )
+
+
+async def _metered_search_post(
+    *, endpoint: str, provider: str, product: str, timeout: float,
+    body: dict[str, Any], headers: dict[str, str],
+) -> dict[str, Any]:
+    from cyrenza.llm.usage import metered_call
+    from cyrenza.security.ai_egress import authorize_ai_egress
+
+    decision = authorize_ai_egress(
+        provider=provider, endpoint=endpoint, purpose="current_research",
+        data_class="authorized_professional_context",
+    )
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+        async def send():
+            response = await client.post(endpoint, json=body, headers=headers)
+            response.raise_for_status()
+            return response
+
+        response = await metered_call(
+            decision, product, send,
+            request_id_of=lambda response: response.headers.get("x-request-id"),
+            reservation_units={"requests":1},
+        )
+        payload = response.json()
+        if not isinstance(payload, dict):
+            raise ValueError("Search response must be an object")
+        return payload
 
 
 # ---------------------------------------------------------------------------
@@ -976,17 +1042,11 @@ async def _serper_post(
     query: str, num_results: int, api_key: str,
 ) -> dict[str, Any]:
     """Single-shot HTTP POST to Serper. Raises on non-2xx."""
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        response = await client.post(
-            SERPER_URL,
-            json={"q": query, "num": num_results},
-            headers={
-                "X-API-KEY": api_key,
-                "Content-Type": "application/json",
-            },
-        )
-        response.raise_for_status()
-        return response.json()
+    return await _metered_search_post(
+        endpoint=SERPER_URL, provider="serper", product="search", timeout=15.0,
+        body={"q": query, "num": num_results},
+        headers={"X-API-KEY": api_key, "Content-Type": "application/json"},
+    )
 
 
 async def _search_serper(query: str, num_results: int, api_key: str) -> ToolResult:
@@ -1002,6 +1062,9 @@ async def _search_serper(query: str, num_results: int, api_key: str) -> ToolResu
     Parallel AI primary path (B2).
     """
     import asyncio
+
+    from cyrenza.llm.usage import ProviderAccountingUnavailableError
+    from cyrenza.security.ai_egress import AIEgressDeniedError
     last_exc: Exception | None = None
     attempts = 1 + len(_SERPER_RETRY_DELAYS)
     data: dict[str, Any] | None = None
@@ -1010,6 +1073,8 @@ async def _search_serper(query: str, num_results: int, api_key: str) -> ToolResu
         try:
             data = await _serper_post(query, num_results, api_key)
             break
+        except (AIEgressDeniedError, ProviderAccountingUnavailableError):
+            raise
         # rationale: web-search backend dispatch — fall back to secondary backend rather than crash the tool
         except Exception as e:
             last_exc = e

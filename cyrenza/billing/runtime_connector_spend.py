@@ -1,27 +1,15 @@
-"""Capability 4 — per-tenant cost guardrails for runtime connectors.
+"""Pre-dispatch estimate reservations for paid CRE connector calls.
 
-Domain-native APIs bill per call (often ~$0.10–$2.00 per request
-depending on endpoint). Without a cap, a single runaway agent turn
-could blow a tenant's month of budget. This module provides a
-pre-flight ``check_and_reserve`` that mirrors the existing pattern
-used for embedding budgets — atomic increment under a Redis key,
-fall back to Postgres when Redis is unavailable.
-
-Daily caps live on the tenant's ``TenantQuotaRow`` under a new
-``runtime_connector_daily_cap_usd`` column, OR the module default
-``DEFAULT_DAILY_CAP_USD`` if no row / column is set. The tool
-wrapper ticks :func:`check_and_reserve` BEFORE the paid call and
-:func:`commit_spend` after, so a failing call still counts against
-the cap (providers bill failed requests in many cases). On breach,
-:class:`BudgetExceededError` is raised; the tool wrapper translates
-it into :attr:`cyrenza.tools.base.ErrorCode.QUOTA_EXCEEDED` + a clean
-fallback to the free path.
+An unavailable budget store blocks paid dispatch. Redis reservations are not
+a durable provider-cost ledger or invoice settlement; those remain distinct
+release requirements. Failed calls retain their reservation conservatively.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from math import isfinite
 from typing import Any
 
 import structlog
@@ -46,6 +34,10 @@ class BudgetExceededError(RuntimeError):
     the tenant over the daily cap."""
 
 
+class BudgetUnavailableError(RuntimeError):
+    """The paid call cannot safely establish its spending authorization."""
+
+
 @dataclass(frozen=True)
 class ReserveResult:
     reserved_usd: float
@@ -65,8 +57,8 @@ async def _get_tenant_cap(
 ) -> float:
     """Look up the tenant's daily cap override, or return the default.
 
-    Best-effort: DB lookup failure falls back to the default so a
-    transient DB hiccup doesn't silently disable cost enforcement.
+    An absent override selects the default; an unavailable or invalid policy
+    does not. A configured zero cap explicitly prohibits paid dispatch.
     """
     try:
         from sqlalchemy import select
@@ -80,17 +72,20 @@ async def _get_tenant_cap(
         if row is None:
             return DEFAULT_DAILY_CAP_USD
         cap = getattr(row, "runtime_connector_daily_cap_usd", None)
-        if cap is None or float(cap) <= 0:
+        if cap is None:
             return DEFAULT_DAILY_CAP_USD
+        if not isfinite(float(cap)) or float(cap) < 0:
+            raise BudgetUnavailableError("Invalid connector spending policy")
         return float(cap)
-    # rationale: cost guardrail lookup best-effort; DB fault falls back to default cap
+    # rationale: a policy lookup failure must withhold paid dispatch, not
+    # silently replace a firm's potentially stricter limit with the default.
     except Exception as e:
         logger.debug(
             "runtime_connector_cap_lookup_failed",
             tenant_id=tenant_id,
-            error=str(e)[:200],
+            error=type(e).__name__,
         )
-        return DEFAULT_DAILY_CAP_USD
+        raise BudgetUnavailableError("Connector spending policy is unavailable") from e
 
 
 async def check_and_reserve(
@@ -109,6 +104,8 @@ async def check_and_reserve(
     pushes over the cap, we refund (decrement) so an honest retry
     after cap adjustment lands correctly.
     """
+    if not tenant_id or not provider or not isfinite(estimated_cost_usd) or estimated_cost_usd < 0:
+        raise BudgetUnavailableError("Invalid connector spending reservation")
     cap = await _get_tenant_cap(tenant_id, db=db)
     key = _today_key(tenant_id, provider)
 
@@ -134,31 +131,17 @@ async def check_and_reserve(
             )
         except BudgetExceededError:
             raise
-        # rationale: cost guardrail best-effort via Redis; any Redis error falls through to soft-pass
+        # rationale: an uncertain reservation must never authorize a paid call.
         except Exception as e:
             logger.warning(
                 "runtime_connector_redis_unavailable",
                 tenant_id=tenant_id,
                 provider=provider,
-                error=str(e)[:200],
+                error=type(e).__name__,
             )
-            # Fall through — if Redis is down, we soft-pass the
-            # reservation. The cost is still tracked (and logged) by
-            # the caller's commit_spend path into structured logs.
+            raise BudgetUnavailableError("Connector spending reservation is unavailable") from e
 
-    # Redis unavailable or not provided — soft-pass but log.
-    logger.info(
-        "runtime_connector_spend_soft_pass",
-        tenant_id=tenant_id,
-        provider=provider,
-        estimated_cost_usd=estimated_cost_usd,
-        cap_usd=cap,
-    )
-    return ReserveResult(
-        reserved_usd=estimated_cost_usd,
-        cap_usd=cap,
-        spent_today_usd=0.0,  # unknown without Redis
-    )
+    raise BudgetUnavailableError("Connector spending store is unavailable")
 
 
 async def current_spend(
@@ -167,20 +150,20 @@ async def current_spend(
     provider: str,
     redis: Any,
 ) -> float:
-    """Return today's running total for (tenant, provider), or 0.0
-    when Redis is unavailable."""
+    """Return the observed reservation total; unavailable is never zero."""
     if redis is None:
-        return 0.0
+        raise BudgetUnavailableError("Connector spending store is unavailable")
     try:
         val = await redis.get(_today_key(tenant_id, provider))
         return float(val) if val is not None else 0.0
-    # rationale: cost guardrail read best-effort; unknown spend returns 0.0
-    except Exception:
-        return 0.0
+    # rationale: distinguish missing accounting from a known empty counter.
+    except Exception as exc:
+        raise BudgetUnavailableError("Connector spending total is unavailable") from exc
 
 
 __all__ = [
     "BudgetExceededError",
+    "BudgetUnavailableError",
     "DEFAULT_DAILY_CAP_USD",
     "ReserveResult",
     "check_and_reserve",

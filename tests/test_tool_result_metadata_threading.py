@@ -1,18 +1,18 @@
 """Tests for T12.P1 — tool-result metadata threading (closes D3).
 
-The plan's D3 decision said the Web Sources appendix should render
+The Web Sources appendix should render
 "Domain + title + date". Before this phase the rendered text said
 only "reuters.com (accessed 2026-04-18)" — the title was carried by
-``web_search`` results but lost between the tool and the renderer.
+market evidence but once lost its metadata between the domain action and renderer.
 
 This test suite covers:
   * ToolContext.tool_results_this_turn compact dict is populated.
-  * _compact_tool_result_for_turn_log projects web_search /
-    web_fetch_url into the right shape (small, keyed on url_hash).
+  * _compact_tool_result_for_turn_log projects market_data and
+    vault_evidence results into compact evidence records.
   * Registry.execute accepts + forwards tool_results_this_turn.
   * create_artifact._build_web_source_metadata collapses the turn
     log into a url_hash → metadata map; later entries win on
-    collision (web_fetch_url title trumps a web_search snippet).
+    collision (a later source read enriches its earlier search result).
   * RenderSpec.web_source_metadata field default + threading through
     every renderer.
   * Every renderer shows title + URL when metadata is present,
@@ -49,8 +49,8 @@ class TestToolContextField:
             tenant_id="t", user_id="u", workspace_id="w",
             db=None, redis=None,  # type: ignore[arg-type]
         )
-        ctx.tool_results_this_turn["web_search"] = [{"url_hash": "abc"}]
-        assert ctx.tool_results_this_turn["web_search"][0]["url_hash"] == "abc"
+        ctx.tool_results_this_turn["market_data"] = [{"url_hash": "abc"}]
+        assert ctx.tool_results_this_turn["market_data"][0]["url_hash"] == "abc"
 
 
 class TestCompactProjection:
@@ -58,7 +58,7 @@ class TestCompactProjection:
     dict into the compact shape downstream tools need to join. Per
     D8 it's ~5-7 fields, never the full payload."""
 
-    def test_web_search_projection(self):
+    def test_market_search_projection(self):
         data = {
             "query": "q",
             "results": [
@@ -78,7 +78,7 @@ class TestCompactProjection:
                 },
             ],
         }
-        out = _compact_tool_result_for_turn_log("web_search", data)
+        out = _compact_tool_result_for_turn_log("market_data", data)
         assert len(out) == 2
         # Row 1 projection carries the join key + display fields.
         row1 = out[0]
@@ -92,7 +92,7 @@ class TestCompactProjection:
         # field the renderer doesn't need.
         assert "citation_marker" not in row1
 
-    def test_web_search_skips_rows_without_url(self):
+    def test_market_search_skips_rows_without_url(self):
         data = {
             "results": [
                 {"url": "https://a.com/x", "title": "A"},
@@ -100,13 +100,13 @@ class TestCompactProjection:
                 {"title": "missing key"},
             ],
         }
-        out = _compact_tool_result_for_turn_log("web_search", data)
+        out = _compact_tool_result_for_turn_log("market_data", data)
         # Only the one with a real URL survives — it's the only
         # entry the downstream join could ever hit.
         assert len(out) == 1
         assert out[0]["title"] == "A"
 
-    def test_web_fetch_projection(self):
+    def test_market_source_read_projection(self):
         data = {
             "url": "https://example.com/page",
             "title": "Deep Article",
@@ -114,19 +114,179 @@ class TestCompactProjection:
             "domain": "example.com",
             "published_at": "2026-04-15",
         }
-        out = _compact_tool_result_for_turn_log("web_fetch_url", data)
+        out = _compact_tool_result_for_turn_log("market_data", data)
         assert len(out) == 1
         assert out[0]["title"] == "Deep Article"
         # Snippet is truncated from the full text (D8: ~400 bytes).
         assert len(out[0]["snippet"]) <= 500
 
+    def test_market_data_search_projection(self):
+        data = {
+            "results": [{
+                "url": "https://example.com/market",
+                "title": "Cape Town retail market",
+                "snippet": "Vacancy and rental evidence.",
+                "domain": "example.com",
+                "date": "2026-08-20",
+            }],
+        }
+        out = _compact_tool_result_for_turn_log("market_data", data)
+        assert len(out) == 1
+        assert out[0]["title"] == "Cape Town retail market"
+        assert out[0]["url_hash"]
+
+    def test_market_structured_fact_projection(self):
+        data = {
+            "results": [{
+                "url": "https://example.com/market",
+                "title": "Cape Town retail vacancy",
+                "snippet": "Vacancy was 5.2%.",
+                "domain": "example.com",
+                "fact_marker": "[FACT:abc123def456:example.com:answer_box]",
+            }],
+        }
+        out = _compact_tool_result_for_turn_log("market_data", data)
+        assert out[0]["fact_id"] == "abc123def456"
+        assert out[0]["kind"] == "answer_box"
+        assert out[0]["fact_text"] == "Vacancy was 5.2%."
+
+    def test_market_data_read_source_projection(self):
+        data = {
+            "url": "https://example.com/market",
+            "title": "Cape Town retail market",
+            "text": "Detailed public market evidence.",
+            "domain": "example.com",
+            "published_at": "2026-08-20",
+        }
+        out = _compact_tool_result_for_turn_log("market_data", data)
+        assert len(out) == 1
+        assert out[0]["snippet"] == "Detailed public market evidence."
+
+    def test_market_data_costar_projection(self):
+        data = {
+            "source": "paid",
+            "items": [{
+                "title": "Atlantic Quarter",
+                "url": "https://costar.com/property/atlantic-quarter",
+                "snippet": "Retail property profile.",
+                "citation_marker": "[COSTAR:atlantic-quarter:2026-08-21]",
+            }],
+        }
+        out = _compact_tool_result_for_turn_log("market_data", data)
+        assert out == [{
+            "provider": "costar",
+            "resource_id": "atlantic-quarter",
+            "qualifier": "2026-08-21",
+            "display_name": "Atlantic Quarter",
+            "citation": "[COSTAR:atlantic-quarter:2026-08-21]",
+            "url": "https://costar.com/property/atlantic-quarter",
+            "snippet": "Retail property profile.",
+            "fallback_reason": None,
+        }]
+
+    def test_firm_intelligence_verification_projection(self):
+        out = _compact_tool_result_for_turn_log("firm_intelligence", {
+            "verification_query": "industrial acquisition precedents",
+            "verification_complete": True,
+            "count": 2,
+            "prior_artifact_count": 3,
+            "records": [{"large": "payload"}],
+            "prior_artifacts": [{"large": "payload"}],
+        })
+        assert out == [{
+            "verification_query": "industrial acquisition precedents",
+            "verification_complete": True,
+            "record_count": 2,
+            "prior_artifact_count": 3,
+        }]
+
+    def test_vault_evidence_search_projection(self):
+        data = {
+            "results": [{
+                "chunk_id": "chunk-1",
+                "file_id": "file-1",
+                "filename": "Anchor Lease.pdf",
+                "page": 12,
+                "section_path": "Termination",
+                "snippet": "Tenant may terminate on notice.",
+            }],
+        }
+        out = _compact_tool_result_for_turn_log("vault_evidence", data)
+        assert out == [{
+            "chunk_id": "chunk-1",
+            "source_file_id": "file-1",
+            "filename": "Anchor Lease.pdf",
+            "page": 12,
+            "section_path": "Termination",
+            "preview": "Tenant may terminate on notice.",
+        }]
+
+    def test_vault_evidence_read_file_projection(self):
+        data = {
+            "file_id": "file-1",
+            "filename": "T-12.xlsx",
+            "mode": "single_file",
+            "content": "[SRC:file-1:file-1:0]\nfilename: T-12.xlsx\n\nRevenue 42,000,000",
+        }
+        out = _compact_tool_result_for_turn_log("vault_evidence", data)
+        assert len(out) == 1
+        assert out[0]["source_file_id"] == "file-1"
+        assert out[0]["preview"] == "Revenue 42,000,000"
+
+    def test_vault_evidence_query_scoped_projection(self):
+        data = {
+            "file_id": "file-1",
+            "filename": "Anchor Lease.pdf",
+            "mode": "query_scoped",
+            "chunks": [{
+                "chunk_id": "chunk-termination",
+                "page": 18,
+                "section_path": "Termination",
+                "content": "Tenant has a year-three break right.",
+            }],
+        }
+        out = _compact_tool_result_for_turn_log("vault_evidence", data)
+        assert out == [{
+            "chunk_id": "chunk-termination",
+            "source_file_id": "file-1",
+            "filename": "Anchor Lease.pdf",
+            "page": 18,
+            "section_path": "Termination",
+            "preview": "Tenant has a year-three break right.",
+        }]
+
+    def test_multi_file_query_reads_keep_the_same_citation_metadata(self):
+        source = {"file_id": "file-1", "filename": "Lease.pdf", "mode": "query_scoped",
+                  "chunks": [{"chunk_id": "lease-chunk", "page": 12, "text": "Lease terms."}]}
+        assert _compact_tool_result_for_turn_log("vault_evidence", {"files": [source]}) == [
+            {"chunk_id": "lease-chunk", "source_file_id": "file-1", "filename": "Lease.pdf",
+             "page": 12, "section_path": "", "preview": "Lease terms."}]
+
+    @pytest.mark.parametrize("state", ["current", "stale", "running", "rejected", "flagged"])
+    def test_current_table_citations_are_inspectable_without_stashing_a_grid(self, state):
+        data = {"tabular_id": "table-one", "execution": {"status": "completed"},
+                "cells": [{"execution_status": "running" if state == "running" else "completed",
+                           "is_stale": state == "stale", "flag": "check" if state == "flagged" else None,
+                           "review_status": "rejected" if state == "rejected" else "unreviewed",
+                           "value": "Private full cell value must not be copied",
+                           "provenance_sources": [{"filename": "Lease.pdf", "quoted_text": "Lease terms.",
+                               "source_locator": {"vault_file_id": "file-1", "vault_file_version": 2, "page": 12}}]}]}
+        out = _compact_tool_result_for_turn_log("tabular", data)
+        assert out[0] == {"tabular_id": "table-one"}
+        assert "Private full cell value" not in str(out)
+        if state == "current":
+            assert out[1] == {"chunk_id": "file-1", "source_file_id": "file-1",
+                "filename": "Lease.pdf", "page": 0, "section_path": "whole document", "preview": "Lease terms."}
+        else:
+            assert len(out) == 1
+
     def test_unknown_tool_returns_empty(self):
-        out = _compact_tool_result_for_turn_log("calculator", {"result": 42})
+        out = _compact_tool_result_for_turn_log("removed_tool", {"result": 42})
         assert out == []
 
     def test_malformed_input_returns_empty(self):
-        assert _compact_tool_result_for_turn_log("web_search", None) == []
-        assert _compact_tool_result_for_turn_log("web_search", "not a dict") == []
+        assert _compact_tool_result_for_turn_log("market_data", None) == []
+        assert _compact_tool_result_for_turn_log("market_data", "not a dict") == []
 
     def test_projection_fits_d8_budget(self):
         """D8 memory budget: a 10-turn conversation with 20 hits
@@ -151,7 +311,7 @@ class TestCompactProjection:
                 for i in range(20)
             ],
         }
-        out = _compact_tool_result_for_turn_log("web_search", data)
+        out = _compact_tool_result_for_turn_log("market_data", data)
         size = len(json.dumps(out).encode("utf-8"))
         # Worst-case 20 rows with maxed-out fields: ~12KB.
         # Typical workload (shorter titles, shorter snippets) runs
@@ -170,7 +330,7 @@ class TestCompactProjection:
                 "domain": "a.com",
             }],
         }
-        out = _compact_tool_result_for_turn_log("web_search", data)
+        out = _compact_tool_result_for_turn_log("market_data", data)
         assert len(out) == 1
         assert len(out[0]["title"]) <= 200
         assert len(out[0]["snippet"]) <= 200
@@ -207,12 +367,13 @@ class TestRegistryForwarding:
         reg = ToolRegistry()
         reg.register(_SpyTool())
 
-        turn_log = {"web_search": [{"url_hash": "abc", "title": "T"}]}
+        turn_log = {"market_data": [{"url_hash": "abc", "title": "T"}]}
         await reg.execute(
             tool_id="_spy", args={},
             tenant_id="t", user_id="u", workspace_id="w",
             db=None, redis=None,
             tool_results_this_turn=turn_log,
+            enforce_authorization=False,
         )
         assert captured["turn_log"] is turn_log
 
@@ -246,6 +407,7 @@ class TestRegistryForwarding:
             tool_id="_spy2", args={},
             tenant_id="t", user_id="u", workspace_id="w",
             db=None, redis=None,
+            enforce_authorization=False,
         )
         assert captured["turn_log"] == {}
 
@@ -260,20 +422,18 @@ class TestBuildWebSourceMetadata:
             tool_results_this_turn = {}
         assert _build_web_source_metadata(_Ctx()) == {}
 
-    def test_merges_web_search_and_web_fetch(self):
+    def test_later_market_evidence_enriches_earlier_result(self):
         from cyrenza.tools.create_artifact import _build_web_source_metadata
 
         class _Ctx:
             tool_results_this_turn = {
-                "web_search": [
+                "market_data": [
                     {
                         "url_hash": "abc123",
                         "url": "https://a.com/1",
                         "title": "snippet-title",
                         "domain": "a.com",
                     },
-                ],
-                "web_fetch_url": [
                     {
                         "url_hash": "abc123",
                         "url": "https://a.com/1",
@@ -284,9 +444,7 @@ class TestBuildWebSourceMetadata:
             }
 
         out = _build_web_source_metadata(_Ctx())
-        # Later entries win — web_fetch_url override a web_search snippet title
-        # because _build_web_source_metadata walks web_search then
-        # web_fetch_url and merges shallowly (dict.update wins).
+        # Later rows win, so a source read can enrich the earlier search row.
         assert out["abc123"]["title"] == "richer-title-from-fetch"
 
     def test_drops_rows_without_url_hash(self):
@@ -294,7 +452,7 @@ class TestBuildWebSourceMetadata:
 
         class _Ctx:
             tool_results_this_turn = {
-                "web_search": [
+                "market_data": [
                     {"url_hash": "", "title": "no-key"},
                     {"title": "missing"},
                     {"url_hash": "good", "url": "https://x.com", "title": "ok"},
@@ -311,7 +469,7 @@ class TestBuildWebSourceMetadata:
 
         class _Ctx:
             tool_results_this_turn = {
-                "web_search": [
+                "market_data": [
                     "not a dict",
                     {"url_hash": "a", "title": "valid"},
                 ],

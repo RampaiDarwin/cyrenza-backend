@@ -42,8 +42,6 @@ class MarkdownRenderer:
             and not pmap.fact_records
             and not pmap.consultation_records
             and not pmap.firm_records
-            and not pmap.capiq_records
-            and not pmap.westlaw_records
             and not pmap.costar_records
         ):
             return text.encode("utf-8")
@@ -85,14 +83,6 @@ class MarkdownRenderer:
                 for rec in pmap.records
             ))
         if pmap.web_records:
-            try:
-                from cyrenza.observability.metrics import (
-                    record_artifact_citation_shadow_diff,
-                )
-                record_artifact_citation_shadow_diff(stage="render")
-            # rationale: renderer guard; wrapped by artifact_integrity.verify_artifact_produced at the outer boundary
-            except Exception:
-                pass
             from cyrenza.tools._backends._trust import (
                 TIER_PRIMARY,
                 TIER_SECONDARY,
@@ -158,23 +148,23 @@ class MarkdownRenderer:
             parts.append("\n\n## Firm Prior Work\n\n")
             parts.append("\n".join(
                 f"[^fp{rec.ordinal + 1}]: artifact_id={rec.artifact_id}, "
-                f"matter_or_topic={rec.matter_id_or_topic}"
+                f"deal_or_topic={rec.deal_id_or_topic}"
                 for rec in pmap.firm_records
             ))
         if pmap.consultation_records:
             parts.append("\n\n## Consulted Specialists\n\n")
             _consult_meta = spec.consultation_metadata or {}
             _consult_lines: list[str] = []
-            for rec in pmap.consultation_records:
-                _hit = _consult_meta.get(rec.consultation_id) or {}
+            for consultation_record in pmap.consultation_records:
+                _hit = _consult_meta.get(consultation_record.consultation_id) or {}
                 _sub_q = (_hit.get("sub_question") or "").strip()
                 _conf = _hit.get("confidence")
                 _dur = _hit.get("duration_ms")
                 _caveats = _hit.get("caveats") or []
                 # Footnote body — primary attribution line + tag chips.
                 line = (
-                    f"[^c{rec.ordinal + 1}]: {rec.to_agent} "
-                    f"(requested by {rec.from_agent})"
+                    f"[^c{consultation_record.ordinal + 1}]: {consultation_record.to_agent} "
+                    f"(requested by {consultation_record.from_agent})"
                 )
                 extras: list[str] = []
                 if _sub_q:
@@ -193,8 +183,6 @@ class MarkdownRenderer:
                 _consult_lines.append(line)
             parts.append("\n".join(_consult_lines))
         _domain_sections: list[tuple[str, str, list[DomainNativeProvenanceRecord]]] = [
-            ("Capital IQ Sources", "cap", pmap.capiq_records),
-            ("Westlaw Sources", "wl", pmap.westlaw_records),
             ("CoStar Sources", "cs", pmap.costar_records),
         ]
         for heading, footnote_prefix, records in _domain_sections:

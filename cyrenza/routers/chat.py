@@ -8,21 +8,27 @@ whose network drops mid-response reconnects with
 """
 from __future__ import annotations
 
+import asyncio
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from cyrenza.agents.registry import AgentRegistry
 from cyrenza.app_deps import AuthContext, get_current_user, get_redis, get_session
-from cyrenza.app_utils import SSEResponse, log_activity, require_workspace_member
+from cyrenza.app_utils import SSEResponse
+from cyrenza.assistant.instructions import admit_instruction, execute_instruction
 from cyrenza.config import get_settings
-from cyrenza.models import ChatRequest
+from cyrenza.models import (
+    AssistantStreamStateOut,
+    ChatRequest,
+    ChatResponse,
+)
 from cyrenza.pipeline.events import safety_warning
 from cyrenza.pipeline.sse_accumulator import (
-    accumulate_stream,
     fetch_stream_meta,
     is_terminal_event,
     read_events_after,
@@ -30,16 +36,15 @@ from cyrenza.pipeline.sse_accumulator import (
     sse_frame,
 )
 from cyrenza.pipeline.stream import run_pipeline
-from cyrenza.security.prompt_guard import (
-    detect_injection_attempt,
-    sanitize_user_input,
-)
 
 logger = structlog.get_logger(__name__)
 router = APIRouter(tags=["chat"])
 
 
-@router.post("/chat/completions")
+@router.post(
+    "/chat/completions", response_model=ChatResponse,
+    response_model_exclude_none=True, response_model_exclude_unset=True,
+)
 async def chat_completions(
     body: ChatRequest,
     request: Request,
@@ -47,53 +52,11 @@ async def chat_completions(
     session=Depends(get_session),
 ):
     registry: AgentRegistry = request.app.state.agent_registry
-
-    if body.workspace_id:
-        # Chat completions create messages + artifacts in the workspace —
-        # require EDITOR (above VIEWER read-only). Tenant admins bypass.
-        await require_workspace_member(
-            body.workspace_id, auth, session, min_role="editor",
+    if not body.stream:
+        return await execute_instruction(
+            request=body, auth=auth, registry=registry, db=session, redis_factory=get_redis,
         )
-
-        # Per-workspace agent allowlist enforcement. If the caller named
-        # a specific agent, ensure it's not disabled at the workspace
-        # tier (workspace settings.disabled_agents) or the tenant tier.
-        # Autonomous routing inside run_pipeline already filters via
-        # registry.get_for_tenant — this guard catches direct agent_id
-        # invocations.
-        if body.agent_id:
-            from cyrenza.routers.agents import _resolve_agent_allowlist
-            enabled, disabled = await _resolve_agent_allowlist(
-                auth, session, body.workspace_id,
-            )
-            allowed_ids = {
-                a.agent_id for a in registry.get_for_tenant(enabled, disabled)
-            }
-            if body.agent_id not in allowed_ids:
-                raise HTTPException(
-                    403,
-                    f"Agent {body.agent_id!r} is disabled in this workspace",
-                )
-
-    # PR-I2: prompt-injection guard. Sanitises delimiter-like sequences
-    # in the user message and audits any pattern hit. Defense-in-depth —
-    # the request still runs; the warning surfaces on the SSE stream
-    # (streaming path) and in the activity log (both paths).
-    original_message = body.message or ""
-    injection_detected = detect_injection_attempt(original_message)
-    sanitized_message = sanitize_user_input(original_message)
-    if sanitized_message != original_message:
-        body = body.model_copy(update={"message": sanitized_message})
-    if injection_detected:
-        await log_activity(
-            auth, "prompt_injection_detected", "chat_message",
-            resource_id=body.conversation_id,
-            details={
-                "preview": original_message[:200],
-                "length": len(original_message),
-            },
-            db=session,
-        )
+    body, injection_detected = await admit_instruction(body, auth=auth, session=session)
 
     if body.stream:
         # Phase A1 — stream_id is generated here (not inside
@@ -102,6 +65,14 @@ async def chat_completions(
         # (b) set up the Redis accumulator keyed on the same id.
         stream_id = str(uuid.uuid4())
         redis = get_redis()
+
+        from sqlalchemy.ext.asyncio import async_sessionmaker
+
+        from cyrenza.db import get_worker_session_factory
+        from cyrenza.pipeline.stream_execution import StreamExecution, produce_stream
+        from cyrenza.security.derived_access import guard_stream_output
+
+        request_id = getattr(request.state, "request_id", None)
 
         # Phase 8 — per-tenant concurrent-stream limit. INCR a counter
         # keyed on tenant; reject with 429 if we'd exceed the ceiling.
@@ -143,60 +114,99 @@ async def chat_completions(
                 ),
             )
 
-        pipeline_gen = run_pipeline(
-            request=body,
-            auth=auth,
-            registry=registry,
-            db=session,
-            redis=redis,
-            http_request=request,
-            stream_id=stream_id,
-        )
-        if injection_detected:
-            warning_evt = safety_warning(
-                stream_id,
-                "prompt_injection_detected",
-                "Your message contained a pattern commonly used for prompt-injection "
-                "attempts. The request is being processed normally; this notice is "
-                "informational.",
-            )
-            pipeline_gen = _prepend_safety_warning(warning_evt.to_sse(), pipeline_gen)
-        accumulated = accumulate_stream(
-            pipeline_gen,
-            stream_id=stream_id,
-            redis=redis,
-            tenant_id=auth.tenant_id,
-            user_id=auth.user_id,
-            conversation_id=body.conversation_id,
-        )
 
-        async def _bounded(gen):
-            try:
-                async for frame in gen:
-                    yield frame
-            finally:
+        try:
+            # Admission owns this transaction; production owns a new session.
+            # Do not prepare execution when the concurrency guard rejects it.
+            await session.commit()
+            reader_factory = async_sessionmaker(session.bind, expire_on_commit=False)
+            worker_factory = (
+                reader_factory if session.get_bind().dialect.name == "sqlite"
+                else get_worker_session_factory()
+            )
+        except BaseException:
+            if count:
                 try:
                     await redis.decr(counter_key)
-                # rationale: router-level guard; degrade to typed error response rather than 500
+                # rationale: slot-release failure must not hide admission failure
                 except Exception:
-                    pass
+                    logger.warning("stream_slot_release_failed", stream_id=stream_id)
+            raise
 
+        async def produce():
+            try:
+                warning = safety_warning(
+                    stream_id, "prompt_injection_detected",
+                    "Your message contained a pattern commonly used for prompt-injection "
+                    "attempts. The request is being processed normally; this notice is informational.",
+                ).to_sse() if injection_detected else None
+                async with aclosing(produce_stream(
+                    body=body, auth=auth, registry=registry,
+                    worker_factory=worker_factory, reader_factory=reader_factory,
+                    redis=redis, stream_id=stream_id, pipeline=run_pipeline,
+                    request_id=request_id, warning=warning, slot_reserved=bool(count),
+                )) as stream:
+                    async for frame in stream:
+                        yield frame
+            finally:
+                if count:
+                    try:
+                        await redis.decr(counter_key)
+                    # rationale: slot release must not hide execution failure
+                    except Exception:
+                        logger.warning("stream_slot_release_failed", stream_id=stream_id)
+
+        execution = StreamExecution(
+            stream_id=stream_id, tenant_id=auth.tenant_id, user_id=auth.user_id,
+            source=produce,
+        )
+        # Recheck at delivery too: already-queued bytes can outlive an access
+        # revocation. Closing this reader never closes the producer.
+        delivery = guard_stream_output(
+            execution.frames(), auth=auth, session_factory=reader_factory,
+            stream_id=stream_id, conversation_id=body.conversation_id,
+            workspace_id=body.workspace_id,
+        )
         return SSEResponse(
-            _bounded(accumulated),
-            extra_headers=[
-                (b"x-stream-id", stream_id.encode("utf-8")),
-            ],
+            delivery,
+            extra_headers=[(b"x-stream-id", stream_id.encode("utf-8"))],
         )
-    else:
-        from cyrenza.pipeline.stream import run_pipeline_sync
-        result = await run_pipeline_sync(
-            request=body,
-            auth=auth,
-            registry=registry,
-            db=session,
-            redis=get_redis(),
-        )
-        return result
+
+
+@router.post("/chat/completions/{stream_id}/cancel", status_code=204, response_class=Response)
+async def cancel_chat_completion(
+    stream_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Request cancellation, not deletion or rollback of completed tool effects."""
+    from cyrenza.pipeline.stream_execution import cancel_execution
+    from cyrenza.pipeline.stream_persistence import fetch_snapshot
+
+    task = cancel_execution(stream_id, tenant_id=auth.tenant_id, user_id=auth.user_id)
+    if task is not None:
+        # Acknowledgement means the producer released its transaction. Do not
+        # let a new instruction race the cancelled turn's final persistence.
+        done, _ = await asyncio.wait({task}, timeout=5)
+        if not done:
+            raise HTTPException(409, "Stop requested; the response is still finishing cleanup. Retry shortly.")
+        return Response(status_code=204)
+    # Idempotent after completion; never expose another principal's stream.
+    snapshot = await fetch_snapshot(
+        session=session, stream_id=stream_id, tenant_id=auth.tenant_id, user_id=auth.user_id,
+    )
+    meta = await fetch_stream_meta(get_redis(), stream_id=stream_id) if snapshot is None else None
+    if snapshot is None and not (
+        meta and meta.get("tenant_id") == auth.tenant_id and meta.get("user_id") == auth.user_id
+    ):
+        raise HTTPException(404, "Stream not found")
+    if snapshot is not None and snapshot["status"] == "streaming":
+        from cyrenza.pipeline.stream_persistence import mark_snapshot_interrupted
+
+        # Stop also wins the narrow admitted-but-not-dispatched restart window.
+        await mark_snapshot_interrupted(session=session, stream_id=stream_id)
+        await session.commit()
+    return Response(status_code=204)
 
 
 @router.get("/chat/completions/{stream_id}/resume")
@@ -204,6 +214,7 @@ async def chat_completions_resume(
     stream_id: str,
     request: Request,
     auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
 ):
     """Reconnect to an in-flight or just-completed SSE stream.
 
@@ -228,7 +239,11 @@ async def chat_completions_resume(
     last_event_id = request.headers.get("last-event-id") or None
 
     meta = await fetch_stream_meta(redis, stream_id=stream_id)
-    if meta is None or meta.get("tenant_id") != auth.tenant_id:
+    if (
+        meta is None
+        or meta.get("tenant_id") != auth.tenant_id
+        or meta.get("user_id") != auth.user_id
+    ):
         try:
             from cyrenza.observability.metrics import record_sse_resume_request
             record_sse_resume_request(outcome="not_found")
@@ -237,11 +252,17 @@ async def chat_completions_resume(
             pass
         raise HTTPException(status_code=404, detail="Stream not found")
 
-    # NB: we don't check user_id — another user on the same tenant who
-    # has the stream_id (typically from URL sharing) can still observe
-    # the same events. Conversation-level access control is handled by
-    # existing endpoints; the resume endpoint mirrors the real stream's
-    # readability.
+    from cyrenza.routers.conversations import _owned_conversation_or_404
+    if not meta.get("conversation_id"):
+        from cyrenza.pipeline.stream_persistence import fetch_snapshot
+
+        snapshot = await fetch_snapshot(session=session, stream_id=stream_id, tenant_id=auth.tenant_id, user_id=auth.user_id)
+        if snapshot:
+            meta = {**meta, "conversation_id": snapshot["conversation_id"]}
+    conversation_id = meta.get("conversation_id")
+    if not conversation_id:
+        raise HTTPException(status_code=404, detail="Stream not found")
+    await _owned_conversation_or_404(conversation_id, auth, session)
 
     logger.info(
         "sse_resume_requested",
@@ -253,7 +274,8 @@ async def chat_completions_resume(
     )
 
     return SSEResponse(
-        _resume_generator(
+        _guard_resumed_stream(
+            auth=auth, session=session,
             redis=redis,
             stream_id=stream_id,
             meta=meta,
@@ -265,7 +287,27 @@ async def chat_completions_resume(
     )
 
 
-@router.get("/chat/completions/{stream_id}/state")
+async def _guard_resumed_stream(*, auth, session, **kwargs):
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from cyrenza.security.derived_access import guard_stream_output
+
+    guarded = guard_stream_output(
+        _resume_generator(**kwargs), auth=auth,
+        session_factory=async_sessionmaker(session.bind, expire_on_commit=False),
+        stream_id=kwargs["stream_id"], conversation_id=kwargs["meta"].get("conversation_id"),
+    )
+    async with aclosing(guarded):
+        async for frame in guarded:
+            yield frame
+
+
+@router.get(
+    "/chat/completions/{stream_id}/state",
+    response_model=AssistantStreamStateOut,
+    response_model_exclude_none=True,
+    response_model_exclude_unset=True,
+)
 async def chat_completions_state(
     stream_id: str,
     auth: AuthContext = Depends(get_current_user),
@@ -276,8 +318,9 @@ async def chat_completions_state(
     The streaming-resume endpoint replays SSE events; this endpoint
     returns the current accumulated state as JSON. Useful when the FE
     has lost SSE connectivity (page reload, mobile background) and just
-    wants the latest text + tool calls + status without re-establishing
-    a stream.
+    wants the latest text, customer-facing results, and status without
+    re-establishing a stream. Private tool execution and model state are
+    intentionally not part of this response.
 
     Behaviour:
       * Stream not found / wrong tenant → 404
@@ -290,43 +333,53 @@ async def chat_completions_state(
     turns the canonical ``MessageRow`` is the eventual source of truth;
     the snapshot mirrors the final content for fast reads.
     """
+    from cyrenza.pipeline.presentation import project_assistant_results, project_assistant_row_metadata
     from cyrenza.pipeline.stream_persistence import fetch_snapshot
 
     snap = await fetch_snapshot(
         session=session,
         stream_id=stream_id,
         tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
     )
     if snap is None:
         raise HTTPException(404, "Stream state not found")
+    from cyrenza.routers.conversations import _owned_conversation_or_404
+    from cyrenza.security.derived_access import evidence_references, require_material_access
+
+    await _owned_conversation_or_404(snap["conversation_id"], auth, session)
+    await require_material_access(references=evidence_references(snap["tool_calls"]), auth=auth, session=session)
+
+    from cyrenza.models import MessageRow
+    message = await session.get(MessageRow, snap["message_id"])
+    metadata = project_assistant_row_metadata(message) if message and message.tenant_id == auth.tenant_id else {}
 
     return {
         "stream_id": snap["stream_id"],
         "conversation_id": snap["conversation_id"],
         "message_id": snap["message_id"],
-        "agent_id": snap["agent_id"],
-        "model": snap["model"],
         "status": snap["status"],
         "content": snap["content"],
-        "tool_calls": snap["tool_calls"],
-        "thinking_content": snap["thinking_content"],
+        "results": project_assistant_results(snap["tool_calls"]),
         "started_at": snap["started_at"],
         "updated_at": snap["updated_at"],
         "final_committed_at": snap["final_committed_at"],
+        "metadata": metadata or None,
     }
 
 
 async def _prepend_safety_warning(
     warning_bytes: bytes,
-    inner: AsyncIterator[bytes],
-) -> AsyncIterator[bytes]:
+    inner: AsyncGenerator[bytes, None],
+) -> AsyncGenerator[bytes, None]:
     """Yield a single warning SSE frame, then forward every frame from
     ``inner``. Persisted to Redis like any other event because the wrap
     happens before :func:`accumulate_stream`.
     """
     yield warning_bytes
-    async for frame in inner:
-        yield frame
+    async with aclosing(inner):
+        async for frame in inner:
+            yield frame
 
 
 async def _resume_generator(
@@ -335,7 +388,7 @@ async def _resume_generator(
     stream_id: str,
     meta: dict[str, str],
     last_event_id: str | None,
-) -> AsyncIterator[bytes]:
+) -> AsyncGenerator[bytes, None]:
     """Produce SSE bytes for a resume request.
 
     Replays events after ``last_event_id`` from Redis, then — if the
@@ -355,6 +408,9 @@ async def _resume_generator(
     last_seen = last_event_id
     terminal_seen = False
     for entry_id, event_type, data in replay:
+        if event_type == "activity":
+            last_seen = entry_id
+            continue
         yield sse_frame(event_type, entry_id, data)
         events_sent += 1
         last_seen = entry_id
@@ -410,6 +466,9 @@ async def _resume_generator(
         if new_events:
             attached = True
             for entry_id, event_type, data in new_events:
+                if event_type == "activity":
+                    last_seen = entry_id
+                    continue
                 yield sse_frame(event_type, entry_id, data)
                 events_sent += 1
                 last_seen = entry_id
@@ -435,6 +494,9 @@ async def _resume_generator(
                     redis, stream_id=stream_id, after_id=last_seen,
                 )
                 for entry_id, event_type, data in tail:
+                    if event_type == "activity":
+                        last_seen = entry_id
+                        continue
                     yield sse_frame(event_type, entry_id, data)
                     events_sent += 1
                     last_seen = entry_id

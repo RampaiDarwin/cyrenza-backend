@@ -71,12 +71,22 @@ class MessageEnd(StreamEvent):
     stop_reason: str = "end_turn"  # "end_turn", "tool_use", "max_tokens"
     input_tokens: int = 0
     output_tokens: int = 0
+    usage_reported: bool = False
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    provider_request_id: str | None = None
 
-    def __init__(self, stop_reason: str = "end_turn", input_tokens: int = 0, output_tokens: int = 0):
+    def __init__(self, stop_reason: str = "end_turn", input_tokens: int = 0, output_tokens: int = 0,
+                 *, usage_reported: bool | None = None, cache_read_tokens: int = 0, cache_write_tokens: int = 0,
+                 provider_request_id: str | None = None):
         super().__init__(type="message_delta")
         self.stop_reason = stop_reason
         self.input_tokens = input_tokens
         self.output_tokens = output_tokens
+        self.usage_reported = bool(input_tokens or output_tokens) if usage_reported is None else usage_reported
+        self.cache_read_tokens = cache_read_tokens
+        self.cache_write_tokens = cache_write_tokens
+        self.provider_request_id = provider_request_id
 
 
 # =============================================================================
@@ -88,12 +98,14 @@ class LLMProvider(ABC):
     Interface for LLM providers. Each yields normalized StreamEvents.
     """
 
+    _client: Any
+
     @property
     @abstractmethod
     def name(self) -> str: ...
 
     @abstractmethod
-    async def stream(
+    def stream(
         self,
         model: ModelInfo,
         # Tier F1 — ``system_prompt`` accepts either a plain string
@@ -112,6 +124,19 @@ class LLMProvider(ABC):
         thinking_effort: str | None = None,  # "high", "medium", "low" — for adaptive thinking
         tool_choice: Any = None,  # Phase A3 — None | "auto" | "any" | {"type": "tool", "name": "..."}
     ) -> AsyncIterator[StreamEvent]: ...
+
+    async def close(self) -> None:
+        """Release the persistent provider transport, if one was created."""
+        client = getattr(self, "_client", None)
+        self._client = None
+        if client is None:
+            return
+        close = getattr(client, "close", None)
+        if close is None:
+            return
+        result = close()
+        if asyncio.iscoroutine(result):
+            await result
 
 
 # =============================================================================
@@ -132,16 +157,27 @@ class AnthropicProvider(LLMProvider):
                 # shared config); needs the SDK's bedrock extra (boto3/botocore).
                 self._client = anthropic.AsyncAnthropicBedrock(
                     aws_region=settings.aws_region or "us-east-1",
+                    max_retries=0,
                 )
             else:
                 self._client = anthropic.AsyncAnthropic(
-                    api_key=settings.anthropic_api_key
+                    api_key=settings.anthropic_api_key, max_retries=0,
                 )
         return self._client
 
     @property
     def name(self) -> str:
         return "anthropic"
+
+    def wire_model_id(self, model: ModelInfo) -> str:
+        settings = get_settings()
+        if (settings.anthropic_transport or "api").strip().lower() != "bedrock" or not settings.bedrock_model_id:
+            return model.model_id
+        if "haiku" in model.model_id.lower():
+            return settings.bedrock_model_id_background or settings.bedrock_model_id
+        if "opus" in model.model_id.lower():
+            return settings.bedrock_model_id_expert or settings.bedrock_model_id
+        return settings.bedrock_model_id
 
     async def stream(
         self,
@@ -157,27 +193,7 @@ class AnthropicProvider(LLMProvider):
     ) -> AsyncIterator[StreamEvent]:
         client = self._get_client()
 
-        # Bedrock model ids differ from API ids ("us.anthropic...-v1:0"
-        # inference profiles). With transport=bedrock, settings.bedrock_model_id
-        # overrides EVERY Anthropic model id at call time — same collapse
-        # pattern as chat_model_gemini / local_model.
-        settings = get_settings()
-        model_id = model.model_id
-        if (
-            (settings.anthropic_transport or "api").strip().lower() == "bedrock"
-            and settings.bedrock_model_id
-        ):
-            # Tier-aware (2026-06-26): live_equivalent_model already mapped this
-            # call to a haiku / sonnet / opus FAMILY; pick the matching Bedrock
-            # wire inference-profile so background runs on Haiku, advanced on
-            # Sonnet, expert on Opus. Falls back to bedrock_model_id (Sonnet).
-            _fam = (model.model_id or "").lower()
-            if "haiku" in _fam:
-                model_id = settings.bedrock_model_id_background or settings.bedrock_model_id
-            elif "opus" in _fam:
-                model_id = settings.bedrock_model_id_expert or settings.bedrock_model_id
-            else:
-                model_id = settings.bedrock_model_id
+        model_id = self.wire_model_id(model)
 
         # Tier F1 — system_prompt may be a block-list with
         # ``cache_control`` tags. Anthropic accepts both shapes on
@@ -201,7 +217,7 @@ class AnthropicProvider(LLMProvider):
         # 1. ADAPTIVE (Opus 4.6, Sonnet 4.6): Claude decides when and how much
         #    to think based on problem complexity. We signal effort level per round.
         #    This preserves prompt cache (consistent thinking type across rounds)
-        #    and lets the model skip thinking on trivial rounds (e.g. calculator calls).
+        #    and lets the model skip thinking on trivial status or retrieval rounds.
         #
         # 2. FIXED BUDGET (older models: Opus 4, Sonnet 4, Haiku 4.5): Uses
         #    budget_tokens to cap thinking. max_tokens must cover both thinking
@@ -226,9 +242,11 @@ class AnthropicProvider(LLMProvider):
                     }
                     # max_tokens covers both thinking + output — add budget on top
                     kwargs["max_tokens"] = max_tokens + thinking_budget
-            kwargs["temperature"] = 1  # Required by Anthropic when thinking is enabled
-        else:
-            kwargs["temperature"] = temperature
+        # Anthropic SDK 1.x removed ``temperature`` from the Messages stream
+        # contract. Sending it now fails before any request reaches either the
+        # direct API or Bedrock. Cyrenza retains the provider-neutral argument
+        # for OpenAI/Google, but Anthropic uses its supported thinking/output
+        # controls and otherwise relies on the model default.
 
         if tools:
             kwargs["tools"] = tools
@@ -304,6 +322,10 @@ class AnthropicProvider(LLMProvider):
                 stop_reason=sr,
                 input_tokens=final.usage.input_tokens,
                 output_tokens=final.usage.output_tokens,
+                usage_reported=True,
+                cache_read_tokens=int(getattr(final.usage, "cache_read_input_tokens", 0) or 0),
+                cache_write_tokens=int(getattr(final.usage, "cache_creation_input_tokens", 0) or 0),
+                provider_request_id=getattr(final, "_request_id", None),
             )
 
 
@@ -321,6 +343,7 @@ class OpenAIProvider(LLMProvider):
             settings = get_settings()
             # Gemini free-tier via its OpenAI-compatible endpoint, keyed by
             # GOOGLE_API_KEY — one key var serves chat (here) + embeddings.
+            base_url: str | None
             if (getattr(settings, "chat_provider", "") or "").strip().lower() == "gemini":
                 base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
                 api_key = settings.google_api_key or ""
@@ -331,7 +354,7 @@ class OpenAIProvider(LLMProvider):
                 # requires a non-empty one, so fall back to a placeholder.
                 base_url = (settings.openai_base_url or "").strip() or None
                 api_key = settings.openai_api_key or ("local" if base_url else "")
-            self._client = openai.AsyncOpenAI(api_key=api_key, base_url=base_url)
+            self._client = openai.AsyncOpenAI(api_key=api_key, base_url=base_url, max_retries=0)
         return self._client
 
     @property
@@ -449,150 +472,161 @@ class OpenAIProvider(LLMProvider):
         tool_calls_buffer: dict[int, dict[str, Any]] = {}
         input_tokens = 0
         output_tokens = 0
+        usage_reported = False
+        cache_read_tokens = 0
         text_started = False
         had_tool_calls = False
 
-        async for chunk in raw_stream:
-            choice = chunk.choices[0] if chunk.choices else None
+        try:
+            async for chunk in raw_stream:
+                choice = chunk.choices[0] if chunk.choices else None
 
-            if choice and choice.delta:
-                delta = choice.delta
+                if choice and choice.delta:
+                    delta = choice.delta
 
-                # Text content
-                if delta.content:
-                    if not text_started:
-                        yield BlockStart("text")
-                        text_started = True
-                    yield BlockDelta("text_delta", text=delta.content)
+                    # Text content
+                    if delta.content:
+                        if not text_started:
+                            yield BlockStart("text")
+                            text_started = True
+                        yield BlockDelta("text_delta", text=delta.content)
 
-                # Tool calls — incremental
-                if delta.tool_calls:
-                    if text_started:
-                        yield BlockStop()
-                        text_started = False
-                    for tc in delta.tool_calls:
-                        idx = tc.index
-                        entry = tool_calls_buffer.get(idx)
-                        if entry is None:
-                            entry = {
-                                "id": tc.id or f"call_{idx}",
-                                "name": "",
-                                "started": False,
-                                # Buffer arguments that arrive before the
-                                # name does — OpenAI *usually* sends name
-                                # first but we cannot rely on it.
-                                "pending_args": "",
-                            }
-                            tool_calls_buffer[idx] = entry
-                        if tc.id and not entry["id"]:
-                            entry["id"] = tc.id
-                        if tc.function:
-                            if tc.function.name:
-                                entry["name"] = tc.function.name
-                            # Open the tool_use block the moment we know
-                            # the name. All subsequent argument fragments
-                            # for this index flow as BlockDelta.
-                            if not entry["started"] and entry["name"]:
+                    # Tool calls — incremental
+                    if delta.tool_calls:
+                        if text_started:
+                            yield BlockStop()
+                            text_started = False
+                        for tc in delta.tool_calls:
+                            idx = tc.index
+                            entry = tool_calls_buffer.get(idx)
+                            if entry is None:
+                                entry = {
+                                    "id": tc.id or f"call_{idx}",
+                                    "name": "",
+                                    "started": False,
+                                    # Buffer arguments that arrive before the
+                                    # name does — OpenAI *usually* sends name
+                                    # first but we cannot rely on it.
+                                    "pending_args": "",
+                                }
+                                tool_calls_buffer[idx] = entry
+                            if tc.id and not entry["id"]:
+                                entry["id"] = tc.id
+                            if tc.function:
+                                if tc.function.name:
+                                    entry["name"] = tc.function.name
+                                # Open the tool_use block the moment we know
+                                # the name. All subsequent argument fragments
+                                # for this index flow as BlockDelta.
+                                if not entry["started"] and entry["name"]:
+                                    yield BlockStart(
+                                        "tool_use",
+                                        block_id=entry["id"],
+                                        tool_name=entry["name"],
+                                    )
+                                    entry["started"] = True
+                                    # Flush any arguments that arrived before
+                                    # the name did (rare but legal).
+                                    if entry["pending_args"]:
+                                        yield BlockDelta(
+                                            "input_json_delta",
+                                            partial_json=entry["pending_args"],
+                                        )
+                                        entry["pending_args"] = ""
+                                if tc.function.arguments:
+                                    if entry["started"]:
+                                        yield BlockDelta(
+                                            "input_json_delta",
+                                            partial_json=tc.function.arguments,
+                                        )
+                                    else:
+                                        entry["pending_args"] += tc.function.arguments
+
+                    # Finish
+                    if choice.finish_reason:
+                        if text_started:
+                            yield BlockStop()
+                            text_started = False
+
+                        # Close every open (or still-pending) tool block.
+                        had_tool_calls = bool(tool_calls_buffer)
+                        for entry in tool_calls_buffer.values():
+                            if not entry["started"]:
+                                # Name never arrived — emit best-effort
+                                # open + any buffered args so the caller
+                                # still sees a structurally valid block.
+                                #
+                                # 2026-05-10 — when OpenAI's API doesn't
+                                # deliver the function name before
+                                # finish_reason fires, ``entry["name"]``
+                                # is empty. Emitting tool_name="" downstream
+                                # produces "Tool" cards on the FE
+                                # post-stream (the FE humanises the empty
+                                # string to its worst fallback). Try one
+                                # last buffered-args parse to recover the
+                                # name from the arguments JSON when the
+                                # provider streamed args before name;
+                                # otherwise log loudly so the next session
+                                # is diagnosable from logs alone.
+                                recovered_name = entry.get("name") or ""
+                                if not recovered_name and entry.get("pending_args"):
+                                    try:
+                                        import json as _json
+                                        args_obj = _json.loads(
+                                            entry["pending_args"]
+                                        )
+                                        # Some agents include a ``_tool_name``
+                                        # hint in their function args as a
+                                        # belt-and-suspenders. Cheap to look.
+                                        if isinstance(args_obj, dict):
+                                            recovered_name = (
+                                                args_obj.get("_tool_name")
+                                                or ""
+                                            )
+                                    # rationale: best-effort recovery; bad JSON falls through
+                                    except Exception:
+                                        pass
+                                if not recovered_name:
+                                    # Explicit telemetry so the next "Tool"
+                                    # x N session is diagnosable from logs.
+                                    logger.warning(
+                                        "openai_tool_name_missing_at_finish",
+                                        block_id=entry.get("id"),
+                                        pending_args_len=len(
+                                            entry.get("pending_args") or ""
+                                        ),
+                                    )
                                 yield BlockStart(
                                     "tool_use",
                                     block_id=entry["id"],
-                                    tool_name=entry["name"],
+                                    tool_name=recovered_name,
                                 )
                                 entry["started"] = True
-                                # Flush any arguments that arrived before
-                                # the name did (rare but legal).
                                 if entry["pending_args"]:
                                     yield BlockDelta(
                                         "input_json_delta",
                                         partial_json=entry["pending_args"],
                                     )
                                     entry["pending_args"] = ""
-                            if tc.function.arguments:
-                                if entry["started"]:
-                                    yield BlockDelta(
-                                        "input_json_delta",
-                                        partial_json=tc.function.arguments,
-                                    )
-                                else:
-                                    entry["pending_args"] += tc.function.arguments
+                            yield BlockStop()
+                        tool_calls_buffer.clear()
 
-                # Finish
-                if choice.finish_reason:
-                    if text_started:
-                        yield BlockStop()
-                        text_started = False
+                # Usage
+                if chunk.usage:
+                    usage_reported = True
+                    input_tokens = getattr(chunk.usage, "prompt_tokens", 0) or 0
+                    output_tokens = getattr(chunk.usage, "completion_tokens", 0) or 0
+                    cache_read_tokens = int(getattr(getattr(chunk.usage, "prompt_tokens_details", None), "cached_tokens", 0) or 0)
 
-                    # Close every open (or still-pending) tool block.
-                    had_tool_calls = bool(tool_calls_buffer)
-                    for entry in tool_calls_buffer.values():
-                        if not entry["started"]:
-                            # Name never arrived — emit best-effort
-                            # open + any buffered args so the caller
-                            # still sees a structurally valid block.
-                            #
-                            # 2026-05-10 — when OpenAI's API doesn't
-                            # deliver the function name before
-                            # finish_reason fires, ``entry["name"]``
-                            # is empty. Emitting tool_name="" downstream
-                            # produces "Tool" cards on the FE
-                            # post-stream (the FE humanises the empty
-                            # string to its worst fallback). Try one
-                            # last buffered-args parse to recover the
-                            # name from the arguments JSON when the
-                            # provider streamed args before name;
-                            # otherwise log loudly so the next session
-                            # is diagnosable from logs alone.
-                            recovered_name = entry.get("name") or ""
-                            if not recovered_name and entry.get("pending_args"):
-                                try:
-                                    import json as _json
-                                    args_obj = _json.loads(
-                                        entry["pending_args"]
-                                    )
-                                    # Some agents include a ``_tool_name``
-                                    # hint in their function args as a
-                                    # belt-and-suspenders. Cheap to look.
-                                    if isinstance(args_obj, dict):
-                                        recovered_name = (
-                                            args_obj.get("_tool_name")
-                                            or ""
-                                        )
-                                # rationale: best-effort recovery; bad JSON falls through
-                                except Exception:
-                                    pass
-                            if not recovered_name:
-                                # Explicit telemetry so the next "Tool"
-                                # x N session is diagnosable from logs.
-                                logger.warning(
-                                    "openai_tool_name_missing_at_finish",
-                                    block_id=entry.get("id"),
-                                    pending_args_len=len(
-                                        entry.get("pending_args") or ""
-                                    ),
-                                )
-                            yield BlockStart(
-                                "tool_use",
-                                block_id=entry["id"],
-                                tool_name=recovered_name,
-                            )
-                            entry["started"] = True
-                            if entry["pending_args"]:
-                                yield BlockDelta(
-                                    "input_json_delta",
-                                    partial_json=entry["pending_args"],
-                                )
-                                entry["pending_args"] = ""
-                        yield BlockStop()
-                    tool_calls_buffer.clear()
+            sr = "tool_use" if had_tool_calls else "end_turn"
+            yield MessageEnd(stop_reason=sr, input_tokens=input_tokens, output_tokens=output_tokens,
+                             usage_reported=usage_reported, cache_read_tokens=cache_read_tokens,
+                             provider_request_id=getattr(getattr(raw_stream, "response", None), "headers", {}).get("x-request-id"))
 
-            # Usage
-            if chunk.usage:
-                input_tokens = getattr(chunk.usage, "prompt_tokens", 0) or 0
-                output_tokens = getattr(chunk.usage, "completion_tokens", 0) or 0
-
-        sr = "tool_use" if had_tool_calls else "end_turn"
-        yield MessageEnd(stop_reason=sr, input_tokens=input_tokens, output_tokens=output_tokens)
-
+        finally:
+            close = getattr(raw_stream, "close", None) or getattr(raw_stream, "aclose", None)
+            if close is not None:
+                await close()
 
 # =============================================================================
 # Google Gemini provider
@@ -607,7 +641,13 @@ class GoogleProvider(LLMProvider):
             settings = get_settings()
             try:
                 from google import genai
-                self._client = genai.Client(api_key=settings.google_api_key)
+                self._client = genai.Client(
+                    api_key=settings.google_api_key,
+                    http_options={
+                        "base_url": "https://generativelanguage.googleapis.com",
+                        "retry_options": {"attempts": 1},
+                    },
+                )
             except ImportError:
                 pass  # Will use REST fallback
         return self._client
@@ -638,8 +678,6 @@ class GoogleProvider(LLMProvider):
         a specific tool pick is expressed via
         ``allowed_function_names``.
         """
-        settings = get_settings()
-
         # Tier F1 — Google has no Anthropic-style cache_control
         # mechanism we use here (context caching is a separate API
         # per follow-up plan). Collapse block-list to plain string
@@ -669,13 +707,13 @@ class GoogleProvider(LLMProvider):
                     if tool_choice == "any":
                         gemini_tool_config = types.ToolConfig(
                             function_calling_config=types.FunctionCallingConfig(
-                                mode="ANY",
+                                mode=types.FunctionCallingConfigMode.ANY,
                             )
                         )
                     elif tool_choice == "auto":
                         gemini_tool_config = types.ToolConfig(
                             function_calling_config=types.FunctionCallingConfig(
-                                mode="AUTO",
+                                mode=types.FunctionCallingConfigMode.AUTO,
                             )
                         )
                     elif (
@@ -685,7 +723,7 @@ class GoogleProvider(LLMProvider):
                     ):
                         gemini_tool_config = types.ToolConfig(
                             function_calling_config=types.FunctionCallingConfig(
-                                mode="ANY",
+                                mode=types.FunctionCallingConfigMode.ANY,
                                 allowed_function_names=[tool_choice["name"]],
                             )
                         )
@@ -705,6 +743,7 @@ class GoogleProvider(LLMProvider):
 
             input_tokens = 0
             output_tokens = 0
+            usage_reported = False
             text_started = False
             had_tool_calls = False
 
@@ -735,6 +774,7 @@ class GoogleProvider(LLMProvider):
                             had_tool_calls = True
 
                 if chunk.usage_metadata:
+                    usage_reported = True
                     input_tokens = chunk.usage_metadata.prompt_token_count or 0
                     output_tokens = chunk.usage_metadata.candidates_token_count or 0
 
@@ -742,7 +782,8 @@ class GoogleProvider(LLMProvider):
                 yield BlockStop()
 
             sr = "tool_use" if had_tool_calls else "end_turn"
-            yield MessageEnd(stop_reason=sr, input_tokens=input_tokens, output_tokens=output_tokens)
+            yield MessageEnd(stop_reason=sr, input_tokens=input_tokens, output_tokens=output_tokens,
+                             usage_reported=usage_reported)
 
         except ImportError:
             # Fallback: use REST API via httpx
@@ -788,6 +829,7 @@ class GoogleProvider(LLMProvider):
 
         input_tokens = 0
         output_tokens = 0
+        usage_reported = False
         text_started = False
         had_tool_calls = False
 
@@ -844,6 +886,7 @@ class GoogleProvider(LLMProvider):
 
                     usage = data.get("usageMetadata", {})
                     if usage:
+                        usage_reported = True
                         input_tokens = usage.get("promptTokenCount", input_tokens)
                         output_tokens = usage.get("candidatesTokenCount", output_tokens)
 
@@ -851,7 +894,8 @@ class GoogleProvider(LLMProvider):
                     yield BlockStop()
 
         sr = "tool_use" if had_tool_calls else "end_turn"
-        yield MessageEnd(stop_reason=sr, input_tokens=input_tokens, output_tokens=output_tokens)
+        yield MessageEnd(stop_reason=sr, input_tokens=input_tokens, output_tokens=output_tokens,
+                         usage_reported=usage_reported)
 
 
 # =============================================================================
@@ -875,7 +919,51 @@ def get_provider(name: str) -> LLMProvider:
     return _providers[name]
 
 
-async def _validated_stream(
+async def close_llm_providers() -> None:
+    """Close and release every process-wide Assistant provider client."""
+    providers = list(_providers.values())
+    _providers.clear()
+    for provider in providers:
+        try:
+            await provider.close()
+        # One third-party cleanup failure must not prevent the remaining
+        # provider transports from being released during shutdown.
+        # rationale: shutdown cleanup is best-effort across independent providers
+        except Exception as exc:
+            logger.warning(
+                "llm_provider_close_failed",
+                provider=provider.name,
+                error=str(exc)[:200],
+            )
+
+
+def _egress_destination(provider: LLMProvider, model: ModelInfo) -> tuple[str, str, str]:
+    """Use the initialized transport, including SDK environment overrides."""
+    from cyrenza.security.ai_egress import AIEgressDeniedError, endpoint_region
+
+    if isinstance(provider, (OpenAIProvider, AnthropicProvider)):
+        client = provider._get_client()
+        endpoint = str(client.base_url)
+        name = provider.name
+        region = endpoint_region(endpoint)
+        if isinstance(provider, OpenAIProvider) and region == "global" and "generativelanguage.googleapis.com/" in endpoint:
+            name = "google"
+        if isinstance(provider, AnthropicProvider) and isinstance(getattr(client, "aws_region", None), str):
+            name = "bedrock"
+            region = client.aws_region
+            wire_model = provider.wire_model_id(model)
+            prefix = wire_model.split(".", 1)[0]
+            if prefix in {"us", "eu", "apac", "global"}:
+                region = f"cross-region:{prefix}"
+        return name, endpoint, region
+    if isinstance(provider, GoogleProvider):
+        client = provider._get_client()
+        endpoint = str(client._api_client._http_options.base_url) if client is not None else "https://generativelanguage.googleapis.com"
+        return "google", endpoint, endpoint_region(endpoint)
+    raise AIEgressDeniedError("The model transport has no verifiable egress destination")
+
+
+async def stream_model(
     provider: LLMProvider,
     model: ModelInfo,
     system_prompt: str,
@@ -886,6 +974,8 @@ async def _validated_stream(
     thinking_budget: int | None = None,
     thinking_effort: str | None = None,
     tool_choice: Any = None,
+    egress_purpose: str = "model_inference",
+    egress_data_class: str = "authorized_professional_context",
 ) -> AsyncIterator[StreamEvent]:
     """
     Start a provider stream and consume the first event to validate connectivity.
@@ -896,27 +986,100 @@ async def _validated_stream(
     to providers. When None, providers default to auto-choice. Typed as
     Any because each provider normalises it to its native shape.
     """
-    # provider.stream() is an async generator function — calling it returns
-    # an async generator object directly (no await). But handle both cases
-    # defensively in case a provider returns a coroutine wrapping an iterator.
-    result = provider.stream(
-        model, system_prompt, messages, tools, temperature, max_tokens,
+    from cyrenza.security.ai_egress import LOCAL_ENVIRONMENTS, authorize_ai_egress
+
+    settings = get_settings()
+    actual_provider, endpoint, region = (
+        (provider.name, "", "local") if settings.environment in LOCAL_ENVIRONMENTS
+        else _egress_destination(provider, model)
+    )
+    decision = authorize_ai_egress(
+        provider=actual_provider,
+        purpose=egress_purpose,
+        data_class=egress_data_class,
+        endpoint=endpoint,
+        region=region,
+    )
+
+    from cyrenza.llm.usage import begin_attempt, finish_attempt
+    from cyrenza.security.model_release import authorize_model_release
+
+    wire_model_id = provider.wire_model_id(model) if isinstance(provider, AnthropicProvider) else model.model_id
+    decision = await authorize_model_release(decision, wire_model_id)
+    attempt = await begin_attempt(decision, wire_model_id, reservation_units={
+        "input_tokens":model.context_window, "cache_read_tokens":model.context_window,
+        "cache_write_tokens":model.context_window, "output_tokens":model.max_output_tokens, "requests":1,
+    })
+    usage = None
+    provider_request_id = None
+
+    async def settle(state: str) -> None:
+        try:
+            await finish_attempt(attempt, state=state, usage=usage, provider_request_id=provider_request_id)
+        # rationale: after dispatch, any settlement failure must preserve the
+        # pending receipt and must never cause another billable provider call.
+        except Exception as exc:
+            # The durable started receipt survives for reconciliation. Never
+            # retry the provider just because settlement failed after dispatch.
+            logger.error("provider_receipt_unsettled", attempt_id=getattr(attempt, "id", None), error_type=type(exc).__name__)
+
+    def observe(event: StreamEvent) -> None:
+        nonlocal usage, provider_request_id
+        if isinstance(event, MessageEnd):
+            provider_request_id = event.provider_request_id
+        if isinstance(event, MessageEnd) and event.usage_reported:
+            usage = {key: getattr(event, key) for key in (
+                "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens",
+            )}
+
+    async def close_events() -> None:
+        close = getattr(event_iter, "aclose", None)
+        if close is not None:
+            await close()
+
+    # LLMProvider.stream has one contract: an async iterator. Keeping this
+    # explicit prevents coroutine/iterator ambiguity at every call site.
+    event_iter = provider.stream(
+        model=model, system_prompt=system_prompt, messages=messages,
+        tools=tools, temperature=temperature, max_tokens=max_tokens,
         thinking_budget=thinking_budget, thinking_effort=thinking_effort,
         tool_choice=tool_choice,
     )
-    if hasattr(result, "__anext__"):
-        event_iter: AsyncIterator[StreamEvent] = result  # type: ignore[assignment]
-    else:
-        event_iter = await result  # type: ignore[misc]
 
     # Timeout on first event — prevents a hanging provider from blocking indefinitely
-    async with asyncio.timeout(30):
-        first_event = await event_iter.__anext__()  # Actually connects; raises on failure
+    try:
+        async with asyncio.timeout(30):
+            first_event = await event_iter.__anext__()
+        observe(first_event)
+        if isinstance(first_event, MessageEnd):
+            await settle("completed")
+    except BaseException as exc:
+        await settle("interrupted" if isinstance(exc, asyncio.CancelledError) else "failed")
+        await close_events()
+        raise
 
     async def _chained() -> AsyncIterator[StreamEvent]:
-        yield first_event
-        async for ev in event_iter:
-            yield ev
+        state = "interrupted"
+        ended = isinstance(first_event, MessageEnd)
+        try:
+            yield first_event
+            async for ev in event_iter:
+                observe(ev)
+                ended = ended or isinstance(ev, MessageEnd)
+                if isinstance(ev, MessageEnd):
+                    await settle("completed")
+                yield ev
+            state = "completed" if ended else "interrupted"
+        # rationale: normalize any adapter failure into a failed attempt while
+        # preserving its original exception for the Assistant recovery path.
+        except Exception:
+            state = "failed"
+            raise
+        finally:
+            try:
+                await close_events()
+            finally:
+                await settle(state)
 
     return _chained()
 
@@ -931,6 +1094,8 @@ async def stream_with_fallback(
     thinking_budget: int | None = None,
     thinking_effort: str | None = None,
     tool_choice: Any = None,
+    egress_purpose: str = "model_inference",
+    egress_data_class: str = "authorized_professional_context",
 ) -> tuple[AsyncIterator[StreamEvent], ModelInfo, str]:
     """
     Stream from the primary provider with automatic fallback.
@@ -941,15 +1106,14 @@ async def stream_with_fallback(
     ``"auto"``, ``"any"``, or ``{"type": "tool", "name": "..."}``.
     Non-Anthropic providers map these to their native shape.
     """
-    # Phase 0.5 R2 — while Anthropic/Google are billing-dead, route a
-    # dead-provider model to its live OpenAI equivalent at call time so no
-    # request tries a dead provider as primary (many specs, incl. all 35
-    # reviewer YAMLs, hardcode claude ids). get_model stays a pure lookup,
-    # so pricing/tokenizer/eval keep the real model identity.
+    # Explicit deployment mapping is followed by per-attempt release and
+    # egress authorization, including every fallback model.
     from cyrenza.llm.registry import live_equivalent_model
+    from cyrenza.llm.usage import ProviderAccountingUnavailableError
     from cyrenza.observability.circuit_breaker import CircuitOpenError, get_breaker
     from cyrenza.observability.metrics import record_provider_error, record_provider_fallback
     from cyrenza.observability.tracing import start_span as _start_span
+    from cyrenza.security.ai_egress import AIEgressDeniedError
 
     model = live_equivalent_model(model)
 
@@ -977,20 +1141,35 @@ async def stream_with_fallback(
         _llm_span.set_attribute("cyrenza.active_model_id", model_id)
         _llm_span.set_attribute("cyrenza.outcome", outcome)
 
+    egress_denials: list[str] = []
+    provider_failure_seen = False
     try:
         try:
             events = await breaker.call(
-                _validated_stream, provider, model, system_prompt, messages, tools,
+                stream_model, provider, model, system_prompt, messages, tools,
                 temperature, max_tokens, thinking_budget=thinking_budget,
                 thinking_effort=thinking_effort, tool_choice=tool_choice,
+                egress_purpose=egress_purpose,
+                egress_data_class=egress_data_class,
             )
             _set_active(model.provider, model.model_id, "primary")
             return events, model, model.provider
+        except ProviderAccountingUnavailableError:
+            raise
+        except AIEgressDeniedError:
+            egress_denials.append(model.provider)
+            logger.warning(
+                "provider_egress_denied",
+                provider=model.provider,
+                model=model.model_id,
+            )
         except CircuitOpenError:
+            provider_failure_seen = True
             logger.warning("circuit_open_skipping_retries", provider=model.provider)
             # Skip retries — go straight to fallback chain
         # rationale: provider error surfaced to the fallback chain; catch-all is the last stop before AllProvidersFailedError
         except Exception as primary_error:
+            provider_failure_seen = True
             record_provider_error(model.provider)
             logger.warning("primary_provider_failed", provider=model.provider,
                             error=str(primary_error))
@@ -1002,13 +1181,20 @@ async def stream_with_fallback(
                 await asyncio.sleep(delay)
                 try:
                     events = await breaker.call(
-                        _validated_stream, provider, model, system_prompt, messages,
+                        stream_model, provider, model, system_prompt, messages,
                         tools, temperature, max_tokens, thinking_budget=thinking_budget,
                         thinking_effort=thinking_effort, tool_choice=tool_choice,
+                        egress_purpose=egress_purpose,
+                        egress_data_class=egress_data_class,
                     )
                     logger.info("retry_succeeded", attempt=attempt + 1, delay_s=delay)
                     _set_active(model.provider, model.model_id, "retry")
                     return events, model, model.provider
+                except ProviderAccountingUnavailableError:
+                    raise
+                except AIEgressDeniedError:
+                    egress_denials.append(model.provider)
+                    break
                 except CircuitOpenError:
                     break  # Circuit opened during retries — fall through to fallback
                 # rationale: provider error surfaced to the fallback chain; catch-all is the last stop before AllProvidersFailedError
@@ -1042,24 +1228,44 @@ async def stream_with_fallback(
                 )
                 record_provider_fallback(model.provider, fallback_model.provider)
                 events = await fb_breaker.call(
-                    _validated_stream, fb_provider, fallback_model, system_prompt,
+                    stream_model, fb_provider, fallback_model, system_prompt,
                     messages, tools, temperature, max_tokens,
                     thinking_budget=thinking_budget if fallback_model.supports_thinking else None,
                     thinking_effort=thinking_effort if fallback_model.supports_thinking else None,
                     tool_choice=tool_choice,
+                    egress_purpose=egress_purpose,
+                    egress_data_class=egress_data_class,
                 )
                 _set_active(fallback_model.provider, fallback_model.model_id, "fallback")
                 return events, fallback_model, fallback_model.provider
+            except ProviderAccountingUnavailableError:
+                raise
             except CircuitOpenError:
+                provider_failure_seen = True
                 logger.warning("fallback_circuit_open", provider=fallback_model.provider)
+                continue
+            except AIEgressDeniedError:
+                egress_denials.append(fallback_model.provider)
+                logger.warning(
+                    "provider_egress_denied",
+                    provider=fallback_model.provider,
+                    model=fallback_model.model_id,
+                )
                 continue
             # rationale: provider error surfaced to the fallback chain; catch-all is the last stop before AllProvidersFailedError
             except Exception as fb_error:
+                provider_failure_seen = True
                 record_provider_error(fallback_model.provider)
                 logger.warning("fallback_failed", provider=fallback_model.provider,
                                error=str(fb_error))
                 continue
 
+        if egress_denials and not provider_failure_seen:
+            _set_active("", "", "egress_denied")
+            raise AIEgressDeniedError(
+                "No configured model provider is approved for this firm's "
+                "current data class and region"
+            )
         # All providers failed — loop exhausted without returning
         _set_active("", "", "all_providers_failed")
         from cyrenza.exceptions import AllProvidersFailedError

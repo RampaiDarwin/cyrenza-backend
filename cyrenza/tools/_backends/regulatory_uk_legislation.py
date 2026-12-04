@@ -116,9 +116,9 @@ async def _search_legislation_gov_uk(
     # is upstream-trusted but the feed is fetched over HTTPS from a public
     # surface — a CDN compromise or BGP hijack could plant hostile XML.
     try:
-        import defusedxml.ElementTree as ET
+        from defusedxml import ElementTree
 
-        root = ET.fromstring(atom_xml)
+        root = ElementTree.fromstring(atom_xml)
     # rationale: malformed XML from upstream surfaces as typed PROVIDER error
     except Exception as exc:
         logger.warning("legislation_gov_uk_parse_failed", error=str(exc)[:200])

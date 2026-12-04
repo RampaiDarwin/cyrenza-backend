@@ -1,15 +1,8 @@
-"""R2 — per-artifact-type reviewer tier map.
+"""Per-artifact-type reviewer model-tier map.
 
-Pre-R2, every artifact was reviewed at ``expert`` (Opus) regardless
-of stakes. For most artifact types Sonnet-grade review is sufficient;
-Opus pays for subtlety we don't need on memos and summaries.
-
-The map below pins a small set of high-stakes artifact types to
-``expert`` (Opus) and defaults everything else to ``advanced``
-(Sonnet). Unknown types fall back to ``advanced`` — the safe floor
-(cheaper, still a high-quality reviewer). New types must be
-explicitly added to the pin list; defaulting to expert would put the
-cost back where R2 removed it.
+High-stakes CRE work products are pinned to ``expert``; other types
+default to ``advanced``. New types must be reviewed explicitly before
+being added to the expert list.
 
 The map can be overridden at runtime via the ``reviewer_tier_map``
 setting (JSON), which ops can patch without a deploy if a specific
@@ -29,19 +22,14 @@ logger = structlog.get_logger(__name__)
 # Pinned high-stakes types — these keep Opus-tier review because the
 # subtlety cost is worth it. Everything else defaults to ``advanced``.
 REVIEWER_TIER_BY_TYPE: Final[dict[str, str]] = {
-    "cma": "expert",
-    "contract": "expert",
-    "contract_review": "expert",
-    "investment_memo": "expert",
+    "cre_valuation": "expert",
     "due_diligence": "expert",
-    "financial_analysis": "expert",
-    "legal_memo": "expert",
-    # 2026-07-02 — in lockstep with the R3 synthesis pins (the symmetry gate
-    # enforces it): the deliverables a bank committee / IC signs get expert
-    # review as well as expert synthesis.
     "credit_memo": "expert",
     "cre_investment_memo": "expert",
     "credit_analysis": "expert",
+    "underwriting_memo": "expert",
+    "valuation": "expert",
+    "lease_abstract": "expert",
 }
 
 DEFAULT_REVIEWER_TIER: Final[str] = "advanced"

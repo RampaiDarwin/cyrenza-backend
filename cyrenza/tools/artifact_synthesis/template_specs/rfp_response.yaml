@@ -1,75 +1,53 @@
 id: rfp_response
-name: RFP Response
+name: CRE RFP Response
 guidance: >-
-  Commercial response document. Every RFP question must be answered —
-  use the findings `extras.questions` bucket. Pricing must be specific
-  (not "competitive"). References section includes at least 3
-  named client references relevant to the scope.
-vertical: consulting
-sub_domain: Business Development
+  Lender, broker, investor, or service-provider RFP response for a commercial
+  real estate mandate. Must answer the mandate directly and evidence relevant
+  execution experience.
+vertical: commercial_real_estate
+sub_domain: Capital Markets / Advisory
 region: global
 aliases:
   - "rfp response"
-  - "request for proposal response"
-  - "rfp reply"
-  - "tender response"
-  - "proposal response"
+  - "cre rfp response"
+  - "lender rfp response"
+  - "broker rfp response"
 document_dna: >-
-  Voice and conventions of an RFP response:
-  (1) EVERY RFP question is answered — none skipped — drawing on the supplied
-  questions bucket.
-  (2) Pricing is SPECIFIC, never "competitive" or "to be determined".
-  (3) The proposed solution maps directly to the buyer's stated requirements,
-  point for point.
-  (4) Includes at least three NAMED, relevant client references and an
-  implementation plan with a timeline.
-  (5) States assumptions and exceptions honestly; addresses compliance / risk;
-  persuasive but precise.
+  Voice and conventions of a CRE RFP response: direct response to scope,
+  concise qualifications, named team, relevant transaction evidence,
+  execution plan, timeline, fee basis, and clear assumptions/exclusions.
 required_inputs:
-  - The RFP and its questions
-  - The scope / requirements
-  - The pricing model
-  - The solution / approach
-  - References
-  - The team and any assumptions / exceptions
+  - RFP scope
+  - Property or portfolio description
+  - Requested services or financing terms
+  - Relevant track record
+  - Proposed team
 sections:
-  - heading: Cover Letter
-    min_words: 240
+  - heading: Executive Response
+    min_words: 220
     required: true
-    guidance: Addressed response letter; positioning statement; signer.
-  - heading: Executive Summary
-    min_words: 360
+    guidance: Direct answer to the mandate and why the team is suitable.
+  - heading: Understanding of the Assignment
+    min_words: 260
     required: true
-    guidance: Understanding of need, proposed approach, differentiators, commercial shape.
-  - heading: Company Overview
-    min_words: 360
-    required: true
-    guidance: Business, size, geography, relevant experience, certifications.
-  - heading: Proposed Solution and Approach
-    min_words: 700
-    required: true
-    guidance: Solution architecture, methodology, quality approach, assumptions.
-  - heading: Implementation Plan and Timeline
-    min_words: 440
-    required: true
-    guidance: Phases, milestones, resource profile, critical path, transition-in.
-  - heading: Pricing and Commercial Terms
-    min_words: 380
-    required: true
-    guidance: Pricing model, rate card, assumptions, payment terms, change-request mechanism.
-  - heading: Service Levels and Support
+    guidance: Property, objectives, constraints, stakeholders, and success criteria.
+  - heading: Proposed Approach
     min_words: 320
     required: true
-    guidance: SLAs, support model, escalation path, continuous improvement.
-  - heading: References and Case Studies
-    min_words: 360
+    guidance: Delivery approach, deliverables, process, and decision checkpoints.
+  - heading: Relevant Experience
+    min_words: 300
     required: true
-    guidance: 2-3 case studies matching the scope; client references with permissions.
-  - heading: Risk Management and Compliance
-    min_words: 280
+    guidance: Comparable CRE mandates, transaction evidence, and outcomes.
+  - heading: Team and Roles
+    min_words: 220
     required: true
-    guidance: Risk framework, compliance posture, certifications, audit rights.
+    guidance: Named team members, responsibilities, and escalation path.
+  - heading: Timeline and Fees
+    min_words: 220
+    required: true
+    guidance: Milestones, cadence, fee basis, expenses, and assumptions.
   - heading: Assumptions and Exceptions
-    min_words: 240
+    min_words: 180
     required: true
-    guidance: Assumptions made; RFP terms excepted or requested to modify.
+    guidance: Open items, dependencies, exclusions, and required client inputs.

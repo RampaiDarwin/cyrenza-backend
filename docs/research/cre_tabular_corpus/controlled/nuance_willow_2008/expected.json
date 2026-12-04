@@ -1,0 +1,25 @@
+{
+  "schema_version": "controlled-reconciliation-truth-v1",
+  "source_kind": "controlled_mixed",
+  "effective_date": "2008-09-30",
+  "counts_as_production_evidence": false,
+  "construction_note": "The lease is an authentic SEC filing. The rent roll is a Cyrenza-created input containing deliberate rent and expiry discrepancies.",
+  "subjects": [
+    {
+      "tenant": "Nuance Communications, Inc.",
+      "premises": "1380 Willow Road, Menlo Park, CA 94025",
+      "rentable_area_sf": 33972,
+      "rent_roll_monthly_base_rent_usd": 31387.0,
+      "contractual_monthly_base_rent_usd": 32328.0,
+      "monthly_rent_variance_usd": -941.0,
+      "rent_roll_expiry": "2009-06-30",
+      "contractual_expiry": "2009-08-14",
+      "expiry_variance_days": -45,
+      "controlling_source_id": "sec-nuance-willow-base-lease-2004",
+      "expected_attention": [
+        "Monthly base rent differs from the supplied lease schedule.",
+        "Lease expiry differs from the supplied lease term."
+      ]
+    }
+  ]
+}

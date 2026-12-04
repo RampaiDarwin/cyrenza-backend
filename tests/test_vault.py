@@ -15,9 +15,10 @@ from cyrenza.models import VaultFileRow
 
 class TestVaultStorage:
     @pytest.mark.asyncio
-    async def test_store_file_local(self, db_session):
+    async def test_store_file_local(self, db_session, seed_storage_identity):
         """Test storing a file to local filesystem."""
         from cyrenza.vault.storage import store_file
+        await seed_storage_identity(db_session, tenant_id="test-tenant", user_id="test-user", workspace_id="test-ws")
 
         with tempfile.TemporaryDirectory() as tmpdir:
             with patch("cyrenza.vault.storage.get_settings") as mock_settings:
@@ -89,6 +90,19 @@ class TestVaultStorage:
         assert EXTENSION_TO_TYPE[".json"] == "json"
         assert EXTENSION_TO_TYPE[".png"] == "image"
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("backend", ["gcs", "s3"])
+    async def test_cloud_artifact_keeps_authenticated_download_boundary(self, backend):
+        from cyrenza.vault.storage import store_artifact
+
+        with patch("cyrenza.vault.storage.get_settings") as settings, \
+             patch(f"cyrenza.vault.storage._store_{backend}", new_callable=AsyncMock) as write:
+            settings.return_value.storage_backend = backend
+            path, url = await store_artifact("saved-document", "comparison.docx", b"controlled", "tenant")
+        write.assert_awaited_once_with(path, b"controlled", settings.return_value)
+        assert path == "artifacts/tenant/saved-document/comparison.docx"
+        assert url == "/v1/artifacts/saved-document/download"
+
 
 class TestVaultReader:
     @pytest.mark.asyncio
@@ -98,8 +112,14 @@ class TestVaultReader:
 
         content = b"This is a test document.\n\nIt has multiple paragraphs."
 
-        with patch("cyrenza.vault.storage.read_file_bytes", new_callable=AsyncMock) as mock_read:
-            mock_read.return_value = content
+        from cyrenza.vault.parser_boundary import IsolatedTextResult
+        with patch(
+            "cyrenza.vault.parser_boundary.extract_text_isolated",
+            new=AsyncMock(return_value=IsolatedTextResult(
+                text=content.decode(), extraction_method="digital",
+                ocr_used=False, pages=(),
+            )),
+        ):
 
             text = await read_file_content("vault/test/doc.txt", "txt")
             assert "test document" in text
@@ -112,8 +132,14 @@ class TestVaultReader:
 
         csv_content = b"Name,Revenue,EBITDA\nCompA,100M,12M\nCompB,85M,10M"
 
-        with patch("cyrenza.vault.storage.read_file_bytes", new_callable=AsyncMock) as mock_read:
-            mock_read.return_value = csv_content
+        from cyrenza.vault.parser_boundary import IsolatedTextResult
+        with patch(
+            "cyrenza.vault.parser_boundary.extract_text_isolated",
+            new=AsyncMock(return_value=IsolatedTextResult(
+                text=csv_content.decode(), extraction_method="digital",
+                ocr_used=False, pages=(),
+            )),
+        ):
 
             text = await read_file_content("vault/test/data.csv", "csv")
             assert "CompA" in text
@@ -124,10 +150,15 @@ class TestVaultReader:
         """Test table extraction from CSV."""
         from cyrenza.vault.reader import extract_tables_from_file
 
-        csv_content = b"Metric,FY23,FY24\nRevenue,85M,92M\nEBITDA,12M,14M"
-
-        with patch("cyrenza.vault.storage.read_file_bytes", new_callable=AsyncMock) as mock_read:
-            mock_read.return_value = csv_content
+        with patch(
+            "cyrenza.vault.parser_boundary.extract_quality_isolated",
+            new=AsyncMock(return_value={
+                "tables": [{
+                    "headers": ["Metric", "FY23", "FY24"],
+                    "rows": [["Revenue", "85M", "92M"], ["EBITDA", "12M", "14M"]],
+                }],
+            }),
+        ):
 
             tables = await extract_tables_from_file("vault/test/data.csv", "csv")
             assert len(tables) == 1

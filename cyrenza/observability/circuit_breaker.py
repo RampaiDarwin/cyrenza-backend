@@ -99,6 +99,12 @@ class AsyncCircuitBreaker:
             result = await coro_func(*args, **kwargs)
             await self._on_success()
             return result
+        except (PermissionError, asyncio.CancelledError):
+            # A caller's authorization or cancellation is not provider health.
+            async with self._lock:
+                if self._state == CircuitState.HALF_OPEN:
+                    self._half_open_calls = max(0, self._half_open_calls - 1)
+            raise
         # rationale: breaker state machine guard; defaults to OPEN on any internal error
         except Exception:
             await self._on_failure()

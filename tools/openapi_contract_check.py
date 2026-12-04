@@ -29,7 +29,7 @@ LOCK_PATH = REPO_ROOT / "docs" / "api" / "openapi.lock.sha256"
 
 
 def _generate_spec() -> tuple[str, str]:
-    """Build the canonical spec text + its SHA-256."""
+    """Build readable spec text and the canonical compact-spec SHA-256."""
     sys.path.insert(0, str(REPO_ROOT))
     from cyrenza.app import create_app
 
@@ -38,9 +38,10 @@ def _generate_spec() -> tuple[str, str]:
     # ``servers`` and a few transient fields drift between local and CI;
     # strip before hashing.
     spec.pop("servers", None)
-    canonical = json.dumps(spec, indent=2, sort_keys=True)
+    readable = json.dumps(spec, indent=2, sort_keys=True)
+    canonical = json.dumps(spec, sort_keys=True, separators=(",", ":"))
     sha = hashlib.sha256(canonical.encode()).hexdigest()
-    return canonical, sha
+    return readable, sha
 
 
 def _read_lock() -> str | None:

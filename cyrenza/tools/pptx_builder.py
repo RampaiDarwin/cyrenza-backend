@@ -145,7 +145,7 @@ def _table_set_text_to_shape(table: Any) -> None:
                 tf = cell.text_frame
                 tf.word_wrap = True
                 try:
-                    tf.auto_size = MSO_AUTO_SIZE.TEXT_TO_SHAPE
+                    tf.auto_size = MSO_AUTO_SIZE.SHAPE_TO_FIT_TEXT
                 # rationale: auto-size is best-effort — some PPTX
                 # renderers don't honour the attr, fall back to
                 # word_wrap-only behavior.
@@ -277,8 +277,8 @@ class PPTXBuilder:
         """Cover slide — brand bar, large title, optional subtitle, author/date.
         Logo centered beneath the title when available."""
         slide = self._add_slide(kind="cover", layout=self._blank_layout())
-        SW, SH = self.SW, self.SH
-        Inches, Pt = self._Inches, self._Pt
+        SW, SH = self.SW, self.SH  # noqa: N806
+        Inches, Pt = self._Inches, self._Pt  # noqa: N806
 
         # Full-slide colored top band.
         self._rect(slide, 0, 0, SW, Inches(2.8), self.primary_rgb)
@@ -345,7 +345,7 @@ class PPTXBuilder:
         """Table of contents slide."""
         slide = self._add_slide(kind="toc", layout=self._blank_layout())
         self._branded_chrome(slide, title="Contents", render_footer=True)
-        Inches, Pt = self._Inches, self._Pt
+        Inches, Pt = self._Inches, self._Pt  # noqa: N806
 
         tb = slide.shapes.add_textbox(
             self.MARGIN, self.BODY_TOP, self.CW, self.SH - self.BODY_TOP - Inches(0.75),
@@ -366,8 +366,8 @@ class PPTXBuilder:
         subsequent footers."""
         self._current_section = section_name
         slide = self._add_slide(kind="divider", layout=self._blank_layout())
-        SW, SH = self.SW, self.SH
-        Inches, Pt = self._Inches, self._Pt
+        SW, SH = self.SW, self.SH  # noqa: N806
+        Inches, Pt = self._Inches, self._Pt  # noqa: N806
 
         # Paint the whole slide with primary color.
         self._rect(slide, 0, 0, SW, SH, self.primary_rgb)
@@ -473,7 +473,7 @@ class PPTXBuilder:
         (e.g. complex chart types we don't expose here, or rendered
         screenshots from another system).
         """
-        Inches, Pt = self._Inches, self._Pt
+        Inches, Pt = self._Inches, self._Pt  # noqa: N806
         try:
             from pptx.chart.data import CategoryChartData
             from pptx.enum.chart import XL_CHART_TYPE
@@ -552,12 +552,12 @@ class PPTXBuilder:
         notes: str = "",
     ) -> None:
         """Embed a chart image full-slide with a caption."""
-        Inches, Pt = self._Inches, self._Pt
+        Inches, Pt = self._Inches, self._Pt  # noqa: N806
         slide = self._add_slide(kind="chart", layout=self._blank_layout())
         self._branded_chrome(slide, title=heading, render_footer=True)
 
         try:
-            pic = slide.shapes.add_picture(
+            slide.shapes.add_picture(
                 io.BytesIO(image_bytes),
                 self.MARGIN,
                 self.BODY_TOP,
@@ -595,7 +595,7 @@ class PPTXBuilder:
         notes: str = "",
     ) -> None:
         """Two-column layout."""
-        Inches = self._Inches
+        Inches = self._Inches  # noqa: N806
         slide = self._add_slide(kind="split", layout=self._blank_layout())
         self._branded_chrome(slide, title=heading, render_footer=True)
 
@@ -653,7 +653,7 @@ class PPTXBuilder:
         can scan the fact list during Q&A."""
         if not facts:
             return
-        Inches, Pt = self._Inches, self._Pt
+        Inches, Pt = self._Inches, self._Pt  # noqa: N806
         slide = self._add_slide(
             kind="content", layout=self._blank_layout(),
         )
@@ -699,7 +699,7 @@ class PPTXBuilder:
         if not vault_entries:
             return
         # Single-column vault-only Sources slide.
-        Inches, Pt = self._Inches, self._Pt
+        Inches, Pt = self._Inches, self._Pt  # noqa: N806
         slide = self._add_slide(
             kind="content", layout=self._blank_layout(),
         )
@@ -731,7 +731,7 @@ class PPTXBuilder:
         no-op."""
         if not entries:
             return
-        Inches, Pt = self._Inches, self._Pt
+        Inches, Pt = self._Inches, self._Pt  # noqa: N806
         slide = self._add_slide(
             kind="content", layout=self._blank_layout(),
         )
@@ -773,7 +773,7 @@ class PPTXBuilder:
         — {duration_ms}ms — confidence {0.83}``. Empty list is a no-op."""
         if not entries:
             return
-        Inches, Pt = self._Inches, self._Pt
+        Inches, Pt = self._Inches, self._Pt  # noqa: N806
         slide = self._add_slide(
             kind="content", layout=self._blank_layout(),
         )
@@ -804,7 +804,7 @@ class PPTXBuilder:
         termination."""
         if not recommendations:
             return
-        Inches, Pt = self._Inches, self._Pt
+        Inches, Pt = self._Inches, self._Pt  # noqa: N806
         slide = self._add_slide(
             kind="content", layout=self._blank_layout(),
         )
@@ -859,6 +859,9 @@ class PPTXBuilder:
     def _load_presentation(self, master_bytes: bytes | None):
         from pptx import Presentation
 
+        if master_bytes is None:
+            candidate = self.branding.get("_master_pptx_bytes")
+            master_bytes = candidate if isinstance(candidate, bytes) else None
         if master_bytes:
             try:
                 return Presentation(io.BytesIO(master_bytes))
@@ -914,7 +917,7 @@ class PPTXBuilder:
     def _branded_chrome(self, slide, *, title: str, render_footer: bool) -> None:
         """Apply the common skeleton to a non-cover slide: title bar, logo,
         (page-number placeholder handled in _finalize_footers)."""
-        Inches, Pt = self._Inches, self._Pt
+        Inches, Pt = self._Inches, self._Pt  # noqa: N806
 
         # Title bar — colored rectangle + title text.
         self._rect(slide, 0, 0, self.SW, self.TITLE_BAR_H, self.primary_rgb)
@@ -942,10 +945,10 @@ class PPTXBuilder:
     def _render_logo(self, slide) -> None:
         if not self._logo_bytes:
             return
-        Inches = self._Inches
+        Inches = self._Inches  # noqa: N806
         try:
-            LOGO_H = Inches(0.5)
-            LOGO_PAD = Inches(0.3)
+            LOGO_H = Inches(0.5)  # noqa: N806
+            LOGO_PAD = Inches(0.3)  # noqa: N806
             # Placeholder width; python-pptx respects aspect ratio when only height is given.
             pic = slide.shapes.add_picture(
                 io.BytesIO(self._logo_bytes),
@@ -962,7 +965,7 @@ class PPTXBuilder:
     def _render_footer(self, slide, *, page_token: str) -> None:
         """Write the footer with a `{page_token}` placeholder we replace at
         finalize time once the total slide count is known."""
-        Inches, Pt = self._Inches, self._Pt
+        Inches, Pt = self._Inches, self._Pt  # noqa: N806
         tb = slide.shapes.add_textbox(
             Inches(0.5),
             self.SH - Inches(0.4),
@@ -1011,6 +1014,9 @@ class PPTXBuilder:
 
     def _resolve_logo(self) -> bytes | None:
         """Fetch the branding logo once; cache across instances."""
+        embedded = (self.branding or {}).get("_logo_bytes")
+        if isinstance(embedded, bytes):
+            return embedded
         url = (self.branding or {}).get("logo_url")
         if not url:
             return None
@@ -1025,7 +1031,6 @@ class PPTXBuilder:
         """Fetch bytes for a logo or master reference. Accepts:
           * http(s)://...
           * vault://{file_id}
-          * local filesystem paths (tests)
         Returns None on any failure — callers must tolerate a missing asset.
         """
         if not url:
@@ -1035,11 +1040,6 @@ class PPTXBuilder:
                 return self._fetch_vault(url[len("vault://"):])
             if url.startswith(("http://", "https://")):
                 return self._fetch_http(url)
-            # Local path (tests + dev).
-            from pathlib import Path
-            p = Path(url)
-            if p.exists() and p.is_file():
-                return p.read_bytes()
             return None
         # rationale: rendering best-effort; partial slide content beats no deliverable
         except Exception as e:
@@ -1048,37 +1048,18 @@ class PPTXBuilder:
 
     def _fetch_http(self, url: str) -> bytes | None:
         try:
-            import httpx
+            from cyrenza.security.external_assets import fetch_external_asset
 
-            with httpx.Client(timeout=3.0) as client:
-                resp = client.get(url)
-                if resp.status_code == 200:
-                    return resp.content
-                logger.warning(
-                    "pptx_asset_http_status",
-                    url=url[:120], status=resp.status_code,
-                )
-                return None
+            return fetch_external_asset(url)
         # rationale: rendering best-effort; partial slide content beats no deliverable
         except Exception as e:
             logger.warning("pptx_asset_http_error", url=url[:120], error=str(e))
             return None
 
     def _fetch_vault(self, file_id: str) -> bytes | None:
-        """Pull raw bytes for a vault file by id. Best-effort — returns None if
-        vault is unavailable or the id is unknown."""
-        try:
-            from cyrenza.vault.storage import read_file_bytes
-
-            # read_file_bytes accepts a storage_path. We can't easily resolve
-            # file_id → storage_path without a DB session here. The intended
-            # usage is `vault://<storage_path>` — callers that want file_id
-            # resolution should pre-resolve in the tool layer. Accept both.
-            return read_file_bytes(file_id)
-        # rationale: rendering best-effort; partial slide content beats no deliverable
-        except Exception as e:
-            logger.warning("pptx_asset_vault_error", ref=file_id[:120], error=str(e))
-            return None
+        """Vault assets must be pre-resolved by the async branding boundary."""
+        logger.warning("pptx_vault_asset_not_preresolved", ref=file_id[:120])
+        return None
 
     # -------------------------------------------------------------------
     # Markdown body rendering
@@ -1174,7 +1155,7 @@ class PPTXBuilder:
         """
         if not rows:
             return
-        Inches, Pt = self._Inches, self._Pt
+        Inches, Pt = self._Inches, self._Pt  # noqa: N806
         ncols = max(len(r) for r in rows)
         nrows = len(rows)
         # Python-pptx requires a rectangular table — pad short rows.
@@ -1240,7 +1221,7 @@ class PPTXBuilder:
     def _fmt_runs(self, para, text: str, *, size: int = 14, bold: bool = False) -> None:
         """Add inline-markdown-formatted runs to a paragraph."""
         last = 0
-        Pt = self._Pt
+        Pt = self._Pt  # noqa: N806
         for m in _INLINE.finditer(text):
             if m.start() > last:
                 r = para.add_run()

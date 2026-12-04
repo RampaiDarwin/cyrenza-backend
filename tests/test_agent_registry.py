@@ -4,6 +4,8 @@ AgentRegistry tests — load YAMLs, lookup, filtering, archetype defaults.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import yaml
 
 from cyrenza.agents.registry import ARCHETYPE_DEFAULTS, AgentRegistry
@@ -29,6 +31,16 @@ def _base_agent(**overrides) -> dict:
 
 
 class TestLoadAndCount:
+    def test_canonical_assistant_explicitly_enables_supported_reasoning(self):
+        definitions = Path(__file__).resolve().parents[1] / "cyrenza/agents/definitions"
+        reg = AgentRegistry(str(definitions))
+        reg.load()
+        assistants = reg.get_for_tenant()
+        assert [agent.agent_id for agent in assistants] == ["assistant"]
+        # Raw runtime configuration and validated defaults must not disagree.
+        assert assistants[0].spec["model"]["capability_tier"] == "advanced"
+        assert assistants[0].spec["model"]["thinking"] is True
+
     def test_loads_valid_yaml(self, tmp_path):
         _write_agent_yaml(tmp_path, "a.yaml", _base_agent())
         reg = AgentRegistry(str(tmp_path))
@@ -117,53 +129,20 @@ class TestGetByIndustry:
 
 
 class TestGetForTenant:
-    def test_filters_by_enabled_industries(self, tmp_path):
-        _write_agent_yaml(tmp_path, "f.yaml", _base_agent(
-            agent_id="fin-agent", industry="finance",
+    def test_returns_only_cre_skills(self, tmp_path):
+        _write_agent_yaml(tmp_path, "cre.yaml", _base_agent(
+            agent_id="cre-agent", industry="commercial_real_estate",
         ))
-        _write_agent_yaml(tmp_path, "l.yaml", _base_agent(
-            agent_id="legal-agent", industry="legal",
+        _write_agent_yaml(tmp_path, "internal.yaml", _base_agent(
+            agent_id="reviewer", industry="_system",
         ))
 
         reg = AgentRegistry(str(tmp_path))
         reg.load()
 
-        result = reg.get_for_tenant(enabled_industries=["finance"])
+        result = reg.get_for_tenant()
         assert len(result) == 1
-        assert result[0].agent_id == "fin-agent"
-
-    def test_excludes_disabled_agents(self, tmp_path):
-        _write_agent_yaml(tmp_path, "a.yaml", _base_agent(
-            agent_id="keep-me", industry="finance",
-        ))
-        _write_agent_yaml(tmp_path, "b.yaml", _base_agent(
-            agent_id="drop-me", industry="finance",
-        ))
-
-        reg = AgentRegistry(str(tmp_path))
-        reg.load()
-
-        result = reg.get_for_tenant(
-            enabled_industries=["finance"],
-            disabled_agents=["drop-me"],
-        )
-        assert len(result) == 1
-        assert result[0].agent_id == "keep-me"
-
-    def test_empty_industries_returns_all(self, tmp_path):
-        _write_agent_yaml(tmp_path, "a.yaml", _base_agent(
-            agent_id="agent-a", industry="finance",
-        ))
-        _write_agent_yaml(tmp_path, "b.yaml", _base_agent(
-            agent_id="agent-b", industry="legal",
-        ))
-
-        reg = AgentRegistry(str(tmp_path))
-        reg.load()
-
-        result = reg.get_for_tenant(enabled_industries=[])
-        assert len(result) == 2
-
+        assert result[0].agent_id == "cre-agent"
 
 class TestInactiveAgentsExcluded:
     def test_inactive_status_skipped(self, tmp_path):
@@ -188,20 +167,20 @@ class TestInactiveAgentsExcluded:
 class TestArchetypeDefaults:
     def test_archetype_defaults_merge(self, tmp_path):
         _write_agent_yaml(tmp_path, "a.yaml", _base_agent(
-            agent_id="research-agent", archetype="research",
+            agent_id="underwriting-agent", archetype="underwriting",
         ))
         reg = AgentRegistry(str(tmp_path))
         reg.load()
 
-        agent = reg.get("research-agent")
+        agent = reg.get("underwriting-agent")
         assert agent is not None
-        assert agent.temperature == ARCHETYPE_DEFAULTS["research"]["temperature"]
-        assert agent.max_tokens == ARCHETYPE_DEFAULTS["research"]["max_tokens"]
+        assert agent.temperature == ARCHETYPE_DEFAULTS["underwriting"]["temperature"]
+        assert agent.max_tokens == ARCHETYPE_DEFAULTS["underwriting"]["max_tokens"]
 
     def test_yaml_values_override_archetype(self, tmp_path):
         _write_agent_yaml(tmp_path, "a.yaml", _base_agent(
             agent_id="custom-agent",
-            archetype="research",
+            archetype="underwriting",
             model={"temperature": 0.9, "max_tokens": 4000},
         ))
         reg = AgentRegistry(str(tmp_path))

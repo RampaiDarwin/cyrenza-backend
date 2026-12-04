@@ -1,10 +1,4 @@
-# Commercial Real Estate document catalog — 29 types (+ 8 cross-vertical).
-#
-# Regenerated 2026-05-07 from cyrenza/tools/artifact_synthesis/
-# template_specs/. The script that produced this file is
-# /tmp/g7_catalog_refresh.py — re-run when new template_specs
-# ship to keep this catalog in lockstep with the production
-# enum the create_artifact tool exposes.
+# Commercial Real Estate document catalog.
 #
 # Fields:
 #   id              — kebab-case artifact_type matching template_specs filename stem
@@ -90,21 +84,6 @@ document_types:
   - Risks + Watch Items
   length_band: 3750-6000 words
   notes: Quarterly or annual asset-management report for a single CRE asset within a fund or separately-managed account. Covers operating performance vs budget, leasing + occupancy, capex, debt + refinancing, market conditions, and forward outlook. Distinct from the acquisition-era investment memo — this reports on ongoing ownership performance.
-- id: broker_proposal
-  name: Broker Proposal
-  status: existing
-  default_audience: client
-  typical_sections:
-  - Cover Letter
-  - Client Risk Profile
-  - Market Survey and Results
-  - Recommended Program
-  - Premium Summary
-  - Broker Services and Team
-  - Implementation Plan
-  - References
-  length_band: 2160-3456 words
-  notes: New-business proposal. Market Survey section must name carriers approached and why (or why not). Premium Summary is a standardised comparison table. Broker Services specifies service-level commitments, not aspirations.
 - id: cam_reconciliation_narrative
   name: CAM Reconciliation Narrative
   status: existing
@@ -331,21 +310,6 @@ document_types:
   - Recommendation
   length_band: 3100-4960 words
   notes: Review of tenant estoppel certificates received during a CRE acquisition, refinancing, or lease-assignment. Estoppels confirm the status of each lease — rent amount, paid-through date, outstanding landlord obligations, tenant disputes, and any offsets or claims. Material tenant-refusal or tenant- modified estoppels create deal risk.
-- id: leasing_activity_report
-  name: Leasing Activity Report
-  status: existing
-  default_audience: internal_peer
-  typical_sections:
-  - Portfolio + Period
-  - Leasing Activity Summary
-  - Pipeline Analysis
-  - Market Activity + Comparable Deals
-  - Rent + Concession Analysis
-  - Expiration + Roll-Over Analysis
-  - Prospect-Universe Development
-  - Recommendations + Strategy
-  length_band: 2900-4640 words
-  notes: Leasing team's periodic activity + pipeline report. Covers new-lease production, renewal + expansion activity, pipeline depth, market conditions, and leasing-strategy recommendations. Distinct from property-management report — this is leasing- specific + forward-looking.
 - id: net_lease_memo
   name: CRE Net Lease & Sale-Leaseback Memo
   status: existing
@@ -414,22 +378,6 @@ document_types:
   - Conclusion + Follow-Up Items
   length_band: 3500-5600 words
   notes: Site-visit + property-tour memo capturing observations from an in-person inspection during acquisition diligence, asset- management review, or lender site-inspection. Supplements desk-diligence with on-site reality-check — building condition, tenant-mix observation, neighbourhood quality, operational red- flags not visible from financials alone.
-- id: renewal_underwriting_memo
-  name: Renewal Underwriting Memo
-  status: existing
-  default_audience: internal_peer
-  typical_sections:
-  - Policy + Insured Overview
-  - Business + Exposure Update
-  - Loss + Claim Review
-  - Pricing Adequacy
-  - Terms + Conditions Review
-  - Risk Management + Loss Control
-  - Reinsurance + Ceded Positioning
-  - Renewal Recommendation
-  - Risk Factors + Watch Items
-  length_band: 3050-4880 words
-  notes: Renewal-year underwriting memo for a continuing policy. Covers claim + exposure + loss-ratio trend review, pricing adequacy, terms-and-conditions renegotiation, and recommended renewal terms. Distinguishes from new-business underwriting — more data available, incumbent relationship, market-retention pressure.
 - id: rent_roll_analysis
   name: Rent Roll Analysis
   status: existing
@@ -461,20 +409,21 @@ document_types:
   length_band: 2000-3200 words
   notes: Credit analysis of a commercial tenant. Lease-covenant strength matters as much as financial health. Stress Scenarios model tenant default and its cashflow impact on the asset.
 - id: underwriting_memo
-  name: Underwriting Memo
+  name: CRE Underwriting Memo
   status: existing
   default_audience: internal_peer
   typical_sections:
-  - Account Summary and Recommendation
-  - Risk Profile
-  - Loss History Analysis
-  - Exposure Analysis
-  - Pricing Methodology
-  - Terms and Conditions
-  - Reinsurance Considerations
-  - Authority and Referrals
-  length_band: 2180-3488 words
-  notes: Internal underwriting decision memo. Recommendation must be explicit (Bind / Decline / Refer). Pricing methodology named (loss-cost+ / experience / exposure). Authority section specifies who can bind at what limit.
+  - Executive Summary and Decision
+  - Asset and Market Overview
+  - Rent Roll and Tenancy
+  - Operating Assumptions
+  - Capital Plan and Reserves
+  - Debt and Capital Structure
+  - Valuation and Returns
+  - Sensitivity and Downside Case
+  - Risks and Mitigants
+  length_band: 2550-4080 words
+  notes: Property-level underwriting memo that ties rent roll, operating statements, market assumptions, debt, capex, valuation, returns, and open diligence issues to a clear decision.
 - id: zoning_and_entitlements_memo
   name: Zoning and Entitlements Memo
   status: existing
@@ -490,7 +439,71 @@ document_types:
   - Risk Assessment
   length_band: 2120-3392 words
   notes: Factual precision over persuasion. Zoning cited with specific code section and year. Process section names each step, approval body, timeline, and risk. Community and Political Context treated seriously — hostile neighborhoods kill projects.
-cross_vertical_types:
+additional_document_types:
+- id: lease_abstract
+  name: Lease Abstract
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Parties and Premises
+  - Term and Options
+  - Base Rent and Escalations
+  - Additional Rent and Expenses
+  - Use Clause and Restrictions
+  - Key Covenants
+  - Default and Termination
+  - Notable Provisions
+  length_band: 1680-2688 words
+  notes: Structured extraction of the legally operative lease terms used in rent-roll tie-out, underwriting, and diligence.
+- id: due_diligence
+  name: CRE Due Diligence Report
+  status: existing
+  default_audience: internal_peer
+  typical_sections:
+  - Executive Summary and Recommendation
+  - Scope and Document Completeness
+  - Rent Roll and Lease Diligence
+  - Operating Statement Reconciliation
+  - Physical and Environmental
+  - Title, Survey, Zoning, Tax, and Insurance
+  - Transaction and Financing
+  - Diligence Issue Register
+  - Underwriting Adjustments
+  - Closing Conditions and Next Actions
+  length_band: 3040-4864 words
+  notes: Live property and transaction diligence report tied to the Deal issue register and quantified underwriting adjustments.
+- id: credit_memo
+  name: CRE Credit Memo
+  status: existing
+  default_audience: board
+  typical_sections:
+  - Credit Decision and Key Terms
+  - Transaction and Collateral
+  - Market and Property Position
+  - Tenancy and Lease Risk
+  - Historical and Underwritten Cash Flow
+  - Valuation and Loan Sizing
+  - Sponsor and Guarantor
+  - Diligence and Collateral Protection
+  - Downside Cases and Risks
+  - Conditions and Approval
+  length_band: 3200-5120 words
+  notes: Lender credit-committee paper grounded in property cash flow, collateral, sponsor support, loan sizing, and downside protection.
+- id: offering_memorandum
+  name: Offering Memorandum
+  status: existing
+  default_audience: client
+  typical_sections:
+  - Investment Highlights
+  - Property Overview
+  - Location and Market
+  - Tenancy and Rent Roll
+  - Historical Operations
+  - Investment Strategy
+  - Financial Summary
+  - Transaction Process and Disclosures
+  length_band: 2400-3840 words
+  notes: Evidence-grounded sale marketing document that presents the asset persuasively without turning assumptions into facts.
 - id: analysis
   name: Analysis
   status: existing

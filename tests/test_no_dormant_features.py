@@ -84,16 +84,6 @@ def test_every_endpoint_router_is_mounted() -> None:
     """
     app_src = _app_py_source()
     admin_init = (CYRENZA / "routers" / "admin" / "__init__.py").read_text()
-    # The platform/ package mounts its sub-routers exactly like admin/:
-    # each ``cyrenza/routers/platform/<name>.py`` exposes a ``router``
-    # that ``platform/__init__.py`` aggregates via ``include_router``,
-    # and app.py mounts that single aggregated ``platform.router``. The
-    # aggregator is the authoritative mount evidence for these modules
-    # (the substring-in-app.py heuristic passes some of them only by
-    # coincidence — e.g. "billing"/"agents" appear in app.py for
-    # unrelated reasons — and misses the rest). Consult it explicitly.
-    platform_init = (CYRENZA / "routers" / "platform" / "__init__.py").read_text()
-
     failures: list[str] = []
     for router_path in _all_router_modules():
         source = router_path.read_text()
@@ -101,13 +91,10 @@ def test_every_endpoint_router_is_mounted() -> None:
             continue
         rel = router_path.relative_to(REPO_ROOT)
         module_name = router_path.stem
-        # Admin + platform sub-routers are mounted via their package
-        # __init__.py aggregators, not directly in app.py — check all
-        # three files.
+        # Admin sub-routers are mounted through their package aggregator.
         if (
             module_name in app_src
             or module_name in admin_init
-            or module_name in platform_init
         ):
             continue
         failures.append(
@@ -129,17 +116,10 @@ def test_every_endpoint_router_is_mounted() -> None:
 
 
 def _registered_tool_names() -> set[str]:
-    """Read tools/registry.py and extract the list of tool class names
-    registered via ``_registry.register(tool_cls())``."""
-    registry_src = (CYRENZA / "tools" / "registry.py").read_text()
-    # The for-loop iterates a list of class names. Catch every Name
-    # token inside the ``for tool_cls in [...]`` body.
-    m = re.search(r"for\s+tool_cls\s+in\s+\[([^\]]+)\]", registry_src, re.DOTALL)
-    if not m:
-        return set()
-    block = m.group(1)
-    class_names = re.findall(r"\b([A-Z][a-zA-Z0-9]+Tool)\b", block)
-    return set(class_names)
+    """Inspect the real registry rather than guessing its source shape."""
+    from cyrenza.tools.registry import init_tool_registry
+
+    return {tool.name for tool in init_tool_registry().list_all()}
 
 
 def _tool_class_to_name() -> dict[str, str]:
@@ -194,93 +174,23 @@ def test_every_registered_tool_is_declared_by_some_agent() -> None:
     never invoke it.
 
     Tools that are universal (used by ALL agents implicitly, e.g. via
-    runtime registration) are exempted via the ``_UNIVERSAL_TOOLS``
+    runtime registration) are exempted via the ``universal_tools``
     allow-list below.
     """
-    # Tools registered universally / via runtime injection rather
-    # than agent YAML declaration. Each entry needs justification.
-    #
-    # 2026-05-11 — first run of this gate surfaced seven registered-
-    # but-undeclared tools. They fall into three categories:
-    #
-    #   A) Name mismatch — tool's ``name`` property doesn't match what
-    #      agents actually declare. Bug; fix at the source.
-    #
-    #   B) Genuinely dormant — the tool was built but never wired into
-    #      any agent. Principle #1 violation; should be deleted unless
-    #      a near-term agent will declare it.
-    #
-    #   C) Half-shipped feature — tool was built as part of a phase
-    #      that was supposed to wire it into specific agents, but the
-    #      agent-side declaration was forgotten. Fix by adding to the
-    #      relevant agent YAMLs.
-    #
-    # Each allowlist entry below has a tracked TODO. The allowlist is
-    # the official debt registry — every entry must have a follow-up.
-    _UNIVERSAL_TOOLS: set[str] = {
-        # CATEGORY A — name mismatch.
-        # TODO(2026-05): ``WebFetchTool.name`` returns "web_fetch_url"
-        # but agents declare "web_fetch". Pick one. Until then,
-        # neither side fires. (Suspicion: the tool was renamed
-        # at one point; rename never propagated.)
-        "web_fetch_url",
-        # CATEGORY C — half-shipped Phase H features.
-        # TODO(2026-05): ``update_matter_workplan`` was built as the
-        # agent-facing write-tool for matter workplans (CLAUDE.md
-        # "Matters" section), but no matter-anchored agent declares
-        # it. Either declare it on relevant agents (legal, finance,
-        # CRE matter-archetype agents) or remove until the matter-
-        # tooling wave ships.
-        "update_matter_workplan",
-        # Phase D (2026-05-15) RESOLVED — ``declare_multi_stage_plan``
-        # and ``declare_incomplete`` were demoted from the registered
-        # tool list. They remain as importable classes in
-        # ``cyrenza.tools.dynamic_response`` for the legacy
-        # [PLAN:...]/[INCOMPLETE:...] marker handler path but are no
-        # longer dispatched as tools to the LLM.
-        # CATEGORY B — genuinely dormant.
-        # TODO(2026-05): ``vault_analyze_corpus`` + its drill-down
-        # ``vault_corpus_cluster_details`` + ``vault_entity_search``
-        # are all referenced throughout the pipeline (tool_routing
-        # ceiling, plan_mode whitelist, config knobs) but no agent
-        # YAML declares them. They CANNOT fire today. Decision
-        # needed: declare on the relevant analyst archetypes or
-        # delete the tool classes + their pipeline plumbing.
-        "vault_analyze_corpus",
-        "vault_corpus_cluster_details",
-        "vault_entity_search",
-        # Phase D (2026-05-15) — dialogue-control tools, universally
-        # available to every agent so the model can call them for
-        # clarification / options / checkpoint / next-step / upload
-        # without each YAML having to declare them. They emit
-        # structured ``choice`` SSE events via the dialogue-bridge
-        # hook in ``_tool_execution``; the affordance the FE renders
-        # IS the surface.
-        "ask_user",
-        "present_options",
-        "pause_at_checkpoint",
-        "propose_next_step",
-        "request_vault_upload",
-    }
+    universal_tools: set[str] = set()
     registered = _registered_tool_names()
-    class_to_name = _tool_class_to_name()
     declared = _agent_yaml_tool_declarations()
 
     failures: list[str] = []
-    for cls_name in registered:
-        tool_name = class_to_name.get(cls_name)
-        if tool_name is None:
-            # Couldn't parse the tool's name string; skip — separate
-            # quality issue, not the gate's concern.
-            continue
-        if tool_name in _UNIVERSAL_TOOLS:
+    for tool_name in registered:
+        if tool_name in universal_tools:
             continue
         if tool_name not in declared:
             failures.append(
-                f"{cls_name} (name='{tool_name}') is registered in "
+                f"'{tool_name}' is registered in "
                 f"tools/registry.py but no agent YAML declares it in "
                 f"its ``tools:`` block. Either declare it on an "
-                f"agent, add it to _UNIVERSAL_TOOLS with justification, "
+                f"agent, add it to universal_tools with justification, "
                 f"or delete the class + registration."
             )
 
@@ -328,9 +238,9 @@ def test_every_chat_request_field_is_read_somewhere() -> None:
     """
     # Boilerplate fields that Pydantic / FastAPI uses internally —
     # not user-visible and don't need a downstream reader.
-    _PYDANTIC_BOILERPLATE: set[str] = {"model_config"}
+    pydantic_boilerplate: set[str] = {"model_config"}
 
-    fields = _chat_request_fields() - _PYDANTIC_BOILERPLATE
+    fields = _chat_request_fields() - pydantic_boilerplate
     if not fields:
         pytest.skip(
             "Couldn't parse ChatRequest fields — regex didn't match. "

@@ -1,0 +1,162 @@
+{
+  "schema_version": "document-readiness-v1",
+  "cases": [
+    {
+      "id": "generated-rent-roll-table",
+      "source_kind": "generated",
+      "source_document": {
+        "path": "generated-rent-roll.csv",
+        "sha256": "8dd3f16f7d46df0f9a496cb28b14412750345a482868392d5f12f8713d721a0a"
+      },
+      "document_kind": "rent_roll",
+      "deal_type": "acquisition",
+      "asset_class": "office",
+      "conditions": ["digital", "table_heavy"],
+      "expected": {
+        "document_kind": "rent_roll",
+        "fields": [
+          {
+            "canonical_key": "lease.tenant_name",
+            "value": "North Quay Market",
+            "source_node_id": "table:1:row:2:cell:1"
+          },
+          {
+            "canonical_key": "lease.base_rent_monthly",
+            "value": 125000.0,
+            "source_node_id": "table:1:row:2:cell:2"
+          },
+          {
+            "canonical_key": "lease.expiration_date",
+            "value": "2031-06-30",
+            "source_node_id": "table:1:row:2:cell:3"
+          }
+        ]
+      }
+    },
+    {
+      "id": "generated-loan-clause",
+      "source_kind": "generated",
+      "source_document": {
+        "path": "generated-loan-agreement.txt",
+        "sha256": "c3b5669929cf4b7cfbf96173fc94b60604bd97bef233a73313d610131b22f7d9"
+      },
+      "document_kind": "loan_agreement",
+      "deal_type": "refinance",
+      "asset_class": "retail",
+      "conditions": ["digital", "mixed_layout"],
+      "expected": {
+        "document_kind": "loan_agreement",
+        "fields": [
+          {
+            "canonical_key": "loan.borrower",
+            "value": "Atlantic Owner LLC",
+            "source_node_id": "paragraph:2"
+          },
+          {
+            "canonical_key": "loan.lender",
+            "value": "Cape Credit Fund",
+            "source_node_id": "paragraph:2"
+          },
+          {
+            "canonical_key": "loan.original_amount",
+            "value": 100000000.0,
+            "source_node_id": "paragraph:2"
+          },
+          {
+            "canonical_key": "loan.covenants",
+            "value": ["Minimum DSCR shall be 1.25x."],
+            "source_node_id": "paragraph:2",
+            "admitted": false,
+            "requires_review": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "generated-base-lease",
+      "deal_group": "generated-lease-authority",
+      "source_kind": "generated",
+      "source_document": {
+        "path": "generated-lease-agreement.txt",
+        "sha256": "d5ddd50ec2d1c8f18c3c05d4f4a78e59d083b23f52406f288f0a4928a6e1f362"
+      },
+      "document_kind": "lease",
+      "deal_type": "lease_transaction",
+      "asset_class": "industrial",
+      "effective_date": "2025-07-01",
+      "conditions": ["digital"],
+      "expected": {
+        "document_kind": "lease",
+        "fields": [
+          {
+            "canonical_key": "lease.tenant_name",
+            "value": "North Quay Pharmacy",
+            "source_node_id": "paragraph:2"
+          },
+          {
+            "canonical_key": "lease.execution_date",
+            "value": "2025-07-01",
+            "source_node_id": "paragraph:2"
+          },
+          {
+            "canonical_key": "lease.commencement_date",
+            "value": "2025-07-01",
+            "source_node_id": "paragraph:2"
+          },
+          {
+            "canonical_key": "lease.expiration_date",
+            "value": "2030-06-30",
+            "source_node_id": "paragraph:2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "generated-lease-amendment-authority",
+      "deal_group": "generated-lease-authority",
+      "source_kind": "generated",
+      "source_document": {
+        "path": "generated-second-lease-amendment.txt",
+        "sha256": "e002ec3f942a8691eb72219ae21da0034065f13e43853ad2e16329b440ca904b"
+      },
+      "document_kind": "lease_amendment",
+      "deal_type": "lease_transaction",
+      "asset_class": "industrial",
+      "effective_date": "2026-08-01",
+      "conditions": ["digital"],
+      "expected": {
+        "document_kind": "lease_amendment",
+        "fields": [
+          {
+            "canonical_key": "lease.tenant_name",
+            "value": "North Quay Pharmacy",
+            "source_node_id": "paragraph:2"
+          },
+          {
+            "canonical_key": "amendment.execution_date",
+            "value": "2026-08-01",
+            "source_node_id": "paragraph:2"
+          },
+          {
+            "canonical_key": "lease.expiration_date",
+            "value": "2032-06-30",
+            "source_node_id": "paragraph:2",
+            "admitted": false,
+            "requires_review": true
+          },
+          {
+            "canonical_key": "amendment.changed_terms",
+            "value": ["The term is extended by two years."],
+            "source_node_id": "paragraph:2",
+            "admitted": false,
+            "requires_review": true
+          }
+        ],
+        "relationship": {
+          "relationship_type": "amends",
+          "target_document_kind": "lease"
+        }
+      }
+    }
+  ]
+}

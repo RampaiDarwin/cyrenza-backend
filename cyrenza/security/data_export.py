@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import structlog
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,15 +30,27 @@ async def generate_user_export(
     Export all user data as a ZIP file containing JSON files per category.
     Returns the ZIP bytes.
     """
+    from cyrenza.app_deps import AuthContext
+    from cyrenza.collections import collection_files, require_collection
     from cyrenza.models import (
         ArtifactRow,
+        CollectionRow,
         ConversationRow,
         MemoryRow,
         MessageRow,
+        NativeContextRow,
+        NativeEditRow,
         UserRow,
         VaultFileRow,
         VaultFolderRow,
     )
+    from cyrenza.security.derived_access import require_conversation_evidence_access, visible_artifacts
+    from cyrenza.vault.acl import authorized_vault_files, authorized_vault_folders
+
+    user = await db.get(UserRow, user_id)
+    if user is None or user.tenant_id != tenant_id:
+        raise HTTPException(404, "User not found")
+    auth = AuthContext(user_id=user_id, tenant_id=tenant_id, role=user.role)
 
     export_data: dict[str, Any] = {
         "export_metadata": {
@@ -54,7 +67,6 @@ async def generate_user_export(
     }
 
     # 1. User profile
-    user = await db.get(UserRow, user_id)
     if user:
         export_data["profile"] = {
             "user_id": user.id,
@@ -74,7 +86,15 @@ async def generate_user_export(
     conversations = (await db.execute(conv_stmt)).scalars().all()
 
     export_conversations = []
+    accessible_conversations = []
     for conv in conversations:
+        try:
+            await require_conversation_evidence_access(conversation=conv, auth=auth, session=db)
+        except HTTPException as exc:
+            if exc.status_code not in {403, 404}:
+                raise
+            continue
+        accessible_conversations.append(conv)
         msg_stmt = select(MessageRow).where(
             MessageRow.conversation_id == conv.id,
             MessageRow.tenant_id == tenant_id,
@@ -83,6 +103,7 @@ async def generate_user_export(
 
         export_conversations.append({
             "conversation_id": conv.id,
+            "collection_id": conv.collection_id,
             "title": conv.title,
             "agent_id": conv.agent_id,
             "created_at": conv.created_at.isoformat() if conv.created_at else None,
@@ -98,12 +119,41 @@ async def generate_user_export(
         })
     export_data["conversations"] = export_conversations
 
+    collections = (await db.scalars(select(CollectionRow).where(
+        CollectionRow.tenant_id == tenant_id, CollectionRow.owner_id == user_id,
+    ).order_by(CollectionRow.created_at))).all()
+    export_collections = []
+    for collection in collections:
+        try:
+            await require_collection(collection.id, auth=auth, session=db)
+        except HTTPException as exc:
+            if exc.status_code not in {403, 404}:
+                raise
+            continue
+        files, _ = await collection_files(collection=collection, auth=auth, session=db)
+        export_collections.append({
+            "id": collection.id, "name": collection.name,
+            "deal_id": collection.deal_id,
+            "file_ids": [file.id for file in files],
+            "archived_at": collection.archived_at.isoformat() if collection.archived_at else None,
+            "created_at": collection.created_at.isoformat() if collection.created_at else None,
+        })
+    export_data["collections"] = export_collections
+
     # 3. Vault files (metadata only — actual files too large for export)
     vault_stmt = select(VaultFileRow).where(
         VaultFileRow.owner_id == user_id,
         VaultFileRow.tenant_id == tenant_id,
     )
     vault_files = (await db.execute(vault_stmt)).scalars().all()
+    authorized_files = []
+    for workspace_id in {file.workspace_id for file in vault_files}:
+        authorized_files.extend(await authorized_vault_files(
+            tenant_id=tenant_id, workspace_id=workspace_id, user_id=user_id,
+            db=db, requested_ids=[file.id for file in vault_files if file.workspace_id == workspace_id],
+            latest_only=False, tenant_role=user.role,
+        ))
+    vault_files = authorized_files
 
     # Tranche 4: folders are first-class — export them as their own
     # section. Includes every folder owned by the user (independent of
@@ -114,6 +164,14 @@ async def generate_user_export(
         VaultFolderRow.deleted_at.is_(None),
     )
     folders = (await db.execute(folders_stmt)).scalars().all()
+    authorized_folders = []
+    for workspace_id in {folder.workspace_id for folder in folders}:
+        authorized_folders.extend(await authorized_vault_folders(
+            tenant_id=tenant_id, workspace_id=workspace_id, user_id=user_id,
+            db=db, requested_ids=[folder.id for folder in folders if folder.workspace_id == workspace_id],
+            tenant_role=user.role,
+        ))
+    folders = authorized_folders
     export_data["folders"] = [
         {
             "folder_id": f.id,
@@ -160,13 +218,13 @@ async def generate_user_export(
     # in the tenant and filtering in Python. Prevents cross-user
     # leakage on shared conversations and is far cheaper on tenants
     # with heavy artifact volume.
-    user_conv_ids = {c.id for c in conversations}
+    user_conv_ids = {c.id for c in accessible_conversations}
     if user_conv_ids:
         art_stmt = select(ArtifactRow).where(
             ArtifactRow.tenant_id == tenant_id,
             ArtifactRow.conversation_id.in_(user_conv_ids),
         )
-        artifacts = (await db.execute(art_stmt)).scalars().all()
+        artifacts = await visible_artifacts((await db.execute(art_stmt)).scalars().all(), auth=auth, session=db)
     else:
         artifacts = []
     export_data["artifacts"] = [
@@ -179,6 +237,57 @@ async def generate_user_export(
         }
         for a in artifacts
     ]
+
+    # Native host identity is not authority. Export only the user's bindings
+    # whose conversation and exact captures remain accessible; never use a
+    # portable receipt to bypass source/result revocation. Snapshot bytes are
+    # already included through the canonical Vault export below.
+    from cyrenza.security.tabular_access import require_tabular_access
+
+    file_ids = {file.id for file in vault_files}
+    artifact_ids = {artifact.id for artifact in artifacts}
+    native_contexts = (await db.scalars(select(NativeContextRow).where(
+        NativeContextRow.tenant_id == tenant_id, NativeContextRow.owner_id == user_id,
+        NativeContextRow.conversation_id.in_(user_conv_ids),
+    ).order_by(NativeContextRow.created_at))).all()
+    export_native_contexts = []
+    accessible_native_ids = set()
+    for context in native_contexts:
+        if context.current_capture_file_id and context.current_capture_file_id not in file_ids:
+            continue
+        result_id = context.result_id
+        if context.result_kind == "artifact" and result_id not in artifact_ids:
+            continue
+        if context.result_kind == "tabular" and result_id:
+            try:
+                await require_tabular_access(tabular_id=result_id, auth=auth, session=db)
+            except HTTPException as exc:
+                if exc.status_code not in {403, 404}:
+                    raise
+                continue
+        accessible_native_ids.add(context.id)
+        export_native_contexts.append({
+            "id": context.id, "conversation_id": context.conversation_id,
+            "host": context.host, "object_key_hash": context.object_key_hash,
+            "target_id": context.target_id, "result_kind": context.result_kind,
+            "result_id": result_id, "current_capture_file_id": context.current_capture_file_id,
+            "content_hash": context.content_hash, "external_version": context.external_version,
+            "revision": context.revision,
+            "created_at": context.created_at.isoformat(), "updated_at": context.updated_at.isoformat(),
+        })
+    export_data["native_contexts"] = export_native_contexts
+    native_edits = (await db.scalars(select(NativeEditRow).where(
+        NativeEditRow.tenant_id == tenant_id, NativeEditRow.owner_id == user_id,
+        NativeEditRow.context_id.in_(accessible_native_ids),
+    ).order_by(NativeEditRow.created_at))).all()
+    export_data["native_edits"] = [{
+        "id": edit.id, "context_id": edit.context_id,
+        "idempotency_key": edit.idempotency_key, "base_revision": edit.base_revision,
+        "base_capture_file_id": edit.base_capture_file_id, "after_hash": edit.after_hash,
+        "status": edit.status, "observed_file_id": edit.observed_file_id,
+        "created_at": edit.created_at.isoformat(), "updated_at": edit.updated_at.isoformat(),
+    } for edit in native_edits if edit.base_capture_file_id in file_ids
+        and (edit.observed_file_id is None or edit.observed_file_id in file_ids)]
 
     # Phase 7 H8: include binary file contents in the export so it
     # satisfies GDPR Article 20 (data portability) rather than just
@@ -214,6 +323,7 @@ async def generate_user_export(
             "conversations.json",
             json.dumps(export_data["conversations"], indent=2, default=str),
         )
+        zf.writestr("collections.json", json.dumps(export_data["collections"], indent=2, default=str))
         zf.writestr(
             "vault_files.json",
             json.dumps(export_data["vault_files"], indent=2, default=str),
@@ -230,6 +340,14 @@ async def generate_user_export(
         zf.writestr(
             "artifacts.json",
             json.dumps(export_data["artifacts"], indent=2, default=str),
+        )
+        zf.writestr(
+            "native_contexts.json",
+            json.dumps(export_data["native_contexts"], indent=2, default=str),
+        )
+        zf.writestr(
+            "native_edits.json",
+            json.dumps(export_data["native_edits"], indent=2, default=str),
         )
 
         # Phase 7 H8: stream every user-owned vault file's binary into

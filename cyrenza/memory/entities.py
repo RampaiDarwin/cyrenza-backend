@@ -1,20 +1,16 @@
-"""Canonical entity-type vocabulary (T-AE Phase 1 P1.1).
+"""Canonical CRE entity-type vocabulary.
 
-Every vertical has a first-class "thing this work is about" — a
-matter, a deal, an asset, a claim. The platform models each of
-these as an ``entity_type`` that scopes memories + vault files +
-RAG queries so work on Matter A doesn't leak into Matter B.
+CRE work has first-class entities such as a Deal, asset, Property, or project.
+The platform models these as an ``entity_type`` that scopes explicit Assistant
+corrections, Vault files, and RAG queries so work cannot leak between matters.
 
-This module is the single source of truth for which entity types
-are valid per industry. Both :mod:`cyrenza.memory.store` and
-:mod:`cyrenza.vault.acl` import from here. New entity types are
+This module is the source of truth for valid CRE entity types. Both explicit
+correction storage and :mod:`cyrenza.vault.acl` import it. New entity types are
 added by appending to a vertical's tuple.
 
 Callers may pass either a canonical string (listed below) or any
 string — the validator returns the string unchanged when recognised,
-and logs a debug-level warning when an unknown type is used. The
-permissive behaviour matches the existing memory-type vocabulary
-pattern (``MEMORY_TYPES`` in :mod:`cyrenza.memory.store`).
+and logs a debug-level warning when an unknown type is used.
 """
 from __future__ import annotations
 
@@ -23,23 +19,9 @@ import structlog
 logger = structlog.get_logger(__name__)
 
 
-# Canonical entity types per industry. Ordered by frequency of use
-# within each vertical so the mapping reads naturally in docs.
-#
-# Production industries (shipped):
+# Canonical CRE entity types, ordered by frequency of use.
 ENTITY_TYPES_BY_INDUSTRY: dict[str, tuple[str, ...]] = {
-    "legal": ("matter",),
-    "finance": ("deal",),
-    "insurance": ("policy", "claim", "treaty"),
-    "commercial_real_estate": ("asset",),
-    "residential_real_estate": ("listing", "transaction"),
-    "consulting": ("engagement",),
-    "business": ("workflow",),
-    "marketing": ("campaign",),
-    # Future vertical 9 (Engineering — ships Q2 2027 per the
-    # 7-at-10x plan). Listed here so the validator accepts engineer
-    # projects once the vertical is enabled.
-    "engineering": ("project",),
+    "commercial_real_estate": ("asset", "deal", "property", "project"),
 }
 
 

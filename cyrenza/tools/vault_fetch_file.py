@@ -1,18 +1,4 @@
-"""Vault fetch: single file (Tranche 7 split).
-
-Replaces one mode of the old four-mode ``vault_fetch`` tool. This
-tool has exactly one job — return the full (or paginated) content of
-ONE file referenced by ``file_id``. csv/xlsx files auto-dispatch to
-tabular mode for structured output.
-
-Sibling tools:
-* ``vault_fetch_chunks`` — file_id + query → top-K semantic chunks.
-* ``vault_fetch_folder`` — folder_id → per-file overview (fan-out).
-
-Routing guardrails (Tranche 6) continue to apply: the stream-layer
-loop detector counts single-file fetches on this tool (not on the
-chunks/folder variants) and nudges/refuses past the threshold.
-"""
+"""Internal canonical Vault file reader used by ``vault_evidence``."""
 
 from __future__ import annotations
 
@@ -24,6 +10,11 @@ from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 
 
 class VaultFetchFileTool(BaseTool):
+    def authorization_requirement(self, args: dict[str, Any]):
+        from cyrenza.tools.authorization import ToolAuthorizationRequirement
+
+        return ToolAuthorizationRequirement("viewer", "read", allow_shared_read=True)
+
     @property
     def name(self) -> str:
         return "vault_fetch_file"
@@ -39,13 +30,8 @@ class VaultFetchFileTool(BaseTool):
             "USE FOR: 'read file_id abc', 'extract all clauses from this "
             "contract'. "
             "\n"
-            "DO NOT USE FOR: semantic scoped reads of large PDFs → use "
-            "vault_fetch_chunks; folder-wide overviews → use "
-            "vault_fetch_folder; multi-file analysis → use batch_process "
-            "or vault_analyze_folder. "
-            "\n"
-            "NEVER loop this over many file_ids — the system will refuse "
-            "at the 11th call."
+            "For semantic scoped reads of indexed PDFs, the Vault evidence "
+            "domain action dispatches to the internal chunk reader."
         )
 
     @property
@@ -121,10 +107,12 @@ class VaultFetchFileTool(BaseTool):
                     code=ErrorCode.PERMISSION,
                 )
             if file_row.workspace_id != ctx.workspace_id:
-                return ToolResult.error(
-                    f"Access denied to file: {file_id}",
-                    code=ErrorCode.PERMISSION,
-                )
+                from cyrenza.vault.acl import authorized_vault_file
+
+                file_row = await authorized_vault_file(tenant_id=ctx.tenant_id, user_id=ctx.user_id,
+                                                       file_id=file_id, db=ctx.db, tenant_role=ctx.tenant_role)
+                if file_row is None:
+                    return ToolResult.error("File not available.", code=ErrorCode.PERMISSION)
             if not is_row_user_visible(file_row):
                 return ToolResult.error(
                     f"File not found: {file_id}", code=ErrorCode.NOT_FOUND,
@@ -198,17 +186,37 @@ class VaultFetchFileTool(BaseTool):
     async def _single_file_mode(
         self, file_row: VaultFileRow, args: dict[str, Any],
     ) -> ToolResult:
-        from cyrenza.vault.reader import read_file_content
+        from cyrenza.vault.reader import VaultEvidenceQualityError, read_file_content
         from cyrenza.vault.storage import get_download_url
 
         max_chars = int(args.get("max_chars", 50000))
         offset = int(args.get("offset", 0))
 
-        content = await read_file_content(
-            storage_path=file_row.storage_path,
-            document_type=file_row.document_type,
-            pages=args.get("pages"),
-        )
+        try:
+            content = await read_file_content(
+                storage_path=file_row.storage_path,
+                document_type=file_row.document_type,
+                pages=args.get("pages"),
+                storage_backend=file_row.storage_backend,
+            )
+        except VaultEvidenceQualityError as exc:
+            return ToolResult(
+                is_error=True, error_code=ErrorCode.VALIDATION,
+                error_message=(f"{file_row.filename} has unreadable or low-confidence content on page(s) "
+                               + ", ".join(map(str, exc.page_numbers))
+                               + ". Supply a clearer copy of those pages before relying on the document."),
+                data={"file_id": file_row.id, "filename": file_row.filename,
+                      "retrieval_state": "failed", "unreadable_pages": exc.page_numbers},
+                effect_not_started=True,
+            )
+        if not content.strip():
+            return ToolResult(
+                is_error=True, error_code=ErrorCode.VALIDATION,
+                error_message=(f"No readable text could be extracted from {file_row.filename}. "
+                               "Supply a clearer or text-readable copy before relying on its contents."),
+                data={"file_id": file_row.id, "filename": file_row.filename, "retrieval_state": "failed"},
+                effect_not_started=True,
+            )
         total_chars = len(content)
         if offset > 0:
             content = content[offset:]
@@ -256,10 +264,19 @@ class VaultFetchFileTool(BaseTool):
         try:
             import weaviate.classes.query as wq
 
-            from cyrenza.rag.vector_store import get_vector_store
+            from cyrenza.rag.vector_store import (
+                COLLECTION_NAME,
+                get_vector_store,
+            )
 
             store = await get_vector_store()
-            collection = store._client.collections.get("CyrenzaDocuments")
+            collection = store._tenant_collection(
+                COLLECTION_NAME,
+                ctx.tenant_id,
+                create=False,
+            )
+            if collection is None:
+                return ToolResult.error("Indexed content is unavailable")
             filters = (
                 wq.Filter.by_property("tenant_id").equal(ctx.tenant_id)
                 & wq.Filter.by_property("source_id").equal(file_id)

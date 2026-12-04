@@ -1,5 +1,9 @@
 # AWS Activate Founders — Application Pack (2026-06-10)
 
+> **Historical application record — do not reuse its company or product
+> claims.** Current positioning and permitted external claims are controlled by
+> [`../strategy/cyrenza_company_decisions_2026-08-24.md`](../strategy/cyrenza_company_decisions_2026-08-24.md).
+
 > Purpose: copy-paste answers for the AWS Activate **Founders** tier application
 > (~$1,000 credits, self-funded eligible, no VC required, ~24h review).
 > Goal: run **Anthropic Claude via Amazon Bedrock** to complete the Phase 2b
@@ -90,9 +94,6 @@ The same answers feed:
 
 ## ⚠ Known mismatch to fix (Phase 3 credibility item, not an AWS blocker)
 
-**cyrenza.com still carries the pre-pivot positioning (8 verticals / 160
-agents).** The Founders-tier review is light and the description above bridges
-it — but fix the site before the Anthology application and before any design-
-partner outreach: those reviewers DO click the link, and the contradiction
-undercuts the focused-CRE story. One landing-page rewrite: headline = the AI
-platform for commercial real estate; the cited-memo wedge; SA→global.
+**Cyrenza is positioned as a focused commercial-real-estate platform.** Keep
+the public site and application language aligned to the cited-memo wedge and
+the South Africa-to-global CRE rollout.

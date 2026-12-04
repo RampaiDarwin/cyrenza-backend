@@ -63,12 +63,12 @@ class KEKRegistry:
     def get(self, version: int) -> str:
         try:
             return self.keys[version]
-        except KeyError:
+        except KeyError as exc:
             raise ConnectorError(
                 f"Unknown KEK version {version} — operator must register "
                 "this version in connector_encryption_keks_extra before "
                 "decrypting rows wrapped at this version."
-            )
+            ) from exc
 
     @property
     def is_envelope_active(self) -> bool:
@@ -128,7 +128,7 @@ def encrypt_credentials_envelope(
     except (ValueError, TypeError) as e:
         raise ConnectorError(
             f"Envelope encryption failed: invalid key or value: {e}"
-        )
+        ) from e
 
 
 def decrypt_credentials_envelope(
@@ -156,22 +156,22 @@ def decrypt_credentials_envelope(
         dek = Fernet(
             kek.encode() if isinstance(kek, str) else kek,
         ).decrypt(dek_wrapped.encode())
-    except InvalidToken:
+    except InvalidToken as exc:
         raise ConnectorError(
             f"DEK unwrap failed at key_version={key_version} — KEK "
             "may be corrupted or the wrong version registered."
-        )
+        ) from exc
     try:
         decrypted = Fernet(dek).decrypt(credentials_encrypted.encode())
-    except InvalidToken:
+    except InvalidToken as exc:
         raise ConnectorError(
             "Credentials decrypt failed under unwrapped DEK — "
             "ciphertext may be corrupted."
-        )
+        ) from exc
     try:
         return json.loads(decrypted)
     except (ValueError, json.JSONDecodeError) as e:
-        raise ConnectorError(f"Credential payload not valid JSON: {e}")
+        raise ConnectorError(f"Credential payload not valid JSON: {e}") from e
 
 
 def rewrap_dek(
@@ -199,12 +199,12 @@ def rewrap_dek(
             to_kek.encode() if isinstance(to_kek, str) else to_kek,
         ).encrypt(dek).decode()
         return new_wrapped, to_version
-    except InvalidToken:
+    except InvalidToken as exc:
         raise ConnectorError(
             f"Re-wrap failed: DEK could not be unwrapped at "
             f"from_version={from_version}. Either the source KEK is "
             "wrong or the row was never wrapped at that version."
-        )
+        ) from exc
 
 
 async def backfill_legacy_rows(
@@ -402,11 +402,11 @@ def _legacy_decrypt(ciphertext: str, kek: str) -> dict[str, Any]:
                 kek.encode() if isinstance(kek, str) else kek,
             ).decrypt(ciphertext.encode())
         )
-    except InvalidToken:
+    except InvalidToken as exc:
         raise ConnectorError(
             "Legacy credentials decrypt failed — KEK rotated before "
             "backfill ran or row is corrupt."
-        )
+        ) from exc
 
 
 __all__ = [

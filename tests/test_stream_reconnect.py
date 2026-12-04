@@ -293,6 +293,20 @@ class TestAccumulator:
         assert meta["status"] == "interrupted"
 
     @pytest.mark.asyncio
+    async def test_new_conversation_identity_is_bound_before_recovery(self):
+        redis = FakeRedisStreams()
+        async for _ in accumulate_stream(
+            _mock_pipeline([
+                ("message_start", '{"message":{"conversation_id":"new-conversation"}}'),
+                ("message_stop", '{}'),
+            ]), stream_id="new-conversation-stream", redis=redis,
+            tenant_id="t-1", user_id="u-1", conversation_id=None,
+        ):
+            pass
+        meta = await fetch_stream_meta(redis, stream_id="new-conversation-stream")
+        assert meta["conversation_id"] == "new-conversation"
+
+    @pytest.mark.asyncio
     async def test_fails_open_when_xadd_raises(self):
         """Redis outage mid-stream must NOT break client delivery."""
         redis = FakeRedisStreams()
@@ -340,6 +354,23 @@ class TestAccumulator:
 # ---------------------------------------------------------------------------
 # Resume read helpers
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_old_saved_activity_narration_is_not_replayed():
+    from cyrenza.routers.chat import _resume_generator
+
+    redis = FakeRedisStreams()
+    for kind, payload in [
+        ("activity", '{"label":"Producing the document"}'),
+        ("text_delta", '{"text":"The Assistant explanation."}'),
+        ("message_stop", '{}'),
+    ]:
+        await redis.xadd(stream_key("old-narration"), {"event_type": kind, "data": payload})
+    data = b"".join([frame async for frame in _resume_generator(redis=redis, stream_id="old-narration",
+        meta={"status": "completed"}, last_event_id=None)])
+    assert b"activity" not in data and b"Producing the document" not in data
+    assert b"The Assistant explanation." in data and b"message_stop" in data
 
 
 class TestReadHelpers:
@@ -659,6 +690,35 @@ class TestResumeEndpointAuth:
                     stream_id="s-x", request=req, auth=auth,
                 )
             # 404, not 403 — we don't leak existence across tenants.
+            assert exc.value.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_returns_404_for_another_user_in_same_tenant(self, mock_redis):
+        from unittest.mock import MagicMock
+
+        from fastapi import HTTPException
+
+        from cyrenza.app_deps import AuthContext
+        from cyrenza.routers.chat import chat_completions_resume
+
+        mock_redis.hgetall = _async_return({
+            "status": "completed",
+            "tenant_id": "tenant-A",
+            "user_id": "stream-owner",
+            "conversation_id": "conversation-private",
+            "started_at": "0",
+        })
+
+        with _patch_get_redis(mock_redis):
+            request = MagicMock()
+            request.headers = {}
+            auth = AuthContext(
+                user_id="another-user", tenant_id="tenant-A", role="user",
+            )
+            with pytest.raises(HTTPException) as exc:
+                await chat_completions_resume(
+                    stream_id="private-stream", request=request, auth=auth,
+                )
             assert exc.value.status_code == 404
 
 

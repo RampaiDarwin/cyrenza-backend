@@ -1,52 +1,111 @@
-"""Auth endpoints — login, signup, token refresh, accept invite."""
+"""Authentication and firm-onboarding endpoints."""
 
+import hashlib
 import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from cyrenza.app_deps import get_redis, get_session, settings
+from cyrenza.app_deps import (
+    get_identity_session,
+    get_platform_session,
+    get_redis,
+    get_session,
+    settings,
+)
 from cyrenza.app_utils import check_rate_limit
-from cyrenza.auth.models import LoginRequest, RefreshRequest, SignupRequest, TokenResponse
+from cyrenza.auth.models import (
+    AcceptInviteRequest,
+    LoginRequest,
+    RefreshRequest,
+    SignupRequest,
+    TokenResponse,
+)
+from cyrenza.auth.onboarding import get_firm_invitation
 
 router = APIRouter(tags=["auth"])
 
 
+def _require_local_auth() -> None:
+    if (
+        settings.auth_provider != "local"
+        or settings.environment not in ("development", "test")
+    ):
+        raise HTTPException(404, "Not found")
+
+
+@router.get("/auth/invitations/{token}")
+async def inspect_auth0_invitation(
+    token: str,
+    session=Depends(get_identity_session),
+):
+    """Present the firm identity attached to a capability-bearing invite link."""
+    token_key = hashlib.sha256(token.encode()).hexdigest()
+    await check_rate_limit(
+        f"auth-invitation:{token_key}",
+        max_requests=30,
+        window_seconds=60,
+    )
+    invitation = await get_firm_invitation(session, token)
+    if invitation is None:
+        raise HTTPException(404, "Invitation not found")
+    return invitation
+
+
 @router.get("/auth/dev-token", response_model=TokenResponse)
-async def dev_token(session=Depends(get_session)):
+async def dev_token(session=Depends(get_identity_session)):
     """Issue a short-lived dev token for the seeded `dev@cyrenza.com` user.
 
     Refuses outside `environment=development` so production never exposes a
     password-less login. Consumed by the admin app's auto-login on first
     page load and by the workspace app's dev preview routes.
     """
-    if settings.environment != "development":
+    if (
+        settings.environment != "development"
+        or settings.auth_provider != "local"
+        or not settings.allow_dev_auth
+    ):
         raise HTTPException(404, "Not found")
 
-    from sqlalchemy import select, text
+    from sqlalchemy import select
 
     from cyrenza.auth.middleware import create_refresh_token, create_token
-    from cyrenza.db import set_current_tenant
+    from cyrenza.db import bind_tenant_to_session, set_current_tenant
     from cyrenza.exceptions import InvalidTenantIDError
     from cyrenza.models import UserRow
     from cyrenza.security.tenant_id_format import validate_tenant_id
 
-    # Same cross-tenant lookup pattern login uses — the dev user owns a
-    # specific tenant we don't know in advance.
-    await session.execute(text("SET LOCAL app.is_admin = 'true'"))
-
-    stmt = select(UserRow).where(UserRow.email == "dev@cyrenza.com")
-    result = await session.execute(stmt)
-    user = result.scalar_one_or_none()
+    # The local seed has one code-owned tenant. Establish its RLS context
+    # before looking up the development user; otherwise the tenant-protected
+    # users table correctly appears empty to a regular application session.
+    development_tenant = settings.development_tenant_id
+    set_current_tenant(development_tenant)
+    stmt = select(UserRow).where(UserRow.email == settings.development_email, UserRow.tenant_id == development_tenant)
+    user = await session.scalar(stmt)
     if not user:
-        raise HTTPException(503, "dev user not seeded — restart backend")
+        # Existing developer databases may already have a real owner bound to
+        # the code-owned dev tenant. Do not manufacture a second identity or
+        # overwrite that owner merely to open the local workspace.
+        user = await session.scalar(
+            select(UserRow)
+            .where(
+                UserRow.tenant_id == development_tenant,
+                UserRow.status == "active",
+                UserRow.role.in_(("owner", "admin")),
+            )
+            .order_by(UserRow.created_at.asc())
+            .limit(1)
+        )
+    if not user:
+        raise HTTPException(503, "local development owner is not initialized")
 
     try:
         login_tenant_id = validate_tenant_id(user.tenant_id)
     except InvalidTenantIDError:
-        raise HTTPException(500, "dev user has invalid tenant binding")
+        raise HTTPException(500, "dev user has invalid tenant binding") from None
 
     set_current_tenant(login_tenant_id)
+    await bind_tenant_to_session(session, login_tenant_id)
     token = create_token(
         user_id=user.id,
         tenant_id=login_tenant_id,
@@ -68,12 +127,13 @@ async def dev_token(session=Depends(get_session)):
 
 
 @router.post("/auth/login", response_model=TokenResponse)
-async def login(body: LoginRequest, session=Depends(get_session)):
+async def login(body: LoginRequest, session=Depends(get_identity_session)):
+    _require_local_auth()
     import bcrypt
-    from sqlalchemy import select, text
+    from sqlalchemy import select
 
     from cyrenza.auth.middleware import create_refresh_token, create_token
-    from cyrenza.db import set_current_tenant
+    from cyrenza.db import bind_tenant_to_session, set_current_tenant
     from cyrenza.exceptions import InvalidTenantIDError
     from cyrenza.models import UserRow
     from cyrenza.security.tenant_id_format import validate_tenant_id
@@ -86,20 +146,16 @@ async def login(body: LoginRequest, session=Depends(get_session)):
         f"login:{body.email}", max_requests=_login_max_per_min, window_seconds=60
     )
 
-    # Login is inherently cross-tenant: the email is the only identifier and
-    # the tenant_id is what we are about to discover. Bypass RLS for this
-    # transaction so the lookup can see every tenant's users; the JWT issued
-    # below binds the caller to a single tenant from this point on.
-    await session.execute(text("SET LOCAL app.is_admin = 'true'"))
-
     stmt = select(UserRow).where(UserRow.email == body.email)
-    result = await session.execute(stmt)
-    user = result.scalar_one_or_none()
+    user = await session.scalar(stmt)
 
     if not user:
         raise HTTPException(401, "Invalid email or password")
 
-    if not bcrypt.checkpw(body.password.encode(), user.password_hash.encode()):
+    if not user.password_hash or not bcrypt.checkpw(
+        body.password.encode(),
+        user.password_hash.encode(),
+    ):
         raise HTTPException(401, "Invalid email or password")
 
     if user.status != "active":
@@ -108,9 +164,10 @@ async def login(body: LoginRequest, session=Depends(get_session)):
     try:
         login_tenant_id = validate_tenant_id(user.tenant_id)
     except InvalidTenantIDError:
-        raise HTTPException(401, "Account has invalid tenant binding")
+        raise HTTPException(401, "Account has invalid tenant binding") from None
 
     set_current_tenant(login_tenant_id)
+    await bind_tenant_to_session(session, login_tenant_id)
 
     user.last_login_at = datetime.now(UTC)
     await session.commit()
@@ -136,13 +193,21 @@ async def login(body: LoginRequest, session=Depends(get_session)):
 
 
 @router.post("/auth/signup", response_model=TokenResponse, status_code=201)
-async def signup(body: SignupRequest, session=Depends(get_session)):
+async def signup(body: SignupRequest, session=Depends(get_platform_session)):
+    """Provision an isolated local firm through the platform identity.
+
+    Hosted firms remain invitation-only and are provisioned by the platform
+    administration contract. This route exists only for local and test
+    environments, where it exercises that same database responsibility.
+    """
+    _require_local_auth()
     import bcrypt
     from sqlalchemy.exc import IntegrityError
 
     from cyrenza.auth.middleware import create_refresh_token, create_token
     from cyrenza.db import set_current_tenant
-    from cyrenza.models import TenantRow, UserRow, WorkspaceRow
+    from cyrenza.models import TenantRow, UserRow
+    from cyrenza.workspaces.lifecycle import ensure_personal_workspace
 
     await check_rate_limit(f"signup:{body.email}", max_requests=3, window_seconds=60)
 
@@ -153,7 +218,6 @@ async def signup(body: SignupRequest, session=Depends(get_session)):
             id=tenant_id,
             name=body.tenant_name or f"{body.first_name or body.email.split('@')[0]}'s Organization",
             slug=f"org-{tenant_id[:8]}",
-            enabled_industries=body.industries or [],
         )
         session.add(tenant)
 
@@ -165,58 +229,29 @@ async def signup(body: SignupRequest, session=Depends(get_session)):
             email=body.email,
             username=body.email.split("@")[0],
             password_hash=password_hash,
-            role="admin",
+            role="owner",
             status="active",
             email_verified=False,
             profile={"first_name": body.first_name, "last_name": body.last_name},
         )
         session.add(user)
 
-        workspace_id = str(uuid.uuid4())
-        workspace = WorkspaceRow(
-            id=workspace_id,
-            tenant_id=tenant_id,
-            name="Default Workspace",
-            slug="default",
-            owner_id=user_id,
-            is_personal=True,
-        )
-        session.add(workspace)
         await session.flush()
-
-        # T-AE Phase 1 P1.3 + P1.4 — seed industry defaults (house style
-        # + workflow library). Failures are best-effort + do not block
-        # signup: the bootstrap function catches per-row errors and
-        # returns a result summary.
-        try:
-            from cyrenza.rollout.bootstrap import install_defaults_for_tenant
-
-            await install_defaults_for_tenant(
-                tenant_id=tenant_id,
-                industries=body.industries or [],
-                session=session,
-                workspace_id=workspace_id,
-                user_id=user_id,
-            )
-        # rationale: bootstrap best-effort; failures must not block signup
-        except Exception as bootstrap_exc:
-            import structlog
-            structlog.get_logger(__name__).warning(
-                "signup_bootstrap_failed",
-                tenant_id=tenant_id,
-                error=str(bootstrap_exc),
-            )
+        await ensure_personal_workspace(session, user=user)
 
         await session.commit()
     except IntegrityError:
         await session.rollback()
-        raise HTTPException(400, "Unable to create account. Please check your details and try again.")
+        raise HTTPException(
+            400,
+            "Unable to create account. Please check your details and try again.",
+        ) from None
 
     token = create_token(
         user_id=user_id,
         tenant_id=tenant_id,
         email=body.email,
-        role="admin",
+        role="owner",
     )
     refresh = await create_refresh_token(
         user_id=user_id,
@@ -237,8 +272,9 @@ async def refresh_token(
     body: RefreshRequest,
     session=Depends(get_session),
 ):
+    _require_local_auth()
     from cyrenza.auth.middleware import create_refresh_token, create_token, validate_refresh_token
-    from cyrenza.db import set_current_tenant
+    from cyrenza.db import bind_tenant_to_session, set_current_tenant
     from cyrenza.exceptions import InvalidTenantIDError
     from cyrenza.security.tenant_id_format import validate_tenant_id
 
@@ -252,9 +288,13 @@ async def refresh_token(
     try:
         tenant_id = validate_tenant_id(raw_tenant_id)
     except InvalidTenantIDError:
-        raise HTTPException(401, "Invalid refresh token: tenant_id format")
+        raise HTTPException(
+            401,
+            "Invalid refresh token: tenant_id format",
+        ) from None
 
     set_current_tenant(tenant_id)
+    await bind_tenant_to_session(session, tenant_id)
 
     from cyrenza.models import UserRow
     user = await session.get(UserRow, user_id)
@@ -293,6 +333,7 @@ async def logout(body: RefreshRequest, all_sessions: bool = False):
     ``all_sessions=true`` additionally fires the access-token kill switch for
     the token's user (sign out everywhere).
     """
+    _require_local_auth()
     from cyrenza.auth.middleware import revoke_all_sessions, revoke_refresh_token
 
     revoked = await revoke_refresh_token(body.refresh_token, get_redis())
@@ -309,37 +350,41 @@ async def logout(body: RefreshRequest, all_sessions: bool = False):
             uid = payload.get("sub")
             if uid:
                 await revoke_all_sessions(uid, get_redis())
-        # rationale: best-effort sign-out-everywhere; per-session logout already done
-        except Exception:
-            pass
+        except _jwt.InvalidTokenError as exc:
+            raise HTTPException(401, "Invalid sign-out token") from exc
+        # rationale: sign-out-everywhere cannot claim success without its
+        # revocation marker, even if the single refresh token was removed.
+        except Exception as exc:
+            raise HTTPException(503, "Could not complete sign out everywhere") from exc
     return {"revoked": revoked, "all_sessions": all_sessions}
 
 
 @router.post("/auth/accept-invite", status_code=201)
 async def accept_invite(
-    body: __import__("cyrenza.auth.models", fromlist=["AcceptInviteRequest"]).AcceptInviteRequest,
-    session=Depends(get_session),
+    body: AcceptInviteRequest,
+    session=Depends(get_identity_session),
 ):
+    _require_local_auth()
     import bcrypt
-    from sqlalchemy import select, text
+    from sqlalchemy import select
 
     from cyrenza.auth.middleware import create_refresh_token, create_token
-    from cyrenza.db import set_current_tenant
+    from cyrenza.db import bind_tenant_to_session, set_current_tenant
     from cyrenza.exceptions import InvalidTenantIDError
-    from cyrenza.models import InvitationRow, UserRow, WorkspaceRow
+    from cyrenza.models import InvitationRow, UserRow
     from cyrenza.security.tenant_id_format import validate_tenant_id
-
-    # Invitation token is tenant-agnostic: we discover the tenant from the
-    # invitation row itself. Bypass RLS for the lookup; tenant context is
-    # set explicitly below before any tenant-scoped writes.
-    await session.execute(text("SET LOCAL app.is_admin = 'true'"))
+    from cyrenza.workspaces.lifecycle import (
+        ensure_personal_workspace,
+    )
 
     stmt = select(InvitationRow).where(InvitationRow.token == body.token, InvitationRow.status == "pending")
-    result = await session.execute(stmt)
-    inv = result.scalar_one_or_none()
+    inv = await session.scalar(stmt)
     if not inv:
         raise HTTPException(400, "Invalid or expired invitation")
-    if inv.expires_at < datetime.now(UTC):
+    invitation_expiry = inv.expires_at
+    if invitation_expiry.tzinfo is None:
+        invitation_expiry = invitation_expiry.replace(tzinfo=UTC)
+    if invitation_expiry < datetime.now(UTC):
         inv.status = "expired"
         await session.commit()
         raise HTTPException(400, "Invitation has expired")
@@ -347,25 +392,23 @@ async def accept_invite(
     try:
         invite_tenant_id = validate_tenant_id(inv.tenant_id)
     except InvalidTenantIDError:
-        raise HTTPException(400, "Invitation has invalid tenant binding")
+        raise HTTPException(400, "Invitation has invalid tenant binding") from None
 
     set_current_tenant(invite_tenant_id)
+    await bind_tenant_to_session(session, invite_tenant_id)
 
     user_id = str(uuid.uuid4())
     password_hash = bcrypt.hashpw(body.password.encode(), bcrypt.gensalt()).decode()
     user = UserRow(
         id=user_id, tenant_id=invite_tenant_id, email=inv.email,
         username=inv.email.split("@")[0], password_hash=password_hash,
-        role=inv.role, status="active",
+        role="admin" if inv.role == "admin" else "user", status="active",
         profile={"first_name": body.first_name, "last_name": body.last_name},
     )
     session.add(user)
 
-    ws = WorkspaceRow(
-        tenant_id=invite_tenant_id, name=f"{body.first_name or inv.email.split('@')[0]}'s Workspace",
-        slug=f"personal-{user_id[:8]}", owner_id=user_id, is_personal=True,
-    )
-    session.add(ws)
+    await session.flush()
+    await ensure_personal_workspace(session, user=user)
 
     inv.status = "accepted"
     inv.accepted_at = datetime.now(UTC)

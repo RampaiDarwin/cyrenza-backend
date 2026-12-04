@@ -1,7 +1,7 @@
 """Capability 4 — CoStar runtime connector.
 
 Paid path: CoStar Data Feed API — enterprise contract, tenant-supplied
-``api_key``. Stubbed at ``_costar_http`` for test surface.
+``api_key``. The HTTP boundary is isolated at ``_costar_http``.
 
 Free path: CoStar is uniquely hard to substitute — commercial-real-
 estate data has no canonical free API like SEC EDGAR or
@@ -10,9 +10,7 @@ CourtListener. The free fallback therefore delegates to the existing
 estate". Results aren't CoStar-grade but they're a citable starting
 point for tenants without a CoStar subscription.
 
-Design-partner rollout adds Reonomy / Crexi as additional free-
-tier fallbacks once their terms allow Cyrenza-scale automated
-queries.
+No other vendor is presented as a substitute for CoStar-grade evidence.
 """
 
 from __future__ import annotations
@@ -36,11 +34,7 @@ class CoStarConnector(BaseRuntimeConnector):
     """CoStar Data Feed runtime connector."""
 
     connector_type = "runtime:costar"
-    industries = ("commercial_real_estate",)
-    # CoStar is the cheapest per-call of the three ($0.20 per search)
-    # but returns the richest single-query payload (property profile
-    # + comparable sales). Daily cost adds up fast on a heavy agent
-    # turn so the guardrail still matters.
+    # Paid CRE queries remain behind the shared runtime cost guardrail.
     estimated_cost_per_query_usd = 0.20
 
     async def query_paid(
@@ -52,8 +46,7 @@ class CoStarConnector(BaseRuntimeConnector):
     ) -> RuntimeQueryResult:
         api_key = credentials.get("api_key")
         if not api_key:
-            logger.warning("costar_credentials_incomplete")
-            return RuntimeQueryResult(items=[], source="paid")
+            raise ValueError("Licensed source credentials are incomplete")
 
         raw = await _costar_http(
             query=query,
@@ -96,7 +89,7 @@ class CoStarConnector(BaseRuntimeConnector):
         reasoning knows the source tier."""
         logger.info(
             "costar_free_fallback_delegating_to_web_search",
-            query_preview=query[:80],
+            query_length=len(query),
         )
         # We intentionally return an empty RuntimeQueryResult so the
         # tool wrapper emits a structured "use web_search" hint to
@@ -122,20 +115,27 @@ async def _costar_http(
     ``{properties: [{property_id, address, as_of_date, snippet,
     url}, ...]}``.
 
-    Fail-soft: any non-200 / fault returns an empty list so the
-    caller emits the "no free CRE alternative" hint to the agent.
+    A provider failure is not a successful search with no results. The same
+    egress policy and attempt receipt as research/embeddings guard dispatch.
     """
     import httpx
 
+    from cyrenza.llm.usage import metered_call
+    from cyrenza.security.ai_egress import authorize_ai_egress
+
     logger.info(
         "costar_paid_query",
-        query_preview=query[:60],
+        query_length=len(query),
         limit=limit,
     )
-    try:
-        async with httpx.AsyncClient(
-            timeout=_COSTAR_REQUEST_TIMEOUT_SECONDS,
-        ) as client:
+    decision = authorize_ai_egress(
+        provider="costar", endpoint=_COSTAR_SEARCH_URL, purpose="licensed_market_research",
+        data_class="authorized_professional_context",
+    )
+    async with httpx.AsyncClient(
+        timeout=_COSTAR_REQUEST_TIMEOUT_SECONDS, follow_redirects=False,
+    ) as client:
+        async def send():
             resp = await client.get(
                 _COSTAR_SEARCH_URL,
                 params={"q": query, "limit": limit},
@@ -144,20 +144,14 @@ async def _costar_http(
                     "Accept": "application/json",
                 },
             )
-        if resp.status_code != 200:
-            logger.warning(
-                "costar_search_non_200",
-                status_code=resp.status_code,
-            )
-            return {"properties": []}
-        payload = resp.json()
-        if not isinstance(payload, dict):
-            return {"properties": []}
-        return payload
-    # rationale: vendor API best-effort; any fault falls back to the empty free path
-    except Exception as e:
-        logger.warning(
-            "costar_http_failed",
-            error=str(e)[:200],
+            resp.raise_for_status()
+            payload = resp.json()
+            if not isinstance(payload,dict) or not isinstance(payload.get("properties"),list):
+                raise ValueError("Licensed source response is invalid")
+            return resp,payload
+        _,payload = await metered_call(
+            decision,"property_search",send,
+            request_id_of=lambda result: result[0].headers.get("x-request-id"),
+            reservation_units={"requests":1},
         )
-        return {"properties": []}
+        return payload

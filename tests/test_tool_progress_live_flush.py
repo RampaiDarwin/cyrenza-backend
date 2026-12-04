@@ -3,8 +3,8 @@ not be buffered until after the tool returns.
 
 Pre-2026-05 the agentic loop buffered every progress event in a list and
 emitted them all *after* `tool_registry.execute(...)` returned. That meant
-a 60-second `vault_analyze_corpus` showed nothing on the wire for a full
-minute. The redesign in `cyrenza.pipeline._tool_execution` races the exec
+a long Deal Review action showed nothing on the wire while it worked. The
+design in `cyrenza.pipeline._tool_execution` races the exec
 task against the progress queue so each event flushes the moment it lands.
 
 This test asserts the contract on the SSE wire:
@@ -111,7 +111,7 @@ async def test_progress_events_flush_live_before_tool_result() -> None:
     settings = SimpleNamespace(sse_heartbeat_interval=0.5)
     round_tool_calls = [{
         "id": "tu-progress-1",
-        "name": "fake_long_tool",
+        "name": "tabular",
         "input": {"q": "anything"},
     }]
 
@@ -140,7 +140,6 @@ async def test_progress_events_flush_live_before_tool_result() -> None:
         message_id="msg-1",
         accumulated_text="",
         system_prompt="",
-        workflow_context=None,
         settings=settings,
         tool_registry=registry,
         tracer=None,
@@ -197,7 +196,7 @@ async def test_no_progress_events_still_yields_clean_result() -> None:
     settings = SimpleNamespace(sse_heartbeat_interval=10.0)
     round_tool_calls = [{
         "id": "tu-quiet-1",
-        "name": "quiet_tool",
+        "name": "tabular",
         "input": {},
     }]
 
@@ -226,7 +225,6 @@ async def test_no_progress_events_still_yields_clean_result() -> None:
         message_id="msg-2",
         accumulated_text="",
         system_prompt="",
-        workflow_context=None,
         settings=settings,
         tool_registry=registry,
         tracer=None,
@@ -305,7 +303,6 @@ async def test_tool_exception_propagates_and_cancels_inflight_tasks() -> None:
             message_id="msg-3",
             accumulated_text="",
             system_prompt="",
-            workflow_context=None,
             settings=settings,
             tool_registry=registry,
             tracer=None,

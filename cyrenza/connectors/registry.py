@@ -13,6 +13,14 @@ from cyrenza.connectors.base import BaseConnector
 
 logger = structlog.get_logger(__name__)
 
+_COSTAR_CATALOG_ENTRY = {
+    "connector_type": "costar",
+    "display_name": "CoStar",
+    "auth_method": "api_key",
+    "required_scopes": [],
+    "capability": "runtime_cre_data",
+}
+
 
 class ConnectorRegistry:
     """Registry of available connector types."""
@@ -48,17 +56,9 @@ class ConnectorRegistry:
                 "connector_type": instance.connector_type,
                 "display_name": instance.display_name,
                 "auth_method": instance.auth_method,
-                "industries": instance.industries,
                 "required_scopes": instance.required_scopes,
             })
         return result
-
-    def list_for_industry(self, industry: str) -> list[dict[str, Any]]:
-        """List connectors available for a specific industry."""
-        return [
-            c for c in self.list_available()
-            if industry in c["industries"] or not c["industries"]
-        ]
 
     @property
     def count(self) -> int:
@@ -77,32 +77,17 @@ def init_connector_registry() -> ConnectorRegistry:
     global _registry
     _registry = ConnectorRegistry()
 
-    # Import and register built-in connectors.
-    # Each connector module is imported lazily to avoid import errors
-    # if optional dependencies (e.g., specific API SDKs) aren't installed.
-    _safe_register("cyrenza.connectors.finance.quickbooks", "QuickBooksConnector")
-    _safe_register("cyrenza.connectors.legal.clio", "ClioConnector")
-    _safe_register("cyrenza.connectors.marketing.google_analytics", "GoogleAnalyticsConnector")
-    _safe_register("cyrenza.connectors.marketing.hubspot", "HubSpotConnector")
-    _safe_register("cyrenza.connectors.business.bamboohr", "BambooHRConnector")
-    _safe_register("cyrenza.connectors.mcp_bridge", "MCPBridgeConnector")
-    # Phase H.5 (2026-05-16) — email connectors. Gmail covers Google
-    # Workspace; Outlook covers Microsoft 365 + outlook.com.
+    # CRE-first connector surface. Keep connectors that can feed deal
+    # documents into the vault; transaction-grade CRE data stays exposed
+    # through runtime tools such as costar_query rather than this sync registry.
     _safe_register("cyrenza.connectors.email.gmail", "GmailConnector")
     _safe_register("cyrenza.connectors.email.outlook", "OutlookConnector")
-    # Phase H.5 batch 2 (2026-05-16) — file / drive connectors.
-    # Google Drive covers Google Workspace + personal drive; OneDrive
-    # covers M365 OneDrive + SharePoint document libraries.
     _safe_register(
         "cyrenza.connectors.drive.google_drive", "GoogleDriveConnector",
     )
     _safe_register(
         "cyrenza.connectors.drive.onedrive", "OneDriveConnector",
     )
-    # Phase H.5 batch 3 (2026-05-16) — team-chat connectors.
-    # Slack covers Slack workspaces; Teams covers Microsoft Teams.
-    _safe_register("cyrenza.connectors.chat.slack", "SlackConnector")
-    _safe_register("cyrenza.connectors.chat.teams", "TeamsConnector")
 
     logger.info("connector_registry_initialized", count=_registry.count)
     return _registry
@@ -114,7 +99,10 @@ def _safe_register(module_path: str, class_name: str) -> None:
         import importlib
         mod = importlib.import_module(module_path)
         cls = getattr(mod, class_name)
-        _registry.register(cls)
+        registry = _registry
+        if registry is None:
+            raise RuntimeError("Connector registry is not initialized")
+        registry.register(cls)
     except (ImportError, AttributeError) as e:
         logger.debug("connector_registration_skipped", module=module_path, error=str(e)[:200])
 
@@ -125,3 +113,12 @@ def get_connector_registry() -> ConnectorRegistry:
     if _registry is None:
         _registry = init_connector_registry()
     return _registry
+
+
+def available_connector_catalog() -> list[dict[str, Any]]:
+    """Return the exact five CRE-relevant connected sources."""
+    sync_sources = [
+        {**entry, "capability": "deal_evidence"}
+        for entry in get_connector_registry().list_available()
+    ]
+    return [*sync_sources, dict(_COSTAR_CATALOG_ENTRY)]

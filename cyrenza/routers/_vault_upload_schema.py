@@ -33,6 +33,9 @@ class VaultUploadResponse(BaseModel):
     folder_path: str
     storage_path: str
     created_at: datetime
+    deal_id: str | None = None
+    deal_document_id: str | None = None
+    document_kind: str | None = None
 
 
 class VaultBulkUploadResult(BaseModel):

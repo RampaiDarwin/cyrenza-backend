@@ -1,38 +1,59 @@
-FROM python:3.12-slim
+FROM python:3.12.11-slim-bookworm AS builder
 
 WORKDIR /app
 
-# Install system deps for document processing
+# Compile dependencies only in the build stage.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Python deps
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY pyproject.toml uv.lock ./
+RUN python -m pip install --no-cache-dir uv==0.8.19 \
+    && uv export --frozen --no-dev --no-emit-project \
+        --format requirements-txt --output-file /tmp/runtime-requirements.txt \
+    && python -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir --require-hashes \
+        -r /tmp/runtime-requirements.txt
 
-# Copy application
-COPY . .
+FROM python:3.12.11-slim-bookworm AS runtime
 
-# Deployment mode switch (T-AE Phase 0 P0.4).
-#
-#   ENTRYPOINT_MODE=api    → multi-worker uvicorn. Scheduler + sync
-#                            engine + watcher tick DO NOT run (the
-#                            sibling worker service owns those).
-#   ENTRYPOINT_MODE=worker → single-worker uvicorn via app_worker.py.
-#                            All background loops active; HTTP routes
-#                            mounted for Cloud Run health checks only.
-#   ENTRYPOINT_MODE=all    → legacy single-process behaviour (dev
-#                            default). Everything runs in one
-#                            multi-worker uvicorn.
-#
-# Production should deploy two Cloud Run services from this image,
-# one in api mode and one in worker mode. Default stays "all" for
-# back-compat with existing single-service deployments.
-ENV ENTRYPOINT_MODE=all
+ENV PATH="/opt/venv/bin:$PATH" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+COPY --from=builder /opt/venv /opt/venv
+
+# The Vault parser runs under bubblewrap with a libseccomp filter. Tesseract is
+# the local OCR fallback used for scanned CRE documents. LibreOffice performs
+# isolated conversion of legacy OLE DOC/XLS sources before interpretation.
+RUN DEBIAN_FRONTEND=noninteractive apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    bubblewrap \
+        fonts-dejavu-core \
+        libseccomp2 \
+        libreoffice-calc \
+        libreoffice-writer \
+        tesseract-ocr \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy only runtime-owned source. The build context excludes local secrets,
+# tests, documentation, repository metadata, and development state.
+COPY cyrenza ./cyrenza
+COPY alembic ./alembic
+COPY alembic.ini ./alembic.ini
+
+# Cyrenza runs one FastAPI service in one process. The supervised scheduler,
+# source-sync loop, SSE request path, and CRE transaction APIs share that
+# process; durable rows provide crash recovery.
+RUN groupadd --system --gid 10001 cyrenza \
+    && useradd --system --uid 10001 --gid cyrenza --home-dir /nonexistent \
+        --shell /usr/sbin/nologin cyrenza \
+    && chown -R cyrenza:cyrenza /app
+
+USER 10001:10001
 
 EXPOSE 8000
 
-# The entrypoint script branches on ENTRYPOINT_MODE. Using sh -c so
-# the env var is expanded at container start, not at image build.
-CMD ["sh", "-c", "if [ \"$ENTRYPOINT_MODE\" = \"worker\" ]; then exec python -m cyrenza.app_worker; else exec uvicorn cyrenza.app:app --host 0.0.0.0 --port 8000 --workers 4 --timeout-keep-alive 65; fi"]
+CMD ["uvicorn", "cyrenza.app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--timeout-keep-alive", "65"]

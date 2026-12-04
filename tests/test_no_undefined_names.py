@@ -41,7 +41,6 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 _FORWARD_REF_ALLOWLIST = {
     "TenantContext",
     "RouteDecision",
-    "AgentBehaviorBaselineRow",
 }
 
 

@@ -98,8 +98,6 @@ def apply_provenance_text_pass(
         and not pmap.fact_records
         and not pmap.consultation_records
         and not pmap.firm_records
-        and not pmap.capiq_records
-        and not pmap.westlaw_records
         and not pmap.costar_records
     ):
         return text
@@ -149,18 +147,6 @@ def apply_provenance_text_pass(
             for rec in pmap.records
         )
     if pmap.web_records:
-        # Phase 3.9 shadow-diff: presence of web_records means the
-        # split-appendix render is producing different output than
-        # the pre-Phase-3 vault-only appendix would have. Tick once
-        # per artifact so dashboards can track rollout adoption.
-        try:
-            from cyrenza.observability.metrics import (
-                record_artifact_citation_shadow_diff,
-            )
-            record_artifact_citation_shadow_diff(stage="render")
-        # rationale: provenance rendering best-effort; orphan markers render as [?] sentinel
-        except Exception:
-            pass
         # T11.P4 — badge the trust tier so readers can distinguish
         # a Reuters citation from someblog.com. Labels:
         #   tier 1 → " — primary source"
@@ -218,17 +204,17 @@ def apply_provenance_text_pass(
 
     # Phase B (2026-05-15) — Firm Prior Work, Consultations, and
     # per-provider Domain Sources appendices. Without these, the
-    # FIRM / CONSULT / CAPIQ / WESTLAW / COSTAR markers persist to
+    # FIRM / CONSULT / COSTAR markers persist to
     # ``artifact_provenance`` but have no rendered appendix surface.
     if pmap.firm_records:
         # Verification-Before-Denial — citations to prior firm-generated
-        # artifacts retrieved via firm_knowledge_check.
+        # artifacts retrieved via Firm Intelligence.
         sections.append("")
         sections.append(f"## {_labels['firm_prior_work']}")
         sections.append("")
         sections.extend(
             f"[{rec.short_ref()}] artifact_id={rec.artifact_id}, "
-            f"matter_or_topic={rec.matter_id_or_topic}"
+            f"deal_or_topic={rec.deal_id_or_topic}"
             for rec in pmap.firm_records
         )
     if pmap.consultation_records:
@@ -242,15 +228,15 @@ def apply_provenance_text_pass(
         sections.append(f"## {_labels['consulted_specialists']}")
         sections.append("")
         _consult_meta = consultation_metadata or {}
-        for rec in pmap.consultation_records:
-            _hit = _consult_meta.get(rec.consultation_id) or {}
+        for consultation_record in pmap.consultation_records:
+            _hit = _consult_meta.get(consultation_record.consultation_id) or {}
             _sub_q = (_hit.get("sub_question") or "").strip()
             _conf = _hit.get("confidence")
             _dur = _hit.get("duration_ms")
             _caveats = _hit.get("caveats") or []
             line = (
-                f"[{rec.short_ref()}] {rec.to_agent} "
-                f"(requested by {rec.from_agent})"
+                f"[{consultation_record.short_ref()}] {consultation_record.to_agent} "
+                f"(requested by {consultation_record.from_agent})"
             )
             extras: list[str] = []
             if _sub_q:
@@ -267,12 +253,8 @@ def apply_provenance_text_pass(
             if extras:
                 line += " — " + ", ".join(extras)
             sections.append(line)
-    # Capability 4 — domain-native data-provider appendices. One
-    # section per provider with non-empty records so a reader can
-    # group CapIQ / Westlaw / CoStar citations distinctly.
+    # CRE domain-native provider appendix.
     _domain_sections: list[tuple[str, list[DomainNativeProvenanceRecord]]] = [
-        (_labels["capiq_sources"], pmap.capiq_records),
-        (_labels["westlaw_sources"], pmap.westlaw_records),
         (_labels["costar_sources"], pmap.costar_records),
     ]
     for heading, records in _domain_sections:
@@ -332,7 +314,7 @@ def compose_native_footnotes(
         getattr(pmap, attr) for attr in (
             "records", "web_records", "fact_records",
             "consultation_records", "firm_records",
-            "capiq_records", "westlaw_records", "costar_records",
+            "costar_records",
         )
     ):
         return text, []
@@ -391,7 +373,7 @@ def compose_native_footnotes(
     def _firm_body(rec: FirmPriorProvenanceRecord) -> str:
         return (
             f"Firm prior work: artifact {rec.artifact_id} "
-            f"(matter/topic {rec.matter_id_or_topic})."
+            f"(deal/topic {rec.deal_id_or_topic})."
         )
 
     def _domain_body(rec: DomainNativeProvenanceRecord) -> str:

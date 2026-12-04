@@ -10,14 +10,31 @@ from cyrenza.models import VaultFileRow, VaultFolderRow
 from cyrenza.tools.vault.hybrid_search import (
     FILENAME_WEIGHT,
     SEMANTIC_WEIGHT,
-    hybrid_search,
+)
+from cyrenza.tools.vault.hybrid_search import (
+    hybrid_search as _hybrid_search,
 )
 
 TENANT = "t-v2"
 WORKSPACE = "ws-v2"
 
 
+async def hybrid_search(**kwargs):
+    from cyrenza.vault.acl import _AclCaller
+
+    return await _hybrid_search(**kwargs, auth=_AclCaller(
+        user_id="u1", tenant_id=kwargs["tenant_id"], workspace_id=kwargs["workspace_id"], role="user"))
+
+
 async def _seed(db_session):
+    from cyrenza.models import TenantRow, UserRow, WorkspaceRow
+
+    db_session.add(TenantRow(id=TENANT, name="Search firm", slug=TENANT))
+    await db_session.flush()
+    db_session.add(UserRow(id="u1", tenant_id=TENANT, email="search@example.test", status="active"))
+    await db_session.flush()
+    db_session.add(WorkspaceRow(id=WORKSPACE, tenant_id=TENANT, name="Search", slug=WORKSPACE, owner_id="u1"))
+    await db_session.flush()
     folder = VaultFolderRow(
         id=str(uuid.uuid4()), tenant_id=TENANT, workspace_id=WORKSPACE,
         parent_id=None, name="Reports", path="Reports", owner_id="u1",
@@ -249,6 +266,21 @@ async def test_filename_only_path_when_breaker_open(db_session, monkeypatch):
     )
     smith = next(r for r in results if r["file_id"] == "f-smith")
     assert smith["match_type"] == "filename"
+
+
+@pytest.mark.asyncio
+async def test_semantic_outage_keeps_authorized_filename_results_but_is_explicit(db_session,monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from cyrenza.rag.vector_store import VectorStoreUnavailable
+    await _seed(db_session)
+    monkeypatch.setattr("cyrenza.tools.vault.hybrid_search._semantic_should_skip",lambda:False)
+    monkeypatch.setattr("cyrenza.rag.query.semantic_search",AsyncMock(side_effect=VectorStoreUnavailable("controlled outage")))
+    result=await hybrid_search(query="Smith",tenant_id=TENANT,workspace_id=WORKSPACE,db=db_session)
+    assert result.retrieval_state=="degraded"
+    assert {row["file_id"] for row in result}=={"f-smith"}
+    missing=await hybrid_search(query="absent",tenant_id=TENANT,workspace_id=WORKSPACE,db=db_session)
+    assert not missing and missing.retrieval_state=="degraded"
 
 
 @pytest.mark.asyncio

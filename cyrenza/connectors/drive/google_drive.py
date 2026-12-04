@@ -16,12 +16,13 @@ fields the classifier reads; ``files.get?alt=media`` for the bytes.
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from datetime import datetime
 from typing import Any
 
 import httpx
 
+from cyrenza.config import get_settings
 from cyrenza.connectors.base import (
     ConnectionStatus,
     ConnectorContext,
@@ -31,6 +32,7 @@ from cyrenza.connectors.drive._file_base import (
     FileConnectorBase,
     NormalisedFile,
 )
+from cyrenza.connectors.http import download_source_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -39,8 +41,9 @@ _DRIVE_API = "https://www.googleapis.com/drive/v3"
 _GOOGLE_USERINFO = "https://www.googleapis.com/oauth2/v1/userinfo"
 _DRIVE_PAGE_SIZE = 100
 _DRIVE_MAX_PAGES = 30
-# Per-file body size cap. Files larger than this skip download +
-# index the metadata-only stub via the auto-classifier path.
+_DRIVE_MAX_FOLDER_DEPTH = 12
+# Per-file body size cap. Files larger than this are reported as skipped;
+# Cyrenza never pretends that unreceived content was ingested.
 _DRIVE_MAX_BYTES = 50 * 1024 * 1024  # 50 MB
 
 # Google Workspace native types (Docs / Sheets / Slides) need
@@ -199,6 +202,7 @@ class GoogleDriveConnector(FileConnectorBase):
         resource_ids: list[str] | None = None,
     ) -> AsyncIterator[NormalisedFile]:
         from cyrenza.connectors.runtime_credentials import (
+            connector_request_authorization,
             get_decrypted_credentials,
         )
         creds = await get_decrypted_credentials(ctx, self.connector_type)
@@ -217,7 +221,42 @@ class GoogleDriveConnector(FileConnectorBase):
             "parents)"
         )
 
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(timeout=30, proxy=get_settings().outbound_http_proxy,
+                event_hooks={"request": [connector_request_authorization(ctx, self.connector_type)]}) as client:
+            if resource_ids:
+                for resource_id in resource_ids:
+                    file_id = resource_id.removeprefix("file:").removeprefix("folder:")
+                    detail = await client.get(
+                        f"{_DRIVE_API}/files/{file_id}",
+                        headers=headers,
+                        params={
+                            "fields": (
+                                "id,name,mimeType,size,modifiedTime,"
+                                "owners(emailAddress),sharingUser(emailAddress),parents"
+                            ),
+                            "supportsAllDrives": "true",
+                        },
+                    )
+                    if detail.status_code != 200:
+                        raise ValueError(f"Google Drive selected item could not be read ({detail.status_code})")
+                    raw = detail.json() or {}
+                    if raw.get("mimeType") == "application/vnd.google-apps.folder":
+                        async for selected in self._walk_selected_folder(
+                            client=client,
+                            headers=headers,
+                            folder_id=file_id,
+                            folder_path=str(raw.get("name") or "Selected folder"),
+                            depth=0,
+                        ):
+                            yield selected
+                    else:
+                        selected_file = await self._fetch_one_file(
+                            client=client, headers=headers, raw=raw,
+                        )
+                        if selected_file is not None:
+                            yield selected_file
+                return
+
             page_token: str | None = None
             for _ in range(_DRIVE_MAX_PAGES):
                 params: dict = {
@@ -236,20 +275,75 @@ class GoogleDriveConnector(FileConnectorBase):
                 resp.raise_for_status()
                 payload = resp.json() or {}
                 for raw in payload.get("files") or []:
-                    try:
-                        normalised = await self._fetch_one_file(
-                            client=client, headers=headers, raw=raw,
-                        )
-                        if normalised is None:
-                            continue
+                    normalised = await self._fetch_one_file(
+                        client=client, headers=headers, raw=raw,
+                    )
+                    if normalised is not None:
                         yield normalised
-                    # rationale: per-file failure — bubble to base
-                    # class which records the error + continues.
-                    except Exception:
-                        continue
                 page_token = payload.get("nextPageToken")
                 if not page_token:
                     break
+            else:
+                raise ValueError("Google Drive import is incomplete: page limit reached")
+
+    async def _walk_selected_folder(
+        self,
+        *,
+        client: httpx.AsyncClient,
+        headers: dict,
+        folder_id: str,
+        folder_path: str,
+        depth: int,
+    ) -> AsyncIterator[NormalisedFile]:
+        if depth > _DRIVE_MAX_FOLDER_DEPTH:
+            raise ValueError("Google Drive import is incomplete: folder depth limit reached")
+        escaped_id = folder_id.replace("'", "\\'")
+        page_token: str | None = None
+        for _ in range(_DRIVE_MAX_PAGES):
+            params: dict[str, Any] = {
+                "q": f"'{escaped_id}' in parents and trashed=false",
+                "pageSize": _DRIVE_PAGE_SIZE,
+                "orderBy": "folder,name_natural",
+                "fields": (
+                    "nextPageToken,files(id,name,mimeType,size,modifiedTime,"
+                    "owners(emailAddress),sharingUser(emailAddress),parents)"
+                ),
+                "supportsAllDrives": "true",
+                "includeItemsFromAllDrives": "true",
+            }
+            if page_token:
+                params["pageToken"] = page_token
+            response = await client.get(
+                f"{_DRIVE_API}/files", headers=headers, params=params,
+            )
+            if response.status_code != 200:
+                raise ValueError(f"Google Drive folder could not be read ({response.status_code})")
+            payload = response.json() or {}
+            for raw in payload.get("files") or []:
+                name = str(raw.get("name") or "Untitled")
+                if raw.get("mimeType") == "application/vnd.google-apps.folder":
+                    async for nested in self._walk_selected_folder(
+                        client=client,
+                        headers=headers,
+                        folder_id=str(raw.get("id") or ""),
+                        folder_path=f"{folder_path}/{name}".strip("/"),
+                        depth=depth + 1,
+                    ):
+                        yield nested
+                else:
+                    selected = await self._fetch_one_file(
+                        client=client,
+                        headers=headers,
+                        raw=raw,
+                        folder_path=folder_path,
+                    )
+                    if selected is not None:
+                        yield selected
+            page_token = payload.get("nextPageToken")
+            if not page_token:
+                break
+        else:
+            raise ValueError("Google Drive folder import is incomplete: page limit reached")
 
     async def _fetch_one_file(
         self,
@@ -257,51 +351,43 @@ class GoogleDriveConnector(FileConnectorBase):
         client: httpx.AsyncClient,
         headers: dict,
         raw: dict[str, Any],
+        folder_path: str | None = None,
     ) -> NormalisedFile | None:
-        """Download bytes for one file. Returns None for files we
-        deliberately skip (too large, no supported export)."""
+        """Download one file. Folder metadata itself is not document content."""
         file_id = str(raw.get("id") or "")
         name = str(raw.get("name") or f"drive-file-{file_id[:8]}")
         mime = str(raw.get("mimeType") or "")
+        if mime == "application/vnd.google-apps.folder":
+            return None
         size_str = raw.get("size") or ""
         try:
             size = int(size_str)
         except (ValueError, TypeError):
             size = 0
         if size and size > _DRIVE_MAX_BYTES:
-            logger.info(
-                "google_drive_skip_oversize",
-                extra={
-                    "file_id": file_id, "name": name, "size": size,
-                },
-            )
-            return None
+            raise ValueError("Google Drive file exceeds the import size limit")
 
         # Native Google Workspace types need export.
         if mime in _GOOGLE_EXPORT_MAP:
             export_mime, export_ext = _GOOGLE_EXPORT_MAP[mime]
-            dl = await client.get(
-                f"{_DRIVE_API}/files/{file_id}/export",
+            content = await download_source_bytes(
+                client, f"{_DRIVE_API}/files/{file_id}/export",
                 headers=headers,
                 params={"mimeType": export_mime},
+                max_bytes=_DRIVE_MAX_BYTES,
             )
-            if dl.status_code != 200:
-                return None
-            content = dl.content
             # Suffix the export extension so doc_type() picks the right
             # vault type (.txt for docs, .csv for sheets, etc.).
             if not name.lower().endswith("." + export_ext):
                 name = f"{name}.{export_ext}"
             effective_mime = export_mime
         else:
-            dl = await client.get(
-                f"{_DRIVE_API}/files/{file_id}",
+            content = await download_source_bytes(
+                client, f"{_DRIVE_API}/files/{file_id}",
                 headers=headers,
                 params={"alt": "media"},
+                max_bytes=_DRIVE_MAX_BYTES,
             )
-            if dl.status_code != 200:
-                return None
-            content = dl.content
             effective_mime = mime
 
         owners = raw.get("owners") or []
@@ -318,7 +404,7 @@ class GoogleDriveConnector(FileConnectorBase):
             content_bytes=content,
             owner_email=owner_email,
             shared_by_email=shared_by,
-            folder_path=None,
+            folder_path=folder_path,
             modified_at_iso=str(raw.get("modifiedTime") or ""),
             metadata={
                 "drive_id": file_id,
@@ -330,7 +416,7 @@ class GoogleDriveConnector(FileConnectorBase):
     # Helpers.
     # ------------------------------------------------------------------
 
-    def _auth_headers(self, credentials: dict) -> dict:
+    def _auth_headers(self, credentials: Mapping[str, Any]) -> dict[str, str]:
         access_token = (
             credentials.get("access_token")
             or credentials.get("token")

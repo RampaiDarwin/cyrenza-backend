@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # Cyrenza — Compliance Narrative for Irish Commercial Real Estate Actors (Investors, Asset Managers, Agents, Property Managers, Fund Vehicles)
 
 **Status:** DRAFT (to be reviewed by Irish solicitor specialised in
@@ -34,7 +36,7 @@ ten specialist agents (CRE Acquisition, CRE Underwriting, CRE Asset
 Management, Investment Memorandum, Lease Abstraction, Tenant Credit
 Analysis, Property Valuation, Market Analysis, Capital Markets
 Advisory, Portfolio Strategy) under the supervision of the
-specialist reviewer agent `system-reviewer-commercial-re`.
+CRE professional-output review service `cre-professional-output-review`.
 
 **Regulatory and professional reference framework:**
 
@@ -477,7 +479,7 @@ EU AI Act 2024/1689 — risk classification relevant to CRE:
 * Output-marker provenance (PROV / WEB / FACT / CONSULT) for every
   numeric claim — supports human review
 * Tenant audit logs of every AI-assisted decision
-* Reviewer agent (`system-reviewer-commercial-re`) provides
+* Professional-output review service (`cre-professional-output-review`) provides
   systematic oversight of CRE artifacts before they ship
 
 ---

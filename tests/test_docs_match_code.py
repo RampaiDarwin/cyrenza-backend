@@ -171,7 +171,7 @@ def _os_env_keys() -> set[str]:
 
     Not every Cyrenza env var is a Pydantic *config* field — CI + test
     harness knobs like ``CYRENZA_TEST_DB_URL``, ``CYRENZA_TEST_REDIS_URL``,
-    ``CYRENZA_BASE_URL``, and ``CYRENZA_ROUTING_CALIBRATED`` are consumed by
+    and ``CYRENZA_BASE_URL`` are consumed by
     ``os.getenv`` in conftest / integration tests / scripts and are
     documented accurately in the runbooks. Treating them as stale because
     they're absent from ``config.py`` is a false positive.

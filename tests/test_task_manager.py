@@ -44,9 +44,13 @@ class TestSpawnHappyPath:
         task = manager.spawn("waiter", _waiter())
         await asyncio.sleep(0)
         assert manager.active_count() == 1
+        assert manager.active_names() == {"waiter"}
+        assert manager.is_active("waiter") is True
+        assert manager.is_active("missing") is False
         gate.set()
         await task
         assert manager.active_count() == 0
+        assert manager.active_names() == set()
 
 
 class TestCrashHandling:

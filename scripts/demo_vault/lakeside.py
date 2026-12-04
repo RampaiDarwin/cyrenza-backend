@@ -1,4 +1,4 @@
-"""Matter 3 — Lakeside Industrial Park Phase II (Aurora CRE Development).
+"""Lakeside Industrial Park Phase II CRE development demo.
 
 9 documents: investment memo, site brief, zoning analysis, development pro
 forma (XLSX), construction-loan term sheet, capital-stack overview,
@@ -34,7 +34,7 @@ def gen_investment_memo(output_path: Path) -> None:
     add_page_numbers(doc)
 
     title(doc, "INVESTMENT COMMITTEE MEMORANDUM", size=15)
-    subtitle(doc, f"{Lakeside.matter_name}")
+    subtitle(doc, f"{Lakeside.deal_name}")
     subtitle(doc, f"Sponsor: {Lakeside.sponsor_legal_name}")
     subtitle(doc, f"Date: {date_long(date(2026, 4, 22))}")
 
@@ -278,13 +278,13 @@ def gen_zoning_analysis(output_path: Path) -> None:
 def gen_pro_forma_workbook(output_path: Path) -> None:
     """Development pro forma — sources & uses, monthly draw schedule, returns."""
     wb = Workbook()
-    HDR = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
-    HDR_FILL = PatternFill("solid", fgColor="1F4E78")
-    LBL = Font(name="Calibri", size=11, bold=True)
-    BODY = Font(name="Calibri", size=11)
-    TOTAL = Font(name="Calibri", size=11, bold=True)
-    TOTAL_FILL = PatternFill("solid", fgColor="DDEBF7")
-    CURRENCY = '_($* #,##0_);_($* (#,##0);_($* "—"_);_(@_)'
+    HDR = Font(name="Calibri", size=11, bold=True, color="FFFFFF")  # noqa: N806
+    HDR_FILL = PatternFill("solid", fgColor="1F4E78")  # noqa: N806
+    LBL = Font(name="Calibri", size=11, bold=True)  # noqa: N806
+    BODY = Font(name="Calibri", size=11)  # noqa: N806
+    TOTAL = Font(name="Calibri", size=11, bold=True)  # noqa: N806
+    TOTAL_FILL = PatternFill("solid", fgColor="DDEBF7")  # noqa: N806
+    CURRENCY = '_($* #,##0_);_($* (#,##0);_($* "—"_);_(@_)'  # noqa: N806
 
     # Sources & Uses
     ws = wb.active
@@ -405,7 +405,7 @@ def gen_underwriting_memo(output_path: Path) -> None:
     add_page_numbers(doc)
 
     title(doc, "UNDERWRITING MEMORANDUM", size=14)
-    subtitle(doc, f"{Lakeside.matter_name}")
+    subtitle(doc, f"{Lakeside.deal_name}")
     subtitle(doc, "Prepared by: Aurora Industrial Properties Underwriting Desk")
     subtitle(doc, f"Date: {date_long(date(2026, 4, 16))}")
 
@@ -482,7 +482,7 @@ def gen_construction_loan_term_sheet(output_path: Path) -> None:
     add_page_numbers(doc)
 
     title(doc, "CONSTRUCTION LOAN TERM SHEET", size=14)
-    subtitle(doc, f"Aurora Industrial Properties II, LLC — {Lakeside.matter_name}")
+    subtitle(doc, f"Aurora Industrial Properties II, LLC — {Lakeside.deal_name}")
     subtitle(doc, "Indicative Terms — Subject to Internal Credit Approval")
     subtitle(doc, f"Date: {date_long(date(2026, 4, 12))}")
 
@@ -539,7 +539,7 @@ def gen_capital_stack_overview(output_path: Path) -> None:
     add_page_numbers(doc)
 
     title(doc, "CAPITAL STACK OVERVIEW", size=14)
-    subtitle(doc, f"{Lakeside.matter_name}")
+    subtitle(doc, f"{Lakeside.deal_name}")
 
     memo_heading(doc, "Capital Stack at Construction Start")
     table = doc.add_table(rows=4, cols=4)

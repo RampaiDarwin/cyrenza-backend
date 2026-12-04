@@ -6,6 +6,8 @@ Improves retrieval for complex questions by bridging the query-document vocabula
 
 from __future__ import annotations
 
+import uuid
+
 import structlog
 
 from cyrenza.config import get_settings
@@ -47,6 +49,7 @@ async def generate_hypothetical_answer(
     settings = get_settings()
     if not settings.rag_use_hyde:
         return None
+    occurrence_id = f"hyde:{uuid.uuid4()}"
 
     domain_context = f" in the {domain} domain" if domain else ""
     system = (
@@ -100,6 +103,7 @@ async def generate_hypothetical_answer(
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
                 db=db,
+                message_id=occurrence_id,
                 source="chat",
             )
 

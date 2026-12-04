@@ -58,7 +58,7 @@ def test_regex_matches_pulling():
 
 
 def test_regex_matches_querying():
-    line = "Querying Capital IQ for the comparable transactions…"
+    line = "Querying CoStar for the comparable transactions…"
     assert _TOOL_STATUS_NARRATION_RE.match(line)
 
 

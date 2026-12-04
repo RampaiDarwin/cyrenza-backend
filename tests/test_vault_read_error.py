@@ -29,6 +29,40 @@ class TestVaultReadErrorType:
 
 class TestReaderRaises:
     @pytest.mark.asyncio
+    @pytest.mark.parametrize('unsafe', [
+        {'page_number': 2, 'state': 'ocr_required', 'confidence': 0.2},
+        {'page_number': 2, 'state': 'ocr_low_confidence', 'confidence': 0.7},
+        {'page_number': 2, 'state': 'ocr_complete', 'confidence': 0.95, 'truncated': True},
+        {'page_number': 2, 'state': 'ocr_complete', 'confidence': 0.5},
+    ])
+    async def test_direct_read_cannot_bypass_an_unsafe_page(self, unsafe):
+        from unittest.mock import AsyncMock, patch
+
+        from cyrenza.vault.parser_boundary import IsolatedTextResult
+        from cyrenza.vault.reader import VaultReadError, read_file_content
+
+        result = IsolatedTextResult(text='Readable cover. Unreliable rent is USD 999,999.',
+            extraction_method='mixed_page_recovery', ocr_used=True,
+            pages=({'page_number': 1, 'state': 'native_text', 'confidence': 0.99}, unsafe))
+        with patch('cyrenza.vault.parser_boundary.extract_text_isolated', AsyncMock(return_value=result)):
+            with pytest.raises(VaultReadError, match='unreadable or low-confidence'):
+                await read_file_content('vault/damaged.pdf', 'pdf')
+
+    @pytest.mark.asyncio
+    async def test_a_safe_explicit_page_selection_remains_readable(self):
+        from unittest.mock import AsyncMock, patch
+
+        from cyrenza.vault.parser_boundary import IsolatedTextResult
+        from cyrenza.vault.reader import read_file_content
+
+        result = IsolatedTextResult(text='Exact selected-page terms.', extraction_method='digital', ocr_used=False,
+            pages=({'page_number': 1, 'state': 'native_text', 'confidence': 0.99},))
+        parser = AsyncMock(return_value=result)
+        with patch('cyrenza.vault.parser_boundary.extract_text_isolated', parser):
+            assert await read_file_content('vault/damaged.pdf', 'pdf', pages='1') == result.text
+        assert parser.call_args.kwargs['pages'] == '1'
+
+    @pytest.mark.asyncio
     async def test_file_not_found_raises(self):
         """Line-48 placeholder replacement: FileNotFoundError → VaultReadError."""
         from unittest.mock import AsyncMock, patch
@@ -36,7 +70,7 @@ class TestReaderRaises:
         from cyrenza.vault.reader import VaultReadError, read_file_content
 
         with patch(
-            "cyrenza.vault.storage.read_file_bytes",
+            "cyrenza.vault.parser_boundary.extract_text_isolated",
             new=AsyncMock(side_effect=FileNotFoundError("gone")),
         ):
             with pytest.raises(VaultReadError) as exc:
@@ -51,7 +85,7 @@ class TestReaderRaises:
         from cyrenza.vault.reader import VaultReadError, read_file_content
 
         with patch(
-            "cyrenza.vault.storage.read_file_bytes",
+            "cyrenza.vault.parser_boundary.extract_text_isolated",
             new=AsyncMock(side_effect=RuntimeError("S3 hiccup")),
         ):
             with pytest.raises(VaultReadError) as exc:

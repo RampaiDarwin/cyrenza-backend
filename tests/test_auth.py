@@ -166,8 +166,8 @@ class TestRefreshTokens:
     async def test_refresh_token_rotation_revokes_old(self, mock_redis):
         from cyrenza.auth.middleware import create_refresh_token, validate_refresh_token
 
-        mock_redis.exists = AsyncMock(return_value=True)
-        mock_redis.delete = AsyncMock()
+        mock_redis.get = AsyncMock(return_value=None)
+        mock_redis.getdel = AsyncMock(return_value="user-123")
 
         token = await create_refresh_token(
             user_id="user-123",
@@ -181,7 +181,7 @@ class TestRefreshTokens:
         assert payload["tenant_id"] == "tenant-456"
 
         # Old token should be deleted from Redis (rotation)
-        mock_redis.delete.assert_called_once()
+        mock_redis.getdel.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_refresh_token_revoked_returns_401(self, mock_redis):
@@ -189,7 +189,8 @@ class TestRefreshTokens:
 
         from cyrenza.auth.middleware import create_refresh_token, validate_refresh_token
 
-        mock_redis.exists = AsyncMock(return_value=False)  # Token not in Redis = revoked
+        mock_redis.get = AsyncMock(return_value=None)
+        mock_redis.getdel = AsyncMock(return_value=None)
 
         token = await create_refresh_token(
             user_id="user-123",
@@ -267,10 +268,11 @@ class TestJWT:
             "exp": 9999999999,
             "iat": 1000000000,
         }
-        token = jwt.encode(payload, "test-secret-key-for-testing", algorithm="HS256")
+        secret = "test-secret-key-for-testing-at-least-32-bytes"
+        token = jwt.encode(payload, secret, algorithm="HS256")
 
         # Decode it — the middleware should check type != "refresh"
-        decoded = jwt.decode(token, "test-secret-key-for-testing", algorithms=["HS256"])
+        decoded = jwt.decode(token, secret, algorithms=["HS256"])
         assert decoded["type"] == "refresh"
         # Middleware should reject this (tested via integration, asserted here structurally)
 

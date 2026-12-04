@@ -50,18 +50,16 @@ class TestWorkspaceCreation:
         ws = WorkspaceRow(
             id=workspace_id,
             tenant_id=tenant_id,
-            name="Finance Team",
-            slug="finance-team",
+            name="Acquisitions Team",
+            slug="acquisitions-team",
             owner_id=user_id,
-            industry="finance",
         )
         db_session.add(ws)
         await db_session.commit()
 
         found = await db_session.get(WorkspaceRow, workspace_id)
         assert found is not None
-        assert found.name == "Finance Team"
-        assert found.industry == "finance"
+        assert found.name == "Acquisitions Team"
         assert found.owner_id == user_id
 
     @pytest.mark.asyncio
@@ -119,6 +117,7 @@ class TestWorkspaceMembers:
 
         # Add as member
         member = WorkspaceMemberRow(
+            tenant_id=tenant_id,
             workspace_id=ws_id,
             user_id=user2_id,
             role="editor",
@@ -145,7 +144,9 @@ class TestWorkspaceMembers:
         ))
 
         # Owner as member
-        db_session.add(WorkspaceMemberRow(workspace_id=ws_id, user_id=user_id, role="owner"))
+        db_session.add(WorkspaceMemberRow(
+            tenant_id=tenant_id, workspace_id=ws_id, user_id=user_id, role="owner",
+        ))
 
         # Add 2 more members
         for i, role in enumerate(["editor", "viewer"]):
@@ -153,7 +154,9 @@ class TestWorkspaceMembers:
             db_session.add(UserRow(
                 id=uid, tenant_id=tenant_id, email=f"member{i}@test.com", status="active",
             ))
-            db_session.add(WorkspaceMemberRow(workspace_id=ws_id, user_id=uid, role=role))
+            db_session.add(WorkspaceMemberRow(
+                tenant_id=tenant_id, workspace_id=ws_id, user_id=uid, role=role,
+            ))
 
         await db_session.commit()
 

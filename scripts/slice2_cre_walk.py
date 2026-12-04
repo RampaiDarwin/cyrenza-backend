@@ -24,7 +24,6 @@ import time
 import httpx
 
 BASE = os.environ.get("CYRENZA_BASE_URL", "http://localhost:8000").rstrip("/")
-AGENT_ID = os.environ.get("SLICE2_AGENT_ID", "cre-investment-memo")
 DOCS_DIR = pathlib.Path(__file__).resolve().parent / "slice2_docs"
 DOCS = [
     ("atlantic_quarter_rent_roll.csv", "text/csv"),
@@ -157,7 +156,6 @@ def main() -> int:
     r = client.post("/v1/chat/completions", headers=auth, json={
         "message": PROMPT,
         "workspace_id": workspace_id,
-        "agent_id": AGENT_ID,
         "stream": False,
     })
     dt = time.time() - t0
@@ -195,14 +193,14 @@ def main() -> int:
                     f"status={r.status_code} bytes={len(r.content)}")
         if ok:
             z = zipfile.ZipFile(io.BytesIO(r.content))
-            blob = ""
+            docx_xml = ""
             for part in ("word/document.xml", "word/footnotes.xml"):
                 try:
-                    blob += z.read(part).decode("utf-8", errors="replace")
+                    docx_xml += z.read(part).decode("utf-8", errors="replace")
                 except KeyError:
                     pass
-            fn_refs = blob.count("footnoteReference")
-            cited_real = {fid for fid in file_ids if fid in blob}
+            fn_refs = docx_xml.count("footnoteReference")
+            cited_real = {fid for fid in file_ids if fid in docx_xml}
             print(f"  footnote references in DOCX: {fn_refs}")
             print(f"  uploaded ids: {file_ids}")
             print(f"  uploaded files cited in the document: {sorted(cited_real)}")

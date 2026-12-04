@@ -151,13 +151,11 @@ async def test_outcome_labels_match_canonical():
     from cyrenza.tools.tool_audit import (
         OUTCOME_HARD_FAIL,
         OUTCOME_OK,
-        OUTCOME_REDIRECTED,
         OUTCOME_SOFT_FAIL,
     )
     assert OUTCOME_OK == "ok"
     assert OUTCOME_SOFT_FAIL == "soft_fail"
     assert OUTCOME_HARD_FAIL == "hard_fail"
-    assert OUTCOME_REDIRECTED == "redirected_to_batch"
 
 
 @pytest.mark.asyncio

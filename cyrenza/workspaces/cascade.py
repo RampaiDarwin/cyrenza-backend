@@ -30,12 +30,13 @@ import structlog
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from cyrenza.db_typing import affected_rows
 from cyrenza.models import VaultFileRow
 
 logger = structlog.get_logger(__name__)
 
 
-class WorkspaceNotEmpty(RuntimeError):
+class WorkspaceNotEmpty(RuntimeError):  # noqa: N818 - established public API
     """Raised by :func:`assert_workspace_empty_of_vault` when a
     candidate workspace still has live vault files.
 
@@ -124,7 +125,7 @@ async def cascade_delete_vault_for_workspace(
     ).execution_options(synchronize_session=False)
     result = await db.execute(stmt)
     await db.commit()
-    count = int(result.rowcount or 0)
+    count = affected_rows(result)
     if count:
         logger.info(
             "workspace_vault_cascade_soft_deleted",

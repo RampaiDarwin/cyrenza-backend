@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 import pytest
 import pytest_asyncio
@@ -22,6 +23,13 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 # Module-level model imports so Base.metadata.create_all sees them.
 from cyrenza.models import MemoryRow  # noqa: F401
 from cyrenza.scheduler.runner import _purge_expired_memories
+
+
+@pytest.fixture(autouse=True)
+def memory_vectors(monkeypatch):
+    delete = AsyncMock(return_value=0)
+    monkeypatch.setattr("cyrenza.rag.vector_store.get_vector_store", AsyncMock(return_value=SimpleNamespace(delete_memory=delete)))
+    return delete
 
 
 @pytest_asyncio.fixture
@@ -134,3 +142,18 @@ async def test_old_row_with_future_ttl_is_preserved(isolated_db):
     rows = (await isolated_db.execute(select(MemoryRow))).scalars().all()
     assert len(rows) == 1
     assert rows[0].content == "old_but_valid"
+
+
+@pytest.mark.asyncio
+async def test_memory_vector_failure_preserves_exact_expired_record_for_retry(isolated_db, memory_vectors):
+    row = _memory(age_days=30, expires_days=-1, content="expired correction")
+    identifier = row.id
+    isolated_db.add(row)
+    await isolated_db.commit()
+    memory_vectors.side_effect = RuntimeError("controlled vector outage")
+    await _purge_expired_memories(isolated_db)
+    assert await isolated_db.get(MemoryRow, identifier) is not None
+    memory_vectors.side_effect = None
+    await _purge_expired_memories(isolated_db)
+    assert await isolated_db.get(MemoryRow, identifier) is None
+    assert memory_vectors.await_args.args == ("t1", "u1", identifier)

@@ -60,7 +60,7 @@ def test_positive_for_any_text():
 def test_within_20_percent_of_real_count_for_plain_text():
     """Short English prose should be within 20% of the real BPE count.
 
-    The benchmark fixture matches the shape of a typical CMA
+    The benchmark fixture matches the shape of a typical CRE valuation
     narrative — dense English with a few numerals and currency
     symbols. If this drifts materially the thinking-visible gate is
     about to go off the rails.
@@ -148,7 +148,7 @@ def test_falls_back_on_encoder_exception(monkeypatch):
 
 
 def test_drift_ratio_within_reasonable_bounds():
-    """The heuristic/tokenizer ratio on CMA-shape prose should be in
+    """The heuristic/tokenizer ratio on CRE valuation prose should be in
     a sensible band. The plan's alert triggers at ratio > 30%; this
     test just asserts the math is plausible.
     """

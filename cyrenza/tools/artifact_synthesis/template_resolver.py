@@ -41,7 +41,7 @@ logger = structlog.get_logger(__name__)
 
 
 # ---------------------------------------------------------------------------
-# Cache — same shape as cyrenza.feature_flags (dict + monotonic TTL)
+# Process-local cache with a monotonic TTL.
 # ---------------------------------------------------------------------------
 
 _CACHE_TTL_SECONDS = 60.0
@@ -127,7 +127,7 @@ def _base_template(artifact_type: str) -> tuple[SectionSpec, ...]:
 
 def _parse_override_section(src: dict[str, Any]) -> SectionSpec:
     """Coerce an override dict into a SectionSpec. Accepts the same keys
-    the YAML loader accepts. Also used by the workflow-pinned template
+    the YAML loader accepts. Also used by the selected-template
     path in ``create_artifact`` (Tranche 7)."""
     return SectionSpec(
         heading=str(src["heading"]),
@@ -137,7 +137,7 @@ def _parse_override_section(src: dict[str, Any]) -> SectionSpec:
     )
 
 
-# Public alias for the workflow-pin path.
+# Public alias for selected artifact templates.
 parse_override_section = _parse_override_section
 
 

@@ -115,34 +115,34 @@ class TestDedup:
         assert out[1]["url"] == r3["url"]
 
     def test_same_domain_exact_title_collapsed(self):
-        rA = {"url": "https://ex.com/one",
+        r_a = {"url": "https://ex.com/one",
               "title": "Fed Holds Rates Steady Again",
               "domain": "ex.com"}
-        rB = {"url": "https://ex.com/two",
+        r_b = {"url": "https://ex.com/two",
               "title": "Fed Holds Rates Steady Again",
               "domain": "ex.com"}
-        out = _dedup_results([rA, rB])
+        out = _dedup_results([r_a, r_b])
         assert len(out) == 1
 
     def test_cross_domain_exact_title_kept_for_diversity(self):
-        rA = {"url": "https://reuters.com/r",
+        r_a = {"url": "https://reuters.com/r",
               "title": "Fed Holds Rates Steady Again",
               "domain": "reuters.com"}
-        rB = {"url": "https://bloomberg.com/b",
+        r_b = {"url": "https://bloomberg.com/b",
               "title": "Fed Holds Rates Steady Again",
               "domain": "bloomberg.com"}
-        out = _dedup_results([rA, rB])
+        out = _dedup_results([r_a, r_b])
         assert len(out) == 2
 
     def test_below_jaccard_floor_kept(self):
         # Intersection/union = 5/6 ≈ 0.833 — below the 0.9 floor.
-        rA = {"url": "https://ex.com/a",
+        r_a = {"url": "https://ex.com/a",
               "title": "Fed Holds Rates Steady Again",
               "domain": "ex.com"}
-        rB = {"url": "https://ex.com/b",
+        r_b = {"url": "https://ex.com/b",
               "title": "The Fed Holds Rates Steady Again",
               "domain": "ex.com"}
-        out = _dedup_results([rA, rB])
+        out = _dedup_results([r_a, r_b])
         assert len(out) == 2, (
             "0.833 Jaccard is below the 0.9 floor; must not collapse"
         )
@@ -190,7 +190,5 @@ class TestCacheKey:
         assert key.startswith("cache:web_search:general:")
 
     def test_ttl_stable_buckets_longer(self):
-        """Regulatory / legal are slower-moving — TTL must be longer
-        than general."""
+        """Regulatory sources are slower-moving than general search."""
         assert _TTL_BY_BACKEND["regulatory"] > _TTL_BY_BACKEND["general"]
-        assert _TTL_BY_BACKEND["legal"] > _TTL_BY_BACKEND["general"]

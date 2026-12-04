@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # CRE — Data Handling Commitment Letter
 
 **Status:** DRAFT — awaiting outside counsel review

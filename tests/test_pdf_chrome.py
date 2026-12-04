@@ -43,7 +43,7 @@ def test_alloc_bookmark_key_sanitises_special_chars():
 
 def test_lookup_bookmark_key_returns_last_allocation_for_a_name():
     chrome = PdfChrome()
-    k1 = chrome.alloc_bookmark_key("Findings")
+    chrome.alloc_bookmark_key("Findings")
     k2 = chrome.alloc_bookmark_key("Findings")
     assert chrome.lookup_bookmark_key("Findings") == k2
     assert chrome.lookup_bookmark_key("findings") == k2  # case-insensitive

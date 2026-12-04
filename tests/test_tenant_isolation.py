@@ -62,6 +62,15 @@ def store() -> VectorStore:
 class TestVectorStoreAssertions:
 
     @pytest.mark.parametrize("bad_tid", [None, "", "   ", 0, False, 42])
+    def test_tenant_collection_rejects(self, store, bad_tid):
+        with pytest.raises(TenantIsolationError):
+            store._tenant_collection(
+                "CyrenzaDocumentsV2",
+                bad_tid,
+                create=False,
+            )
+
+    @pytest.mark.parametrize("bad_tid", [None, "", "   ", 0, False, 42])
     @pytest.mark.asyncio
     async def test_search_rejects(self, store, bad_tid):
         with pytest.raises(TenantIsolationError):
@@ -90,6 +99,24 @@ class TestVectorStoreAssertions:
     async def test_delete_by_source_rejects(self, store, bad_tid):
         with pytest.raises(TenantIsolationError):
             await store.delete_by_source(source_id="f1", tenant_id=bad_tid)
+
+    @pytest.mark.parametrize("bad_tid", [None, "", "   ", 0, False])
+    @pytest.mark.asyncio
+    async def test_delete_user_memories_rejects(self, store, bad_tid):
+        with pytest.raises(TenantIsolationError):
+            await store.delete_user_memories(tenant_id=bad_tid, user_id="u1")
+
+    @pytest.mark.parametrize("bad_tid", [None, "", "   ", 0, False])
+    @pytest.mark.asyncio
+    async def test_delete_memory_rejects(self, store, bad_tid):
+        with pytest.raises(TenantIsolationError):
+            await store.delete_memory(tenant_id=bad_tid, user_id="u1", memory_id="m1")
+
+    @pytest.mark.parametrize("bad_tid", [None, "", "   ", 0, False])
+    @pytest.mark.asyncio
+    async def test_delete_matching_vectors_rejects(self, store, bad_tid):
+        with pytest.raises(TenantIsolationError):
+            await store._delete_matching_vectors("CyrenzaDocumentsV2", bad_tid, None)
 
     @pytest.mark.parametrize("bad_tid", [None, "", "   "])
     @pytest.mark.asyncio
@@ -121,14 +148,6 @@ class TestVectorStoreAssertions:
                 vectors=[[0.1] * 384], tenant_id=bad_tid,
             )
 
-    @pytest.mark.parametrize("bad_tid", [None, "", "   "])
-    @pytest.mark.asyncio
-    async def test_firm_knowledge_corpus_audit_rejects(self, store, bad_tid):
-        # M4 Phase 1 admin transparency read — it calls _require_tenant_id
-        # BEFORE building any Weaviate filter, so a bad tenant_id must raise
-        # rather than aggregate across the whole corpus.
-        with pytest.raises(TenantIsolationError):
-            await store.firm_knowledge_corpus_audit(tenant_id=bad_tid)
 
 
 _EXEMPT_METHODS = {"__init__", "connect", "close", "_ensure_collections", "_migrate_collection"}

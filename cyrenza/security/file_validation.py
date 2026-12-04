@@ -14,6 +14,7 @@ _SIGNATURES: dict[str, list[bytes]] = {
     "pdf": [b"%PDF"],
     "docx": [b"PK\x03\x04"],   # ZIP-based (OOXML)
     "xlsx": [b"PK\x03\x04"],   # ZIP-based (OOXML)
+    "pptx": [b"PK\x03\x04"],   # ZIP-based (OOXML)
     "doc": [b"\xd0\xcf\x11\xe0"],  # OLE2 compound
     "xls": [b"\xd0\xcf\x11\xe0"],  # OLE2 compound
     "png": [b"\x89PNG"],
@@ -25,7 +26,9 @@ _SIGNATURES: dict[str, list[bytes]] = {
 }
 
 # Types that don't have reliable magic bytes (text-based)
-_TEXT_TYPES = {"txt", "csv", "markdown", "md", "json", "html", "htm"}
+_TEXT_TYPES = {
+    "txt", "csv", "markdown", "md", "json", "html", "htm", "eml",
+}
 
 
 def validate_file_content(

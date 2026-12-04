@@ -42,9 +42,9 @@ class TestChunkText:
 
     def test_domain_field_propagated(self):
         text = "Contract review for tenant lease agreement."
-        chunks = chunk_text(text, source_id="f1", source_name="contract.txt", domain="legal")
+        chunks = chunk_text(text, source_id="f1", source_name="lease.txt", domain="commercial_real_estate")
         assert len(chunks) >= 1
-        assert chunks[0]["domain"] == "legal"
+        assert chunks[0]["domain"] == "commercial_real_estate"
 
     def test_chunk_has_required_fields(self):
         text = "Some content for testing field structure."
@@ -72,21 +72,22 @@ class TestChunkHierarchical:
         text = "Section 1: Introduction to financial modeling.\n\n" * 50
         text += "Section 2: Advanced valuation techniques.\n\n" * 50
         chunks = chunk_hierarchical(
-            text, source_id="f1", source_name="finance.txt",
+            text, source_id="f1", source_name="underwriting.txt",
             parent_size=200, child_size=50,
         )
         parents = [c for c in chunks if c.get("chunk_type") == "parent"]
         children = [c for c in chunks if c.get("chunk_type") == "child"]
         # Should have both parent and child chunks for sufficiently long text
-        assert len(chunks) >= 2
+        assert parents
+        assert children
 
     def test_domain_propagated(self):
         text = "Insurance policy terms and conditions with multiple clauses."
         chunks = chunk_hierarchical(
-            text, source_id="f1", source_name="policy.txt", domain="insurance",
+            text, source_id="f1", source_name="lease.txt", domain="commercial_real_estate",
         )
         for chunk in chunks:
-            assert chunk.get("domain") == "insurance"
+            assert chunk.get("domain") == "commercial_real_estate"
 
     def test_contextual_headers_included(self):
         text = "# Contract Review\n\nThis is a detailed contract review document.\n\n" * 20
@@ -100,34 +101,45 @@ class TestChunkHierarchical:
 class TestEmbedText:
     """Tests for embedding functions with mocked OpenAI."""
 
-    @patch("openai.OpenAI")
-    def test_embed_batch_calls_openai(self, mock_openai_cls):
-        from cyrenza.rag.embeddings import embed_batch
+    @pytest.mark.asyncio
+    @patch("openai.AsyncOpenAI")
+    async def test_embed_batch_calls_openai(self, mock_openai_cls, monkeypatch):
+        from cyrenza.config import get_settings
+        from cyrenza.rag.embeddings import async_embed_batch
+
+        monkeypatch.setattr(get_settings(), "openai_api_key", "test-key")
 
         mock_response = MagicMock()
         mock_response.data = [
             MagicMock(embedding=[0.1, 0.2, 0.3]),
             MagicMock(embedding=[0.4, 0.5, 0.6]),
         ]
-        mock_openai_cls.return_value.embeddings.create.return_value = mock_response
+        mock_openai_cls.return_value.embeddings.create = AsyncMock(return_value=mock_response)
+        mock_openai_cls.return_value.close = AsyncMock()
 
-        result = embed_batch(["hello", "world"])
+        result = await async_embed_batch(["hello", "world"])
         assert len(result) == 2
         assert result[0] == [0.1, 0.2, 0.3]
         assert result[1] == [0.4, 0.5, 0.6]
+        mock_openai_cls.return_value.close.assert_called_once_with()
 
-    @patch("openai.OpenAI")
-    def test_embed_text_uses_cache(self, mock_openai_cls):
-        from cyrenza.rag.embeddings import embed_text
+    @pytest.mark.asyncio
+    @patch("openai.AsyncOpenAI")
+    async def test_embed_text_uses_cache(self, mock_openai_cls, monkeypatch):
+        from cyrenza.config import get_settings
+        from cyrenza.rag.embeddings import async_embed_text
+
+        monkeypatch.setattr(get_settings(), "openai_api_key", "test-key")
 
         mock_response = MagicMock()
         mock_response.data = [MagicMock(embedding=[0.1, 0.2, 0.3])]
-        mock_openai_cls.return_value.embeddings.create.return_value = mock_response
+        mock_openai_cls.return_value.embeddings.create = AsyncMock(return_value=mock_response)
+        mock_openai_cls.return_value.close = AsyncMock()
 
         # First call — hits OpenAI
-        result1 = embed_text("cached text for test")
+        result1 = await async_embed_text("cached text for test")
         # Second call — should use cache
-        result2 = embed_text("cached text for test")
+        result2 = await async_embed_text("cached text for test")
         assert result1 == result2
 
 

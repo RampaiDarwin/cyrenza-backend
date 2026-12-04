@@ -55,7 +55,7 @@ def test_footnotes_are_native_word_footnotes_not_brackets():
     doc = Document()
     chrome = DocxChrome(doc=doc)
 
-    para = doc.add_paragraph("The Sea Point listing is mispriced.")
+    para = doc.add_paragraph("The Atlantic Quarter acquisition is mispriced.")
     fn_id = chrome.add_footnote_reference(
         para,
         "Source: Sea Point comparable sales CSV, rows 1-6, accessed 2026-05-16.",

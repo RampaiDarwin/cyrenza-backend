@@ -1,0 +1,3 @@
+Unit | Tenant | Area sqm | Monthly rent | Expiry
+G01 | Atlantic Grocer | 2,450 | R367,500 | 2031-06-30
+L12 | Cape Legal | 980 | R176,400 | 2029-09-30

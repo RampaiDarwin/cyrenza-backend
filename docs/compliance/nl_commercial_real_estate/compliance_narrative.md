@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # Cyrenza — Compliance voor Nederlandse commercieel-vastgoed actoren (beleggers, vermogensbeheerders, makelaars, vastgoedbeheerders)
 
 **Status:** CONCEPT (vóór distributie aan klanten te beoordelen
@@ -36,7 +38,7 @@ Underwriting, CRE Asset Management, Investment Memorandum, Lease
 Abstraction, Tenant Credit Analysis, Property Valuation, Market
 Analysis, Capital Markets Advisory, Portfolio Strategy), onder
 toezicht van de gespecialiseerde reviewer-agent
-`system-reviewer-commercial-re`.
+`cre-professional-output-review`.
 
 **Regelgevende en professionele kaders:**
 
@@ -129,7 +131,7 @@ Cyrenza-agents produceren:
 voorbereiding**. Het opstellen en passeren van de leveringsakte
 en de Kadaster-inschrijving blijven exclusief de bevoegdheid van
 de notaris. De gespecialiseerde reviewer
-`system-reviewer-commercial-re` markeert ieder memo dat de
+`cre-professional-output-review` markeert ieder memo dat de
 notarisvereiste over het hoofd ziet als **blocking issue**.
 
 ---
@@ -762,7 +764,7 @@ managers; developers; long-term holders.
   Den Haag
 * FBI 2025 reform has fundamentally restructured the listed
   Dutch real-estate sector
-* Specialist reviewer agent `system-reviewer-commercial-re`
+* CRE professional-output review service `cre-professional-output-review`
   enforces NL-specific blocking / major issues at synthesis time
 
 **Posture:**

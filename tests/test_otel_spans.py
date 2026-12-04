@@ -21,7 +21,6 @@ def _install_in_memory_exporter():
     instead of the real OTLP pipeline.
     """
     try:
-        from opentelemetry import trace
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import SimpleSpanProcessor
         from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
@@ -64,15 +63,15 @@ async def test_tool_execute_emits_span_with_expected_attributes(in_memory_tracer
     registry = ToolRegistry()
 
     fake_tool = MagicMock()
-    fake_tool.name = "calculator"
+    fake_tool.name = "deal_analysis"
     fake_tool.safe_execute = AsyncMock(return_value=ToolResult.success({"out": "42"}))
     # MOCK ROT (2026-07): ToolRegistry.register now runs
     # _validate_anthropic_tool_schema, which calls tool.to_anthropic_tool()
     # and rejects a non-dict. A bare MagicMock returns a MagicMock and trips
     # ToolSchemaError, so give the fake tool a valid Anthropic tool schema.
     fake_tool.to_anthropic_tool = MagicMock(return_value={
-        "name": "calculator",
-        "description": "Evaluate an arithmetic expression.",
+        "name": "deal_analysis",
+        "description": "Run deterministic CRE Deal analysis.",
         "input_schema": {
             "type": "object",
             "properties": {"expr": {"type": "string"}},
@@ -82,7 +81,7 @@ async def test_tool_execute_emits_span_with_expected_attributes(in_memory_tracer
     registry.register(fake_tool)
 
     await registry.execute(
-        tool_id="calculator",
+        tool_id="deal_analysis",
         args={"expr": "1+1"},
         tenant_id="tenant-otel",
         user_id="user-otel",
@@ -95,7 +94,7 @@ async def test_tool_execute_emits_span_with_expected_attributes(in_memory_tracer
     tool_spans = [s for s in finished if s.name == "tool.execute"]
     assert tool_spans, f"Expected tool.execute span; got {[s.name for s in finished]}"
     span = tool_spans[0]
-    assert span.attributes.get("cyrenza.tool_name") == "calculator"
+    assert span.attributes.get("cyrenza.tool_name") == "deal_analysis"
     assert span.attributes.get("cyrenza.tenant_id") == "tenant-otel"
     assert span.attributes.get("cyrenza.workspace_id") == "ws-otel"
 
@@ -123,13 +122,7 @@ async def test_llm_stream_emits_span_on_success(in_memory_tracer, monkeypatch):
 
     monkeypatch.setattr(_cb, "get_breaker", lambda name: _FakeBreaker())
     monkeypatch.setattr(_p, "get_provider", lambda provider: object())
-    # STALE (2026-07): stream_with_fallback runs the requested model through
-    # live_equivalent_model() first, and the dead-provider redirect map
-    # (Anthropic credits dead this session) rewrites claude-opus-4-6 -> gpt-5.4,
-    # so cyrenza.model_id on the span reflects the *served* id, not the
-    # requested one. This test pins the span-emission contract, not the routing
-    # layer (which churns per-session as credits/quota flip), so neutralise the
-    # redirect to identity here. The redirect itself is covered elsewhere.
+    # Keep this span contract independent of operator deployment overrides.
     from cyrenza.llm import registry as _reg
     monkeypatch.setattr(_reg, "live_equivalent_model", lambda m: m)
 

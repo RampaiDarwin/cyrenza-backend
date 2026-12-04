@@ -23,10 +23,9 @@ Tight false-positive control:
     search the vault for closing conditions" is not a tool intent
     by the agent itself.
 
-The deeper fix to this discipline gap is removing the prose-narration
-pressure at the prompt level (Phase H.8 — server-rendered chips do
-the announcement). This detector is a safety net for cases where the
-model still slips into prose narration despite the prompt.
+Assistant-authored progress is legitimate when accompanied by execution.
+The same action-intent detector also protects the tools-disabled final
+response; a refusal or clarification is not a promise to start production.
 """
 
 from __future__ import annotations
@@ -52,6 +51,8 @@ _INTENT_VERBS = (
     r"|analy[sz](?:e|ing)"
     r"|consult(?:ing)?"
     r"|verif(?:y|ying)"
+    r"|read(?:ing)?|build(?:ing)?|prepar(?:e|ing)|produc(?:e|ing)"
+    r"|draft(?:ing)?|updat(?:e|ing)|recomput(?:e|ing)|reconcil(?:e|ing)"
 )
 
 # Forward-leaning subject + auxiliary patterns. We require BOTH a
@@ -59,9 +60,9 @@ _INTENT_VERBS = (
 # an intent verb. The combination is what distinguishes "I'll search
 # the vault" (announcement) from "I searched the vault" (past).
 _FORWARD_AUXILIARIES = (
-    r"I[' ]?ll\s+"
+    r"I['’ ]?ll\s+"
     r"|I\s+will\s+"
-    r"|I[' ]?m\s+(?:going\s+to|about\s+to)\s+"
+    r"|I['’ ]?m\s+(?:(?:going\s+to|about\s+to|now)\s+)?"
     r"|Let\s+me\s+"
     r"|Let's\s+"
     r"|We[' ]?ll\s+"
@@ -72,6 +73,12 @@ _FORWARD_AUXILIARIES = (
 INTENT_PHRASE_RE = re.compile(
     rf"\b(?:{_FORWARD_AUXILIARIES})(?:{_INTENT_VERBS})\b",
     re.IGNORECASE,
+)
+
+IMMEDIATE_INTENT_RE = re.compile(
+    r"^(?:(?:Reading|Updating|Building|Preparing|Producing|Checking|Comparing|Recomputing|Reconciling|Drafting)"
+    r"\s+[^.!?;\n]+\s+now|Now,?\s+(?:reading|updating|building|preparing|producing|checking|comparing|recomputing|reconciling|drafting)"
+    r"\s+[^.!?;\n]+)[.!?]?$", re.IGNORECASE,
 )
 
 
@@ -87,7 +94,7 @@ INTENT_PHRASE_RE = re.compile(
 # Conservative gate to avoid false positives on legitimate
 # recap-of-prior-round prose: the detector only fires if the FULL
 # turn (across every round) had zero tool calls. An earlier round
-# that called vault_search and a later text-only round can still
+# that called vault_evidence and a later text-only round can still
 # legitimately say "I found three items" — that round is summarizing
 # what the earlier round produced.
 #
@@ -102,8 +109,8 @@ _PAST_TENSE_VERBS = (
 _PAST_TENSE_SUBJECTS = (
     r"(?:the\s+)?"
     r"(?:vault|folder|files?|firm(?:'s)?|firm\s+history|prior\s+work|"
-    r"prior\s+(?:matters?|deals?|cases?)|history|knowledge\s+base|"
-    r"corpus|matter|deal|case|investigation|claim\s+files?|"
+    r"prior\s+deals?|history|knowledge\s+base|"
+    r"corpus|deal|property|deal\s+files?|"
     r"transcripts?|documents?|materials?|comps?|comparables?)"
 )
 PAST_TENSE_FABRICATION_RE = re.compile(
@@ -137,6 +144,9 @@ def detect(*, round_text: str, round_had_tool_calls: bool) -> DetectionResult:
     if not round_text:
         return DetectionResult(triggered=False)
     match = INTENT_PHRASE_RE.search(round_text)
+    if not match:
+        match = next((matched for sentence in re.split(r"(?<=[.!?])\s+|\n", round_text)
+                      if (matched := IMMEDIATE_INTENT_RE.fullmatch(sentence.strip()))), None)
     if not match:
         return DetectionResult(triggered=False)
     return DetectionResult(
@@ -172,10 +182,7 @@ def build_remediation_messages(
     """Build the ``[assistant, user]`` message pair the agentic loop
     appends before its retry round.
 
-    Mirrors the shape produced by
-    :func:`cyrenza.pipeline._continuation.build_thinking_visible_retry_messages`
-    so the caller can ``messages.extend(...)`` and ``continue`` with
-    no other changes.
+    Produces a valid assistant/user pair so the caller can append it and retry.
     """
     assistant_content: list[dict] = []
     if round_thinking:
@@ -220,7 +227,7 @@ def detect_past_tense_fabrication(
 
     The conservative ``turn_had_any_tool_calls`` gate prevents false
     positives on legitimate recap prose. If an earlier round called
-    ``vault_search`` and a later round summarizes ("I found three
+    ``vault_evidence`` and a later round summarizes ("I found three
     items"), the recap is honest — the work happened. Only when the
     entire turn produced no tool results is the past-tense claim
     necessarily fabricated.

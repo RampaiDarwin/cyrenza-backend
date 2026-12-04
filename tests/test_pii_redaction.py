@@ -1,8 +1,7 @@
-"""PII redaction end-to-end suite (Tranche 7).
+"""PII redaction tests.
 
 Tests run the production ``redact_pii`` regex chain against a curated
-set of fixtures that migration 025 seeds into
-``pii_redaction_test_fixtures``. The fixture set covers:
+in-memory fixture set covering:
 
 * SSN variants (dash, dot, no-separator)
 * Credit cards (Visa / Mastercard / Amex with valid Luhn-ish)
@@ -20,11 +19,22 @@ Every fixture has an ``expected_redacted`` field. The test asserts
 
 from __future__ import annotations
 
-import pytest
-from sqlalchemy import select
+from types import SimpleNamespace
 
-from cyrenza.models import PiiRedactionTestFixtureRow
+import pytest
+
 from cyrenza.pipeline.context import PIIType, RedactionPolicy, redact_pii
+
+
+def test_phone_redaction_does_not_destroy_alphanumeric_source_identifiers():
+    from cyrenza.pipeline.context import redact_pii
+
+    identifier = 'alpha-b735b9095978472b'
+    text, count, _ = redact_pii(f'file_id: {identifier}; call +1 (212) 555-1234.')
+    assert identifier in text
+    assert '+1 (212) 555-1234' not in text
+    assert count == 1
+
 
 
 def _full_policy() -> RedactionPolicy:
@@ -40,27 +50,12 @@ def _full_policy() -> RedactionPolicy:
 
 
 @pytest.fixture
-async def seeded_fixtures(db_session):
-    """Load the migration-seeded PII fixtures from the DB. Falls back
-    to an in-memory seed when the table is empty (unit-test sqlite
-    without the migration applied)."""
-    result = await db_session.execute(select(PiiRedactionTestFixtureRow))
-    rows = result.scalars().all()
-    if rows:
-        return list(rows)
-    # Test-run against a fresh sqlite DB — seed inline so the suite
-    # still exercises the fixtures even without the full migration.
-    inline = _inline_fixtures()
-    for f in inline:
-        db_session.add(PiiRedactionTestFixtureRow(**f))
-    await db_session.commit()
-    result = await db_session.execute(select(PiiRedactionTestFixtureRow))
-    return list(result.scalars().all())
+def seeded_fixtures():
+    return [SimpleNamespace(**item) for item in _inline_fixtures()]
 
 
 def _inline_fixtures():
-    """Mirror of the migration 025 fixture list — used when running
-    against an unmigrated test DB."""
+    """Curated PII and non-PII examples."""
     return [
         # SSN
         {"id": "pii-ssn-dash", "pii_kind": "ssn",
@@ -134,7 +129,7 @@ def _inline_fixtures():
 
 async def test_fixture_set_is_populated(seeded_fixtures):
     assert len(seeded_fixtures) >= 15, (
-        "Expected the migration 025 fixture set to be present. "
+        "Expected the PII fixture set to be present. "
         f"Got {len(seeded_fixtures)} rows."
     )
 

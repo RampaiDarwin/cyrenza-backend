@@ -20,10 +20,8 @@ Threat model
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
-from cyrenza.models import VaultFileRow
 from cyrenza.security.citation_handle import verify_citation_handle
 
 router = APIRouter(tags=["citations"])
@@ -59,15 +57,19 @@ async def resolve_citation_handle(
     if not source_file_id:
         raise HTTPException(status_code=404, detail="Citation not found")
 
-    # Tenant-scoped lookup. Soft-deleted / cross-tenant rows return
-    # the same 404 the verifier already does, so existence isn't
-    # observable via response timing or shape.
-    stmt = select(VaultFileRow).where(
-        VaultFileRow.id == source_file_id,
-        VaultFileRow.tenant_id == auth.tenant_id,
-        VaultFileRow.deleted_at.is_(None),
+    # Resolve through the same membership, ACL and relationship-aware wall
+    # boundary as Vault and Assistant retrieval. Citations may point to an
+    # older exact source version, so ``latest_only`` deliberately remains
+    # false.
+    from cyrenza.vault.acl import authorized_vault_file
+    file_row = await authorized_vault_file(
+        tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
+        file_id=source_file_id,
+        db=session,
+        latest_only=False,
+        tenant_role=auth.role,
     )
-    file_row = (await session.execute(stmt)).scalar_one_or_none()
     if not file_row:
         raise HTTPException(status_code=404, detail="Citation not found")
 

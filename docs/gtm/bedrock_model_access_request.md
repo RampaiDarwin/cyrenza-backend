@@ -1,8 +1,13 @@
-# Bedrock — Anthropic model-access use-case form (paste-ready)
+# Bedrock — Anthropic model-access use-case form (historical draft)
 
-One-time submission per AWS account (or org management account) before
-first Claude invocation on Bedrock. Every answer below is true; the
-decision-support framing is accurate AND the right answer for approval.
+> **Do not submit this historical draft as written.** Provider use-case forms
+> must be checked against the current system configuration, corporate facts,
+> and the external-claim boundary in
+> [`../strategy/cyrenza_company_decisions_2026-08-24.md`](../strategy/cyrenza_company_decisions_2026-08-24.md).
+
+This was prepared for the one-time submission required before an initial Claude
+invocation on Bedrock. Every operational and corporate answer must be
+revalidated before a future submission.
 Company facts mirror `aws_activate_application.md`.
 
 ## Short fields
@@ -18,35 +23,32 @@ Company facts mirror `aws_activate_application.md`.
 
 ## Primary use-case description (free-text — ~120 words)
 
-> Cyrenza is a B2B platform for commercial real estate firms (investment
-> teams, REITs, and property-finance lenders). Our AI agents draft
-> professional work product — investment committee memos, credit memos,
-> lease abstracts, and rent-roll analyses — grounded in each customer
-> firm's own deal documents. Every figure carries an inline citation to
-> its source document, and a verification step rejects any citation that
-> cannot be traced, so outputs are auditable rather than free-form
-> generation. The work product is reviewed and owned by licensed CRE and
-> finance professionals before any use; Cyrenza does not make automated
-> lending, credit, or investment decisions and does not act
-> autonomously. Users are authenticated staff at the customer firm
-> operating within a multi-tenant, access-controlled workspace.
+> Cyrenza, Inc. is building software-delivered professional-production
+> capacity for commercial real estate firms. Its software uses AI to interpret
+> customer-provided Deal documents and coordinate bounded production work such
+> as rent-roll review, underwriting schedules, and draft decision materials.
+> Material facts remain connected to source evidence, calculations are owned by
+> deterministic CRE services, and unsupported or conflicting evidence is
+> exposed for resolution. Authenticated professionals at the customer firm
+> review the work, provide institutional judgment, approve it, and retain all
+> lending, credit, and investment authority. The software does not autonomously
+> make or approve those decisions.
 
 ## Short variant (~50 words, for char-limited boxes)
 
-> B2B platform for commercial real estate firms. AI agents draft cited,
-> source-grounded investment and credit memos from each firm's own deal
-> documents, with a verification step that rejects untraceable citations.
-> Outputs are human-reviewed decision support for licensed professionals
-> — not automated lending or investment decisions.
+> Cyrenza is building a professional-production system for CRE firms. AI helps
+> interpret Deal evidence and coordinate bounded work; source evidence,
+> deterministic calculations, customer professional review, and human decision
+> authority remain controlled. The software does not make or approve lending,
+> credit, or investment decisions.
 
 ## If asked: "consequential decisions for individuals"
 
-> No. Cyrenza produces analytical work product (memos and analyses) that
-> licensed professionals review, edit, and sign off on before use. The
-> platform does not make or automate lending, credit, tenancy, or
-> investment decisions, and does not take autonomous action affecting any
-> individual. Every quantitative claim is cited to a source document for
-> human verification.
+> No. Cyrenza produces reviewable analytical work that authorized professionals
+> at the customer firm review, correct, and approve before use. The software
+> does not make or automate lending, credit, tenancy, or investment decisions
+> and does not take autonomous action affecting any individual. Material facts
+> remain connected to source evidence for professional verification.
 
 ## If asked: "how are outputs shown to end users / misuse safeguards"
 
@@ -64,7 +66,8 @@ Company facts mirror `aws_activate_application.md`.
 > high-QPS consumer traffic.
 
 ---
-Notes: confirm Cyrenza, Inc's registered jurisdiction before any field
-that demands the entity's legal country (HQ/operations is South Africa).
+Notes: confirm Cyrenza, Inc.'s registered jurisdiction and operating location
+from current corporate records before answering either field. Do not infer the
+company's legal identity or market positioning from the founder's location.
 Submit in the same AWS account + region where you requested Claude model
 access; approval is typically minutes to a few hours.

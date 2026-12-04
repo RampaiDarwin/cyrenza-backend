@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from cyrenza.observability import metrics
 from cyrenza.tools.artifact_synthesis.engine import (
     _CONVICTION_FLOOR_FOR_RECOMMENDATIONS,
     _maybe_promote_on_low_conviction,
@@ -194,3 +195,17 @@ def test_live_path_promotion_message_includes_score():
     )
     assert "2/10" in iss.description
     assert "Three hedges" in iss.description
+
+
+def test_low_conviction_promotion_records_metric(monkeypatch):
+    seen: list[int] = []
+    monkeypatch.setattr(
+        metrics,
+        "record_artifact_conviction_penalty",
+        lambda *, score: seen.append(score),
+    )
+    verdict = _StubVerdict(conviction_score=2)
+    assert _maybe_promote_on_low_conviction(
+        "## Decision\n\nApprove only if repriced.", verdict,
+    ) is not None
+    assert seen == [2]

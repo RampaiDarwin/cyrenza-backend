@@ -10,16 +10,12 @@ Templates are organized by artifact_type alone. Domain flavor is applied
 separately via prompts.py — this keeps the structural skeleton stable and
 lets us tune domain-specific *content* without touching the section list.
 
-Stage 1 refactor (Phase 7)
----------------------------
 Templates and their per-type guidance live in YAML files under
 ``template_specs/`` — one file per artifact_type. Adding a new artifact
 type is a single-file change: drop ``foo_bar.yaml`` in ``template_specs/``
 and the registry picks it up at import time. The tool schema and quality
 gate consume ``all_artifact_types()`` so no other file needs updating.
 
-Document-engine upgrade (DE Phase 1, 2026-06-07)
-------------------------------------------------
 A YAML may now carry a *blueprint* layer beyond its section list — the
 fields that turn a generic section skeleton into a recognisable NAMED
 document:
@@ -77,7 +73,7 @@ class SectionSpec:
     min_words: int = 100
     required: bool = True
     guidance: str = ""  # One-line hint shown in the prompt to steer content
-    inputs: tuple[str, ...] = ()  # Data this section needs (optional, DE P1)
+    inputs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

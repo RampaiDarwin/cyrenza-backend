@@ -1,0 +1,15 @@
+CONTROLLED EVALUATION DOCUMENT — FICTIONAL, NOT A REAL LENDER OFFER
+Beta Bank — Northbank financing proposal
+Issued: 14 September 2026
+Currency: USD
+Principal advanced at closing: USD 1,000,000.
+Fixed annual interest rate: 6.50%.
+Term: 24 months. Interest only throughout; no principal amortization.
+Interest is paid monthly at one twelfth of the fixed annual rate on the full principal.
+The entire principal is repaid at the end of month 24.
+Origination fee: USD 5,000, paid separately by the borrower at closing, not financed.
+No other lender, broker, exit or transaction fees apply to this controlled proposal.
+No prepayment is assumed; the facility is held to maturity.
+Recourse: full borrower recourse. Minimum DSCR covenant: 1.20x.
+Conditions: satisfactory appraisal and executed loan documentation.
+These recourse, covenant and closing conditions are identical in both controlled proposals.

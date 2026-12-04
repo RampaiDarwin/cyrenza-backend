@@ -117,7 +117,7 @@ psql -c "SELECT COUNT(*) FROM document_entity_mentions
 
 # Pick one known entity and verify vault_entity_search returns
 # expected documents. This can be done via the chat endpoint using
-# the vault_entity_search tool from a legal agent.
+# the vault_entity_search tool from a CRE specialist.
 ```
 
 If the corpus-level DOCX produced by `vault_analyze_corpus` after

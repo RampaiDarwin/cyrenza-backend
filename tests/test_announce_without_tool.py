@@ -36,12 +36,17 @@ class TestForwardLeaningIntent:
         "Let me look at the deal documents.",
         "I'm going to run the calculation now.",
         "I'm about to pull the most recent 10-K.",
-        "Going to query Capital IQ for the comps.",
+        "Going to query CoStar for the comps.",
         "We'll review the contract next.",
         "Let me verify the assumptions before I write this.",
         "I'll fetch the relevant chunks of the term sheet.",
         "Let me compute the breakeven.",
         "I'll consult the legal specialist on this.",
+        'Producing the revised recommendation document now.',
+        "Now I'll build the sourced comparison.",
+        "I'll prepare the revised memo.",
+        "I'm updating the comparison now.",
+        "Now preparing the revised document.",
     ])
     def test_intent_triggers(self, text):
         result = detect(round_text=text, round_had_tool_calls=False)
@@ -70,7 +75,7 @@ class TestPastTenseDoesNotTrigger:
         "I looked at the term sheet — here are the key clauses.",
         "I pulled the 10-K; the relevant section is on page 42.",
         "I reviewed the contract earlier this turn.",
-        "I queried Capital IQ and the comps are in the table below.",
+        "I queried CoStar and the comps are in the table below.",
         "I consulted the M&A specialist on the convertible note.",
         "I verified the assumption against the firm's prior work.",
     ])
@@ -92,6 +97,8 @@ class TestGenericDiscussionDoesNotTrigger:
         "Anyone reviewing this contract should examine clause 4.2.",
         "The team needs to look at the 10-K before approving.",
         "Vault search is the right tool when you don't know the file id.",
+        "I will not assume the missing inputs.",
+        "I will need the missing fee before comparing total costs.",
     ])
     def test_generic_discussion_does_not_trigger(self, text):
         result = detect(round_text=text, round_had_tool_calls=False)

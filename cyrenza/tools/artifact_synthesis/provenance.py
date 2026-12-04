@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 
 import structlog
@@ -144,70 +144,48 @@ CONSULT_RE = re.compile(
 )
 
 
-# Firm-prior-work marker regex (added 2026-04 with the
-# Verification-Before-Denial guardrail).
+# Firm-prior-work marker regex.
 #
-#     [FIRM:<artifact_id>:<matter_id_or_topic>]
+#     [FIRM:<artifact_id>:<deal_id_or_topic>]
 #
 # artifact_id: the prior firm-generated artifact's id (UUID, slug, or
 #              short hex id). Up to 48 chars to accommodate UUIDs and
 #              long internal artifact ids.
-# matter_id_or_topic: short identifier so the FE can group related
-#                     markers — matter_id where known, otherwise a
+# deal_id_or_topic: short identifier so the FE can group related
+#                   markers — deal_id where known, otherwise a
 #                     1-3-word topic slug.
 #
 # Citation semantics: a FIRM marker attributes a claim to a prior
 # firm-generated artifact retrieved from firm-knowledge with
 # source_type='firm_generated'. Required for any claim of the form
 # "we previously concluded X", "the firm's position on Y is Z", "this
-# matter has [not] addressed W". The reviewer cross-references claims
+# deal has [not] addressed W". The reviewer cross-references claims
 # without FIRM markers against the prior_firm_artifacts_summary and
 # raises a ``prior_firm_work_contradiction`` issue when found.
 FIRM_RE = re.compile(
     r"\[FIRM:\s*"
     r"(?P<artifact_id>[A-Za-z0-9_\-]{4,48})\s*:\s*"
-    r"(?P<matter_id_or_topic>[A-Za-z0-9_\- ]{1,40})"
+    r"(?P<deal_id_or_topic>[A-Za-z0-9_\- ]{1,40})"
     r"\s*\]"
 )
 
 
-# Capability 4 — domain-native markers.
+# CRE domain-native marker.
 #
-#     [CAPIQ:<company_id>:<YYYY-MM-DD>]
-#     [WESTLAW:<citation>:<keycite_status>]
 #     [COSTAR:<property_id>:<YYYY-MM-DD>]
 #
-# Domain-native sources (S&P Capital IQ, Westlaw, CoStar) are
+# CoStar sources are
 # qualitatively different from a WEB citation (summarise a single
 # page) or a FACT (structured aggregate). A domain citation points at
-# a specific resource inside a vendor's authoritative database —
-# "Apple Inc. at 2026-03-31 per S&P CapIQ". Giving them their own
+# a specific resource inside CoStar's authoritative database. Giving
+# CoStar its own
 # marker type lets:
 #
-#   * the "Data Sources" appendix group by provider ("CapIQ (3),
-#     Westlaw (2), CoStar (1)") so readers see the professional-grade
-#     source mix at a glance;
+#   * the "Data Sources" appendix group CoStar sources at a glance;
 #   * the quality gate count domain-native citations toward
 #     provenance coverage (same semantic as PROV / WEB / FACT); and
 #   * the trust tier default to ``primary`` — bypassing the shared
 #     web-domain classifier which has no entries for these vendors.
-#
-# All three follow the same ``[PROVIDER:resource_id:qualifier]``
-# three-field grammar so the registry renders them with identical
-# ordinal/short-ref logic.
-CAPIQ_RE = re.compile(
-    r"\[CAPIQ:\s*"
-    r"(?P<resource_id>[A-Za-z0-9._\-]{1,64})\s*:\s*"
-    r"(?P<qualifier>\d{4}-\d{2}-\d{2})"
-    r"\s*\]"
-)
-WESTLAW_RE = re.compile(
-    r"\[WESTLAW:\s*"
-    r"(?P<resource_id>[A-Za-z0-9._\-\s/§]{1,128})\s*:\s*"
-    r"(?P<qualifier>good|yellow|red|treated|cited|none)"
-    r"\s*\]",
-    re.IGNORECASE,
-)
 COSTAR_RE = re.compile(
     r"\[COSTAR:\s*"
     r"(?P<resource_id>[A-Za-z0-9._\-]{1,64})\s*:\s*"
@@ -261,19 +239,8 @@ SOURCE_TYPE_WEB = "web"
 SOURCE_TYPE_FACT = "fact"  # T11.P5 — structured facts
 SOURCE_TYPE_CONSULTATION = "consultation"  # Agent Network Effects
 SOURCE_TYPE_FIRM_PRIOR = "firm_prior"  # Verification-Before-Denial (2026-04)
-# Capability 4 — one source_type per domain-native provider. The
-# registry requires unique source_types, and keeping them distinct
-# also means the rendered Sources appendix can group and count each
-# provider independently ("Data Sources: CapIQ (3), Westlaw (2),
-# CoStar (1)") without introspecting the record's ``provider`` field.
-SOURCE_TYPE_CAPIQ = "capiq"
-SOURCE_TYPE_WESTLAW = "westlaw"
 SOURCE_TYPE_COSTAR = "costar"
-# Iterable used by renderers + Sources-appendix aggregator so adding
-# a fourth provider later is one-line at this table.
-DOMAIN_NATIVE_SOURCE_TYPES: tuple[str, ...] = (
-    SOURCE_TYPE_CAPIQ, SOURCE_TYPE_WESTLAW, SOURCE_TYPE_COSTAR,
-)
+DOMAIN_NATIVE_SOURCE_TYPES: tuple[str, ...] = (SOURCE_TYPE_COSTAR,)
 
 
 @dataclass
@@ -391,16 +358,15 @@ class ConsultationProvenanceRecord:
 
 @dataclass
 class FirmPriorProvenanceRecord:
-    """One ``[FIRM:artifact_id:matter_id_or_topic]`` marker resolved.
+    """One ``[FIRM:artifact_id:deal_id_or_topic]`` marker resolved.
 
-    Added 2026-04 with the Verification-Before-Denial guardrail. Anchors
-    a claim to a prior firm-generated artifact retrieved from
-    firm-knowledge — required for every assertion about prior firm work
+    Anchors a claim to a prior firm-generated artifact retrieved from
+    Firm Intelligence, required for every assertion about prior firm work
     so categorical claims about firm history carry verifiable references.
     """
     marker_id: str
     artifact_id: str
-    matter_id_or_topic: str
+    deal_id_or_topic: str
     ordinal: int = 0
 
     source_type: str = SOURCE_TYPE_FIRM_PRIOR
@@ -415,10 +381,7 @@ class FirmPriorProvenanceRecord:
 class DomainNativeProvenanceRecord:
     """Capability 4 — a citation into a domain-native data provider.
 
-    Shared record class for all three pilot providers (CapIQ, Westlaw,
-    CoStar): the grammar is ``[PROVIDER:resource_id:qualifier]`` for
-    all three, so one record class with a ``provider`` discriminator
-    avoids duplicating three near-identical dataclasses.
+    CoStar uses the grammar ``[COSTAR:resource_id:qualifier]``.
 
     The persisted ``provenance_detail`` JSONB carries the richer
     fields the rendered marker can't (company name, filing date,
@@ -426,28 +389,22 @@ class DomainNativeProvenanceRecord:
     result at artifact-persistence time.
     """
     marker_id: str            # stable short id derived from provider|resource_id|qualifier
-    provider: str             # "capiq" | "westlaw" | "costar"
+    provider: str             # "costar"
     resource_id: str          # company_id / citation / property_id
     qualifier: str            # YYYY-MM-DD OR keycite status, per provider
     ordinal: int = 0
 
-    # source_type mirrors ``provider`` — one source_type per provider
-    # lets the registry + renderer group each vendor's citations
-    # independently. Set at parse time from the matching MarkerType
-    # so this default is only used for records built manually.
-    source_type: str = SOURCE_TYPE_CAPIQ
+    source_type: str = SOURCE_TYPE_COSTAR
 
     def short_ref(self) -> str:
         """Provider-prefixed short ref so three vendors don't collide:
 
-          * ``CAP1`` / ``CAP2`` / ... — CapIQ
-          * ``WL1``  / ``WL2``  / ... — Westlaw
           * ``CS1``  / ``CS2``  / ... — CoStar
 
         Keeps each provider's ordinal sequence independent so the
         rendered Sources appendix groups cleanly.
         """
-        prefix = {"capiq": "CAP", "westlaw": "WL", "costar": "CS"}.get(
+        prefix = {"costar": "CS"}.get(
             self.provider, self.provider.upper()[:3] or "D"
         )
         return f"{prefix}{self.ordinal + 1}"
@@ -455,13 +412,15 @@ class DomainNativeProvenanceRecord:
 
 # Union alias used by downstream consumers that want to hold any
 # record type without caring which. Equivalent to
-# ``ProvenanceRecord | WebProvenanceRecord | FactProvenanceRecord |
-# ConsultationProvenanceRecord``; named for readability.
+# Includes firm precedent and the closed CRE-native CoStar source as well as
+# Vault, web, structured-fact, and consultation evidence.
 AnyProvenanceRecord = (
     ProvenanceRecord
     | WebProvenanceRecord
     | FactProvenanceRecord
     | ConsultationProvenanceRecord
+    | FirmPriorProvenanceRecord
+    | DomainNativeProvenanceRecord
 )
 
 
@@ -487,16 +446,7 @@ class ProvenanceMap:
     consultation_records: list[ConsultationProvenanceRecord] = field(
         default_factory=list,
     )
-    # Capability 4 — one bucket per domain-native provider. Each
-    # provider gets its own ordinal sequence so the rendered output
-    # can reference them distinctly. Empty for artifacts that don't
-    # use the domain-native tools.
-    capiq_records: list[DomainNativeProvenanceRecord] = field(
-        default_factory=list,
-    )
-    westlaw_records: list[DomainNativeProvenanceRecord] = field(
-        default_factory=list,
-    )
+    # CRE domain-native citations from CoStar.
     costar_records: list[DomainNativeProvenanceRecord] = field(
         default_factory=list,
     )
@@ -527,8 +477,6 @@ class ProvenanceMap:
             + len(self.web_records)
             + len(self.fact_records)
             + len(self.consultation_records)
-            + len(self.capiq_records)
-            + len(self.westlaw_records)
             + len(self.costar_records)
             + len(self.firm_records)
         )
@@ -553,14 +501,6 @@ class ProvenanceMap:
         return self.by_marker.get(marker_id)
 
     @property
-    def capiq_count(self) -> int:
-        return len(self.capiq_records)
-
-    @property
-    def westlaw_count(self) -> int:
-        return len(self.westlaw_records)
-
-    @property
     def costar_count(self) -> int:
         return len(self.costar_records)
 
@@ -579,8 +519,6 @@ class ProvenanceMap:
         yield from self.fact_records
         yield from self.consultation_records
         yield from self.firm_records
-        yield from self.capiq_records
-        yield from self.westlaw_records
         yield from self.costar_records
 
 
@@ -616,18 +554,16 @@ def _stable_consult_marker_id(
 def _stable_domain_marker_id(
     provider: str, resource_id: str, qualifier: str,
 ) -> str:
-    """Capability 4 — stable id for domain-native markers (CAPIQ /
-    WESTLAW / COSTAR). Shared helper so adding a fourth provider
-    later is one-line at the registry call site."""
+    """Stable id for CoStar domain-native markers."""
     seed = f"{provider}|{resource_id}|{qualifier}"
     return hashlib.sha256(seed.encode("utf-8")).hexdigest()[:12]
 
 
-def _stable_firm_marker_id(artifact_id: str, matter_id_or_topic: str) -> str:
-    """Stable id for ``[FIRM:artifact_id:matter]`` markers. Same
+def _stable_firm_marker_id(artifact_id: str, deal_id_or_topic: str) -> str:
+    """Stable id for ``[FIRM:artifact_id:deal]`` markers. Same
     12-char sha256-prefix pattern as the other marker types so the
     shared marker_id namespace stays unambiguous."""
-    seed = f"{artifact_id}|{matter_id_or_topic}"
+    seed = f"{artifact_id}|{deal_id_or_topic}"
     return hashlib.sha256(seed.encode("utf-8")).hexdigest()[:12]
 
 
@@ -718,7 +654,7 @@ class MarkerRegistry:
     def get(self, source_type: str) -> MarkerType | None:
         return self._entries.get(source_type)
 
-    def __iter__(self) -> Iterable[MarkerType]:
+    def __iter__(self) -> Iterator[MarkerType]:
         return iter(self._entries.values())
 
     def __contains__(self, source_type: str) -> bool:
@@ -808,17 +744,17 @@ def _parse_consult_match(
 def _parse_firm_match(
     m: re.Match, ordinal: int,
 ) -> FirmPriorProvenanceRecord:
-    """Verification-Before-Denial guardrail — parse one
-    ``[FIRM:artifact_id:matter_id_or_topic]`` into a
+    """Parse one firm-prior marker
+    ``[FIRM:artifact_id:deal_id_or_topic]`` into a
     :class:`FirmPriorProvenanceRecord`. Firm-prior ordinals are
     independent of vault/web/fact/consultation so the rendered output
     reads ``[1], [W1], [F1], [C1], [FP1]`` in their own sequences."""
     artifact_id = m.group("artifact_id").strip()
-    matter_id_or_topic = m.group("matter_id_or_topic").strip()
+    deal_id_or_topic = m.group("deal_id_or_topic").strip()
     return FirmPriorProvenanceRecord(
-        marker_id=_stable_firm_marker_id(artifact_id, matter_id_or_topic),
+        marker_id=_stable_firm_marker_id(artifact_id, deal_id_or_topic),
         artifact_id=artifact_id,
-        matter_id_or_topic=matter_id_or_topic,
+        deal_id_or_topic=deal_id_or_topic,
         ordinal=ordinal,
     )
 
@@ -877,18 +813,6 @@ def _make_domain_parser(provider: str, source_type: str):
 
 
 MARKER_REGISTRY.register(MarkerType(
-    source_type=SOURCE_TYPE_CAPIQ,
-    regex=CAPIQ_RE,
-    record_cls=DomainNativeProvenanceRecord,
-    parse_match=_make_domain_parser("capiq", SOURCE_TYPE_CAPIQ),
-))
-MARKER_REGISTRY.register(MarkerType(
-    source_type=SOURCE_TYPE_WESTLAW,
-    regex=WESTLAW_RE,
-    record_cls=DomainNativeProvenanceRecord,
-    parse_match=_make_domain_parser("westlaw", SOURCE_TYPE_WESTLAW),
-))
-MARKER_REGISTRY.register(MarkerType(
     source_type=SOURCE_TYPE_COSTAR,
     regex=COSTAR_RE,
     record_cls=DomainNativeProvenanceRecord,
@@ -925,7 +849,7 @@ def parse_provenance(text: str) -> ProvenanceMap:
             # Bucket by record type. Existing consumers that read
             # ``pmap.records`` / ``pmap.web_records`` / ``pmap.fact_records``
             # / ``pmap.consultation_records`` keep working; Capability 4
-            # adds three new buckets keyed by the domain provider on
+            # adds a CoStar bucket keyed by the domain provider on
             # the DomainNativeProvenanceRecord; Phase B adds a dedicated
             # bucket for FirmPriorProvenanceRecord so it stops leaking
             # into the vault list.
@@ -938,11 +862,7 @@ def parse_provenance(text: str) -> ProvenanceMap:
             elif isinstance(record, FirmPriorProvenanceRecord):
                 pmap.firm_records.append(record)
             elif isinstance(record, DomainNativeProvenanceRecord):
-                if record.provider == "capiq":
-                    pmap.capiq_records.append(record)
-                elif record.provider == "westlaw":
-                    pmap.westlaw_records.append(record)
-                elif record.provider == "costar":
+                if record.provider == "costar":
                     pmap.costar_records.append(record)
                 # Unknown provider — fall through silently; the marker
                 # still lives in by_marker so the orphan sentinel path
@@ -951,13 +871,9 @@ def parse_provenance(text: str) -> ProvenanceMap:
                 pmap.records.append(record)
             ordinal += 1
 
-    pmap.by_marker = {
-        r.marker_id: r for r in (
-            *pmap.records, *pmap.web_records, *pmap.fact_records,
-            *pmap.consultation_records, *pmap.firm_records,
-            *pmap.capiq_records, *pmap.westlaw_records, *pmap.costar_records,
-        )
-    }
+    pmap.by_marker = {}
+    for record in pmap.all_records():
+        pmap.by_marker[record.marker_id] = record
     return pmap
 
 
@@ -1058,12 +974,12 @@ def _tick_orphan(render_format: str, marker_type: str) -> None:
 
 def replace_markers(
     text: str, pmap: ProvenanceMap, *,
-    formatter: callable | None = None,
-    web_formatter: callable | None = None,
-    fact_formatter: callable | None = None,
-    consultation_formatter: callable | None = None,
-    firm_formatter: callable | None = None,
-    domain_formatter: callable | None = None,
+    formatter: Callable[[ProvenanceRecord], str] | None = None,
+    web_formatter: Callable[[WebProvenanceRecord], str] | None = None,
+    fact_formatter: Callable[[FactProvenanceRecord], str] | None = None,
+    consultation_formatter: Callable[[ConsultationProvenanceRecord], str] | None = None,
+    firm_formatter: Callable[[FirmPriorProvenanceRecord], str] | None = None,
+    domain_formatter: Callable[[DomainNativeProvenanceRecord], str] | None = None,
     render_format: str = "unknown",
 ) -> str:
     """Replace every registered marker grammar in ``text`` with the
@@ -1102,7 +1018,6 @@ def replace_markers(
         not pmap.records and not pmap.web_records
         and not pmap.fact_records and not pmap.consultation_records
         and not pmap.firm_records
-        and not pmap.capiq_records and not pmap.westlaw_records
         and not pmap.costar_records
     ):
         return text
@@ -1149,6 +1064,8 @@ def replace_markers(
                 render_format=render_format,
             )
             return ORPHAN_SENTINEL
+        if not isinstance(rec, ProvenanceRecord):
+            return ORPHAN_SENTINEL
         return formatter(rec)
 
     def _sub_web(match: re.Match) -> str:
@@ -1169,6 +1086,8 @@ def replace_markers(
                 render_format=render_format,
             )
             return ORPHAN_SENTINEL
+        if not isinstance(rec, WebProvenanceRecord):
+            return ORPHAN_SENTINEL
         return web_formatter(rec)
 
     def _sub_fact(match: re.Match) -> str:
@@ -1188,6 +1107,8 @@ def replace_markers(
                 kind=kind,
                 render_format=render_format,
             )
+            return ORPHAN_SENTINEL
+        if not isinstance(rec, FactProvenanceRecord):
             return ORPHAN_SENTINEL
         # T11.P5 — tick the resolved-fact counter so dashboards can
         # chart knowledge-graph / answer-box / aggregate volumes.
@@ -1221,12 +1142,14 @@ def replace_markers(
                 render_format=render_format,
             )
             return ORPHAN_SENTINEL
+        if not isinstance(rec, ConsultationProvenanceRecord):
+            return ORPHAN_SENTINEL
         return consultation_formatter(rec)
 
     def _sub_firm(match: re.Match) -> str:
         artifact_id = match.group("artifact_id").strip()
-        matter_id_or_topic = match.group("matter_id_or_topic").strip()
-        marker_id = _stable_firm_marker_id(artifact_id, matter_id_or_topic)
+        deal_id_or_topic = match.group("deal_id_or_topic").strip()
+        marker_id = _stable_firm_marker_id(artifact_id, deal_id_or_topic)
         rec = pmap.get(marker_id)
         if rec is None:
             pmap.orphans.append(marker_id)
@@ -1235,9 +1158,11 @@ def replace_markers(
                 "firm_marker_orphan",
                 marker_id=marker_id,
                 artifact_id=artifact_id,
-                matter_id_or_topic=matter_id_or_topic,
+                deal_id_or_topic=deal_id_or_topic,
                 render_format=render_format,
             )
+            return ORPHAN_SENTINEL
+        if not isinstance(rec, FirmPriorProvenanceRecord):
             return ORPHAN_SENTINEL
         return firm_formatter(rec)
 
@@ -1246,8 +1171,7 @@ def replace_markers(
 
         Rebuilds the marker_id using :func:`_stable_domain_marker_id`,
         looks it up on the pmap, falls back to the orphan sentinel +
-        counter when missing. Shared across CAPIQ / WESTLAW / COSTAR
-        since they all use the same 3-field grammar.
+        counter when missing.
 
         Phase G.1 (2026-05-16) — uses the new ``domain_formatter``
         callback so the DOCX native-footnote path can intercept
@@ -1274,6 +1198,8 @@ def replace_markers(
                     render_format=render_format,
                 )
                 return ORPHAN_SENTINEL
+            if not isinstance(rec, DomainNativeProvenanceRecord):
+                return ORPHAN_SENTINEL
             return domain_formatter(rec)
         return _sub
 
@@ -1282,8 +1208,6 @@ def replace_markers(
     out = FACT_RE.sub(_sub_fact, out)
     out = CONSULT_RE.sub(_sub_consult, out)
     out = FIRM_RE.sub(_sub_firm, out)
-    out = CAPIQ_RE.sub(_make_domain_sub("capiq"), out)
-    out = WESTLAW_RE.sub(_make_domain_sub("westlaw"), out)
     out = COSTAR_RE.sub(_make_domain_sub("costar"), out)
     return out
 
@@ -1443,7 +1367,7 @@ async def validate_firm_markers(
 
     Failure-record field mapping (one report shape for both gates):
     ``chunk_id`` carries the cited artifact_id and ``source_file_id``
-    carries matter_id_or_topic.
+    carries deal_id_or_topic.
 
     **Fail-open on infrastructure failure** — a DB error marks the report
     ``skipped=True`` rather than failing the artifact.
@@ -1482,7 +1406,7 @@ async def validate_firm_markers(
             report.failures.append(ProvenanceResolutionFailure(
                 marker_id=rec.marker_id,
                 chunk_id=rec.artifact_id,
-                source_file_id=rec.matter_id_or_topic,
+                source_file_id=rec.deal_id_or_topic,
                 page=0,
                 reason=PROV_REASON_FIRM_ARTIFACT_NOT_FOUND,
                 detail=(
@@ -1491,5 +1415,3 @@ async def validate_firm_markers(
                 ),
             ))
     return report
-
-

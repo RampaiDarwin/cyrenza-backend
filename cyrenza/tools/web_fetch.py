@@ -6,17 +6,18 @@ doesn't carry enough signal. The tool returns the full extracted
 article text plus a citation marker shape that registers on the same
 MARKER_REGISTRY as [PROV:...] and [WEB:...].
 
-SSRF model (D2)
----------------
-All outbound HTTP flows through a sidecar egress proxy via
-``HTTPS_PROXY`` env var. The proxy is the primary SSRF control —
-metadata endpoints, RFC1918 blocks, DNS rebinding defenses live
-there. In-app code stays thin:
+SSRF model
+----------
+Deployed environments require a controlled egress proxy. Application-side
+validation is defense in depth and is applied before the initial request and
+again before every redirect:
 
-  * Scheme allowlist (http / https only).
+  * Scheme and port allowlist.
+  * No URL credentials.
+  * Resolve all IPv4 and IPv6 destinations and require public addresses.
   * Explicit timeout (10s default).
-  * Max response size (5MB) enforced via streaming read.
-  * Max redirects (2) — limited by httpx client config.
+  * Max response size (5MB) enforced while streaming.
+  * Max redirects (2), with every destination revalidated.
   * Per-tenant rate limit (reuses the web_search rate limiter so a
     research burst doesn't require two independent budgets).
   * Log redaction on provider exceptions (reuses ``_redact``).
@@ -38,19 +39,23 @@ search-result snippets.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import ipaddress
 import json
 from datetime import UTC, datetime
 from time import perf_counter
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 import structlog
+from fastapi import HTTPException
 
 from cyrenza.config import get_settings
 from cyrenza.db import get_redis
 from cyrenza.observability.metrics import record_web_fetch_outcome
+from cyrenza.security.validators import validate_external_url
 from cyrenza.tools.base import BaseTool, ErrorCode, ToolContext, ToolResult
 from cyrenza.tools.web_search import (
     _check_web_search_rate_limit,
@@ -101,10 +106,7 @@ async def _cache_set(url: str, payload: dict[str, Any]) -> None:
 
 
 def _validate_url(url: str) -> str | None:
-    """Return an error message if ``url`` should be rejected; ``None``
-    if it's acceptable for fetch. The sidecar proxy does the heavy
-    lifting (metadata + RFC1918 + DNS rebinding); this is the
-    app-side floor."""
+    """Perform non-network URL checks before rate limits and DNS resolution."""
     if not url or not isinstance(url, str):
         return "URL must be a non-empty string"
     try:
@@ -116,6 +118,22 @@ def _validate_url(url: str) -> str | None:
         return f"Only http and https are allowed (got scheme={parts.scheme!r})"
     if not parts.netloc:
         return "URL has no host"
+    if parts.username is not None or parts.password is not None:
+        return "URL credentials are not allowed"
+    try:
+        port = parts.port
+    except ValueError:
+        return "URL contains an invalid port"
+    if port is not None and port not in (80, 443):
+        return "URL port is not allowed"
+    hostname = (parts.hostname or "").rstrip(".").lower()
+    if hostname == "localhost" or hostname.endswith(".localhost"):
+        return "URL cannot target localhost"
+    try:
+        if not ipaddress.ip_address(hostname).is_global:
+            return "URL cannot target private or internal networks"
+    except ValueError:
+        pass
     return None
 
 
@@ -139,7 +157,7 @@ def _extract_title_and_text(
     try:
         # trafilatura prefers a decoded string. It handles charset
         # sniffing internally for bytes input too.
-        import trafilatura  # type: ignore[import-not-found]
+        import trafilatura
         extracted = trafilatura.extract(
             html_bytes,
             include_comments=False,
@@ -165,7 +183,7 @@ def _extract_title_and_text(
         # html2text is a much simpler fallback. It won't strip nav
         # chrome, but it's better than nothing when trafilatura bails.
         try:
-            import html2text  # type: ignore[import-not-found]
+            import html2text
             converter = html2text.HTML2Text()
             converter.ignore_links = False
             converter.ignore_images = True
@@ -257,7 +275,7 @@ class WebFetchTool(BaseTool):
         max_chars = int(args.get("max_chars") or 10_000)
         max_chars = max(1_000, min(max_chars, 100_000))
 
-        # Scheme / shape validation — sidecar handles the hard parts.
+        # Cheap shape validation runs before rate limits and DNS resolution.
         problem = _validate_url(url)
         if problem:
             record_web_fetch_outcome(outcome="blocked_proxy")
@@ -280,7 +298,16 @@ class WebFetchTool(BaseTool):
                 code=code,
             )
 
-        # Cache first.
+        try:
+            await asyncio.to_thread(validate_external_url, url)
+        except HTTPException as exc:
+            record_web_fetch_outcome(outcome="blocked_proxy")
+            return ToolResult.error(
+                str(exc.detail),
+                code=ErrorCode.PERMISSION,
+            )
+
+        # Cache only after the destination passes the current policy.
         cached = await _cache_get(url)
         if cached is not None:
             out = dict(cached)
@@ -291,12 +318,12 @@ class WebFetchTool(BaseTool):
         start = perf_counter()
         settings = get_settings()
         proxy = getattr(settings, "outbound_http_proxy", None)
+        current_url = url
 
         try:
             async with httpx.AsyncClient(
                 timeout=_DEFAULT_TIMEOUT_S,
-                follow_redirects=True,
-                max_redirects=_MAX_REDIRECTS,
+                follow_redirects=False,
                 proxy=proxy,
                 headers={
                     # Identify ourselves without fingerprinting the
@@ -308,28 +335,59 @@ class WebFetchTool(BaseTool):
                     ),
                 },
             ) as client:
-                resp = await client.get(url)
+                content = b""
+                content_type = ""
 
-                # Enforce the size cap — httpx exposes content length
-                # after the response completes; for streaming we'd use
-                # iter_bytes, but a 5MB cap on article HTML is
-                # generous enough that a post-hoc check is fine.
-                content = resp.content
-                if len(content) > _MAX_RESPONSE_BYTES:
-                    record_web_fetch_outcome(outcome="too_large")
-                    return ToolResult.error(
-                        f"Page exceeds {_MAX_RESPONSE_BYTES // 1_000_000}MB limit",
-                        code=ErrorCode.PROVIDER,
-                    )
+                for redirect_count in range(_MAX_REDIRECTS + 1):
+                    await asyncio.to_thread(validate_external_url, current_url)
 
-                if resp.status_code >= 400:
-                    record_web_fetch_outcome(outcome="blocked_proxy")
-                    return ToolResult.error(
-                        f"Fetch returned HTTP {resp.status_code}",
-                        code=ErrorCode.PROVIDER,
-                    )
+                    async with client.stream("GET", current_url) as resp:
+                        if resp.is_redirect:
+                            location = resp.headers.get("location")
+                            if not location:
+                                return ToolResult.error(
+                                    "Fetch redirect has no destination",
+                                    code=ErrorCode.PROVIDER,
+                                )
+                            if redirect_count >= _MAX_REDIRECTS:
+                                return ToolResult.error(
+                                    "Fetch exceeded redirect limit",
+                                    code=ErrorCode.PROVIDER,
+                                )
+                            current_url = urljoin(current_url, location)
+                            continue
 
-                content_type = resp.headers.get("content-type", "")
+                        if resp.status_code >= 400:
+                            record_web_fetch_outcome(outcome="blocked_proxy")
+                            return ToolResult.error(
+                                f"Fetch returned HTTP {resp.status_code}",
+                                code=ErrorCode.PROVIDER,
+                            )
+
+                        raw_length = resp.headers.get("content-length")
+                        if raw_length:
+                            try:
+                                if int(raw_length) > _MAX_RESPONSE_BYTES:
+                                    record_web_fetch_outcome(outcome="too_large")
+                                    return ToolResult.error(
+                                        f"Page exceeds {_MAX_RESPONSE_BYTES // 1_000_000}MB limit",
+                                        code=ErrorCode.PROVIDER,
+                                    )
+                            except ValueError:
+                                pass
+
+                        body = bytearray()
+                        async for chunk in resp.aiter_bytes():
+                            body.extend(chunk)
+                            if len(body) > _MAX_RESPONSE_BYTES:
+                                record_web_fetch_outcome(outcome="too_large")
+                                return ToolResult.error(
+                                    f"Page exceeds {_MAX_RESPONSE_BYTES // 1_000_000}MB limit",
+                                    code=ErrorCode.PROVIDER,
+                                )
+                        content = bytes(body)
+                        content_type = resp.headers.get("content-type", "")
+                        break
         except httpx.TimeoutException as exc:
             logger.warning("web_fetch_timeout", url=url, error=_redact(exc))
             record_web_fetch_outcome(outcome="timeout")
@@ -342,6 +400,17 @@ class WebFetchTool(BaseTool):
             return ToolResult.error(
                 "Egress proxy refused the request. The URL may "
                 "point at an internal or disallowed host.",
+                code=ErrorCode.PERMISSION,
+            )
+        except HTTPException as exc:
+            logger.warning(
+                "web_fetch_ssrf_blocked",
+                url=current_url,
+                reason=str(exc.detail),
+            )
+            record_web_fetch_outcome(outcome="blocked_proxy")
+            return ToolResult.error(
+                str(exc.detail),
                 code=ErrorCode.PERMISSION,
             )
         # rationale: web-fetch has an outer ToolResult.error boundary; per-attempt failures log + return partial result
@@ -367,12 +436,13 @@ class WebFetchTool(BaseTool):
         title = _sanitize_snippet(title_raw, limit=500)
         text = _sanitize_snippet(text_raw, limit=max_chars * 2)[:max_chars]
 
-        domain = urlsplit(url).netloc.lower()
+        final_url = current_url
+        domain = urlsplit(final_url).hostname or ""
         accessed_date = datetime.now(UTC).strftime("%Y-%m-%d")
-        citation_marker = _build_fetch_marker(url, domain, accessed_date)
+        citation_marker = _build_fetch_marker(final_url, domain, accessed_date)
 
         payload: dict[str, Any] = {
-            "url": url,
+            "url": final_url,
             "domain": domain,
             "title": title,
             "text": text,

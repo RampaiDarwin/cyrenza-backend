@@ -1,137 +1,102 @@
-"""PR2.B2 — non-admin users cannot store tenant-scoped corrections.
-
-The Haiku correction-detector classifies a user message and returns a
-``CorrectionDetection`` carrying ``scope ∈ {conversation, workspace,
-tenant}``. ``scope='tenant'`` writes a firm-wide override that
-influences every other user's prompts. Pre-fix, any user could phrase
-a correction such that the classifier returned ``tenant`` and have it
-applied. The fix caps non-admin / non-owner callers to ``workspace``
-and ticks ``cyrenza_memory_scope_downgraded_total``.
-
-Three regressions:
-  * Non-admin user, classifier scope='tenant' → stored at workspace,
-    metric ticked.
-  * Admin user, classifier scope='tenant' → stored at tenant.
-  * Non-admin user, classifier scope='conversation' → stored at
-    conversation (no downgrade).
-"""
+"""Authority and scope rules for explicit Assistant corrections."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from unittest.mock import patch
 
 import pytest
+
+from cyrenza.models import ConversationRow, MemoryRow, TenantRow, UserRow, WorkspaceRow
 
 
 @dataclass
 class _Detection:
-    """Minimal CorrectionDetection-shaped object for store_correction."""
-    is_correction: bool
-    correct_fact: str
-    confidence: float
-    scope: str
+    is_correction: bool = True
+    correct_fact: str = "Correct Deal fact"
+    confidence: float = 0.95
+    scope: str = "conversation"
 
-    def summarised(self) -> str:
-        return self.correct_fact
+
+async def _seed(db_session) -> None:
+    db_session.add(TenantRow(id="t1", name="T", slug="correction-t1"))
+    db_session.add(UserRow(
+        id="u1", tenant_id="t1", email="u1@correction.test",
+        username="u1", role="user", status="active",
+    ))
+    db_session.add(WorkspaceRow(
+        id="w1", tenant_id="t1", name="W", slug="correction-w1", owner_id="u1",
+    ))
+    await db_session.flush()
+    db_session.add(ConversationRow(id="c1",tenant_id="t1",workspace_id="w1",user_id="u1",title="Controlled"))
+    await db_session.flush()
+
+
+async def _stored_scope(db_session, *, requested: str, role: str) -> str:
+    from cyrenza.memory.store import store_correction
+
+    memory_id = await store_correction(
+        detection=_Detection(scope=requested),
+        tenant_id="t1",
+        user_id="u1",
+        workspace_id="w1",
+        conversation_id="c1",
+        agent_id=None,
+        user_role=role,
+        db=db_session,
+    )
+    row = await db_session.get(MemoryRow, memory_id)
+    assert row is not None
+    return row.scope
 
 
 @pytest.mark.asyncio
-async def test_non_admin_tenant_scope_is_downgraded_to_workspace():
-    from cyrenza.memory.store import store_correction
-
-    captured: dict[str, str] = {}
-
-    async def _spy_store_memory(**kwargs):
-        captured["scope"] = kwargs.get("scope", "")
-        return "memory-id-stub"
-
-    metric_calls: list[dict] = []
-
-    def _spy_metric(*, from_scope, to_scope, reason):
-        metric_calls.append({"from": from_scope, "to": to_scope, "reason": reason})
-
-    detection = _Detection(
-        is_correction=True, correct_fact="Default model is gpt-5.4",
-        confidence=0.95, scope="tenant",
-    )
-    with patch("cyrenza.memory.store.store_memory", new=_spy_store_memory), \
-         patch("cyrenza.observability.metrics.record_memory_scope_downgraded",
-               new=_spy_metric):
-        memory_id = await store_correction(
-            detection=detection,
-            tenant_id="t1", user_id="u1", workspace_id="w1",
-            conversation_id=None, agent_id=None, user_role="member",
-        )
-
-    assert memory_id == "memory-id-stub"
-    assert captured["scope"] == "workspace", \
-        "non-admin tenant-scope corrections must be downgraded"
-    assert len(metric_calls) == 1
-    assert metric_calls[0]["from"] == "tenant"
-    assert metric_calls[0]["to"] == "workspace"
+async def test_automatic_workspace_scope_is_confined_to_conversation(db_session):
+    await _seed(db_session)
+    assert await _stored_scope(db_session, requested="workspace", role="member") == "conversation"
 
 
 @pytest.mark.asyncio
-async def test_admin_tenant_scope_is_preserved():
-    from cyrenza.memory.store import store_correction
-
-    captured: dict[str, str] = {}
-
-    async def _spy_store_memory(**kwargs):
-        captured["scope"] = kwargs.get("scope", "")
-        return "memory-id-admin"
-
-    metric_calls: list[dict] = []
-
-    def _spy_metric(*, from_scope, to_scope, reason):
-        metric_calls.append({"from": from_scope, "to": to_scope, "reason": reason})
-
-    detection = _Detection(
-        is_correction=True, correct_fact="House style: no em-dashes",
-        confidence=0.95, scope="tenant",
-    )
-    with patch("cyrenza.memory.store.store_memory", new=_spy_store_memory), \
-         patch("cyrenza.observability.metrics.record_memory_scope_downgraded",
-               new=_spy_metric):
-        await store_correction(
-            detection=detection,
-            tenant_id="t1", user_id="admin-1", workspace_id="w1",
-            conversation_id=None, agent_id=None, user_role="admin",
-        )
-
-    assert captured["scope"] == "tenant", \
-        "admin tenant-scope corrections must be preserved"
-    assert len(metric_calls) == 0, "no downgrade metric for admins"
+async def test_automatic_user_scope_is_confined_to_conversation(db_session):
+    await _seed(db_session)
+    assert await _stored_scope(db_session, requested="user", role="admin") == "conversation"
 
 
 @pytest.mark.asyncio
-async def test_non_admin_lower_scopes_pass_through():
+async def test_conversation_scope_is_preserved(db_session):
+    await _seed(db_session)
+    assert await _stored_scope(db_session, requested="conversation", role="member") == "conversation"
+
+
+@pytest.mark.asyncio
+async def test_automatic_correction_without_conversation_is_not_persisted(db_session):
     from cyrenza.memory.store import store_correction
 
-    captured: dict[str, str] = {}
-
-    async def _spy_store_memory(**kwargs):
-        captured["scope"] = kwargs.get("scope", "")
-        return "memory-id-conv"
-
-    metric_calls: list[dict] = []
-
-    def _spy_metric(*, from_scope, to_scope, reason):
-        metric_calls.append({"from": from_scope, "to": to_scope, "reason": reason})
-
-    detection = _Detection(
-        is_correction=True, correct_fact="In this thread, prefer DOCX",
-        confidence=0.95, scope="conversation",
+    await _seed(db_session)
+    memory_id = await store_correction(
+        detection=_Detection(),
+        tenant_id="t1",
+        user_id="u1",
+        workspace_id="w1",
+        conversation_id=None,
+        agent_id=None,
+        db=db_session,
     )
-    with patch("cyrenza.memory.store.store_memory", new=_spy_store_memory), \
-         patch("cyrenza.observability.metrics.record_memory_scope_downgraded",
-               new=_spy_metric):
-        await store_correction(
-            detection=detection,
-            tenant_id="t1", user_id="u1", workspace_id="w1",
-            conversation_id="c1", agent_id=None, user_role="member",
-        )
+    assert memory_id is None
 
-    assert captured["scope"] == "conversation"
-    assert len(metric_calls) == 0
+
+@pytest.mark.asyncio
+async def test_pending_deletion_cannot_add_correction_after_request_authorization(db_session):
+    await _seed(db_session)
+    (await db_session.get(UserRow,"u1")).status="deletion_pending"
+    await db_session.commit()
+    with pytest.raises(PermissionError):
+        await _stored_scope(db_session,requested="conversation",role="member")
+
+
+@pytest.mark.asyncio
+async def test_correction_cannot_be_written_into_another_users_conversation(db_session):
+    await _seed(db_session)
+    (await db_session.get(ConversationRow,"c1")).user_id="another-user"
+    await db_session.flush()
+    with pytest.raises(PermissionError,match="conversation"):
+        await _stored_scope(db_session,requested="conversation",role="member")

@@ -281,15 +281,11 @@ def chunk_hierarchical(
     parent_index = 0
     current_parent_text = ""
     current_parent_start_offset = 0
-    doc_offset = 0  # Track position in original document
-
     block_offsets: list[tuple[str, int]] = []  # (block_text, start_offset)
     offset = 0
     for block in blocks:
         block_offsets.append((block, offset))
         offset += len(block) + 2  # +2 for \n\n separator
-
-    accumulated_blocks: list[tuple[str, int]] = []
 
     for block_text, block_offset in block_offsets:
         block_text = block_text.strip()

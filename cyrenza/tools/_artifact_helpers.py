@@ -225,18 +225,19 @@ def _create_xlsx(
 
     def _write_cell(
         ws: Any, row_idx: int, col_idx: int, value: Any,
+        *, preserve_types: bool = False,
     ) -> Any:
         """Coerce + style one cell. Returns the openpyxl Cell."""
         # Extract any citation markers first so they don't end up
         # rendered as raw bracket tokens inside the cell text.
         stripped_text = value
         markers: list[str] = []
-        if isinstance(value, str):
+        if isinstance(value, str) and not preserve_types:
             stripped_text, markers = extract_citation_markers(value)
             if not stripped_text:
                 stripped_text = value  # nothing remained — keep original
         # Date detection.
-        d = coerce_date(stripped_text, prefer_european=prefer_european)
+        d = None if preserve_types else coerce_date(stripped_text, prefer_european=prefer_european)
         if d is not None:
             cell = ws.cell(row=row_idx, column=col_idx, value=d)
             cell.number_format = fmt.date_format
@@ -248,7 +249,7 @@ def _create_xlsx(
                 apply_citation_comment(cell, markers)
             return cell
         # Numeric coercion.
-        coerced, kind = coerce_numeric(stripped_text)
+        coerced, kind = (stripped_text, None) if preserve_types else coerce_numeric(stripped_text)
         cell = ws.cell(row=row_idx, column=col_idx, value=coerced)
         cell.font = data_font
         cell.border = thin_border
@@ -285,7 +286,7 @@ def _create_xlsx(
         # Body rows.
         for row_idx, row_data in enumerate(rows, 2):
             for col_idx, value in enumerate(row_data, 1):
-                _write_cell(ws, row_idx, col_idx, value)
+                _write_cell(ws, row_idx, col_idx, value, preserve_types=bool(opts.get("preserve_types")))
                 display = str(value) if value is not None else ""
                 if col_idx <= len(col_widths):
                     col_widths[col_idx - 1] = max(
@@ -404,9 +405,9 @@ def _create_xlsx(
             fit_to_page=ps.get("fit_to_page", True),
             print_title_rows=ps.get("print_title_rows", "1:1"),
             header_left=ps.get("header_left", ""),
-            header_center=ps.get(
+            header_center=str(ps.get(
                 "header_center", brand.get("company_name", "") or "",
-            ),
+            ) or ""),
             header_right=ps.get("header_right", title),
             footer_left=ps.get("footer_left", ""),
             footer_center=ps.get("footer_center", "Page &P of &N"),
@@ -460,6 +461,8 @@ def _create_xlsx(
     wb = openpyxl.Workbook()
     # Remove the default blank sheet — we'll add named ones below.
     default_sheet = wb.active
+    if default_sheet is None:
+        default_sheet = wb.create_sheet("Sheet")
 
     if table_data:
         sheets_data = table_data.get("sheets")

@@ -160,9 +160,3 @@ emitting markers, but low coverage no longer triggers retries.
 For true emergency rollback, revert the synthesis pipeline code. The
 `artifact_provenance` rows for prior artifacts remain; the endpoint
 still returns them.
-
-## Cross-refs
-
-* [`docs/frontend/tranche-10-update.md`](../frontend/tranche-10-update.md) — FE contract.
-* [`cyrenza/tools/artifact_synthesis/provenance.py`](../../cyrenza/tools/artifact_synthesis/provenance.py) — module.
-* [Migration 028](../../alembic/versions/028_pro_deliverables.py) — schema.

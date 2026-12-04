@@ -22,8 +22,10 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Iterable
+from abc import abstractmethod
+from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass
+from datetime import datetime
 
 from cyrenza.connectors.base import BaseConnector, ConnectorContext
 from cyrenza.knowledge.policies import FirmKnowledgeClass
@@ -208,7 +210,7 @@ class EmailConnectorBase(BaseConnector):
 
     Subclasses implement:
 
-      * ``connector_type`` / ``display_name`` / ``industries``
+      * ``connector_type`` / ``display_name``
         — connector metadata.
       * ``authenticate`` / ``test_connection`` /
         ``list_resources`` — provider-specific API integration.
@@ -225,16 +227,6 @@ class EmailConnectorBase(BaseConnector):
       4. Stages via ``_store_synced_file`` with the matching class.
       5. Tracks per-class counts in ``SyncResult.source_metadata``.
     """
-
-    @property
-    def industries(self) -> list[str]:
-        """Email is universal across industries — every vertical
-        uses email so every tenant can connect this."""
-        return [
-            "legal", "finance", "insurance", "consulting",
-            "marketing", "business", "commercial_real_estate",
-            "residential_real_estate",
-        ]
 
     async def get_firm_domains(self, ctx: ConnectorContext) -> set[str]:
         """Default firm-domain resolution: use the OAuth-authenticated
@@ -253,19 +245,15 @@ class EmailConnectorBase(BaseConnector):
         to external_only for every message."""
         return None
 
-    async def _fetch_messages(
+    @abstractmethod
+    def _fetch_messages(
         self, ctx: ConnectorContext,
         *,
-        since: object | None = None,
+        since: datetime | None = None,
         resource_ids: list[str] | None = None,
-    ):
-        """Yield NormalisedMessage objects. ABSTRACT — subclasses
-        override with provider-specific pagination."""
-        raise NotImplementedError
-        # Make this a generator so subclasses can implement as async
-        # generators; pylint shuts up about unreachable.
-        if False:  # pragma: no cover
-            yield None
+    ) -> AsyncIterator[NormalisedMessage]:
+        """Yield messages with provider-specific pagination."""
+        ...
 
     async def sync(
         self, ctx: ConnectorContext, options: object,
@@ -278,6 +266,7 @@ class EmailConnectorBase(BaseConnector):
         firm_domains = await self.get_firm_domains(ctx)
         per_class_counts: dict[str, int] = {}
         per_direction_counts: dict[str, int] = {}
+        imported_files: list[dict[str, object]] = []
 
         since = getattr(options, "since", None)
         resource_ids = getattr(options, "resource_ids", None) or None
@@ -304,11 +293,23 @@ class EmailConnectorBase(BaseConnector):
                     document_type="txt",
                     ctx=ctx,
                     folder=f"_connectors/{self.connector_type}",
+                    source_reference=msg.message_id,
+                    source_path=msg.thread_id,
                     firm_knowledge_class=cls,
                 )
                 result.files_synced += 1
                 result.total_bytes += len(content)
                 result.file_ids.append(file_id)
+                imported_files.append({
+                    "vault_file_id": file_id,
+                    "source_reference": msg.message_id,
+                    "source_path": None,
+                    "metadata": {
+                        "thread_id": msg.thread_id,
+                        "subject": msg.subject,
+                        "sent_at": msg.sent_at_iso,
+                    },
+                })
             # rationale: connector sync best-effort; per-message
             # failure shouldn't sink the batch.
             except Exception as e:
@@ -330,6 +331,7 @@ class EmailConnectorBase(BaseConnector):
             "firm_domains": sorted(firm_domains),
             "per_class_counts": per_class_counts,
             "per_direction_counts": per_direction_counts,
+            "imported_files": imported_files,
         }
         result.resources_synced = ["messages"]
         return result

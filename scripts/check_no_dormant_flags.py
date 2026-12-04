@@ -72,6 +72,16 @@ Category = Literal["kill_switch", "env_dependency", "cost_gate", "env_control"]
 # ---------------------------------------------------------------------------
 
 _ALLOWLIST: dict[str, tuple[Category, str]] = {
+    "email_channel_enabled": (
+        "env_dependency",
+        "Mail-client admission requires an installed authenticated host and "
+        "firm-approved OAuth connection; this work authorizes no live activation.",
+    ),
+    "email_delivery_enabled": (
+        "env_dependency",
+        "External mail writes require verified provider send grants and live "
+        "acceptance; existing read-only connections must never start sending by default.",
+    ),
     # --- Security gates (False IS the feature: fail-closed authz) -----
     "enable_impersonation": (
         "env_control",
@@ -83,6 +93,11 @@ _ALLOWLIST: dict[str, tuple[Category, str]] = {
         "env_control",
         "Header-based dev auth bypass; must be opt-in even in "
         "development so a staging deploy can never inherit it.",
+    ),
+    "metrics_allow_unauthenticated": (
+        "env_control",
+        "The operational metrics endpoint is authenticated by default; only "
+        "an explicitly isolated local environment may opt out.",
     ),
 
     # --- Env control (not features) -----------------------------------
@@ -98,21 +113,8 @@ _ALLOWLIST: dict[str, tuple[Category, str]] = {
         "env_dependency",
         "OpenTelemetry export requires OTLP endpoint config; off in dev.",
     ),
-    "routing_audit_redact_messages": (
-        "env_control",
-        "PII-redact audit logs; enabled per environment regulatory need.",
-    ),
-
-    # --- Kill switches (feature runs unconditionally in code) ---------
-    "vault_embedding_budget_enforced": (
-        "kill_switch",
-        "Observability-only initial rollout of the byte-budget "
-        "limiter; ledger writes happen unconditionally.",
-    ),
-
     # --- Cost gates (real money per call) ------------------------------
-    # Remediation Phase 2b (April 2026) removed
-    # ``artifact_synthesis_aggressive_retry`` — it was documented as a
+    # ``artifact_synthesis_aggressive_retry`` was removed because it described a
     # third-retry Opus path but never wired to any code. The Phase 2a
     # failure-classification contract caps synthesis at two attempts.
     # 2026-07-02: ``ocr_vision_llm_fallback`` flipped default-ON (capability-
@@ -123,29 +125,6 @@ _ALLOWLIST: dict[str, tuple[Category, str]] = {
         "Hypothetical-Document Embeddings adds an LLM call before "
         "every query; tenants opt in for RAG quality boost.",
     ),
-    "deadline_extraction_enabled": (
-        "cost_gate",
-        "Haiku classifier per ingested document for deadline "
-        "extraction; tenants opt in (law firms, regulated ops).",
-    ),
-    "delegation_ab_eval_enabled": (
-        "cost_gate",
-        "T-AE P0.6 delegate_agent A/B eval — doubles the weekly "
-        "eval LLM spend by running each prompt in both delegation "
-        "modes. Opt-in so staging can validate the harness before "
-        "production absorbs the extra cost.",
-    ),
-
-    # --- Env dependency (requires external config) --------------------
-    "watcher_email_for_high_severity": (
-        "env_dependency",
-        "Requires SMTP config; no-op without it.",
-    ),
-    "watcher_slack_for_high_severity": (
-        "env_dependency",
-        "Requires Slack adapter config per tenant.",
-    ),
-
 }
 
 

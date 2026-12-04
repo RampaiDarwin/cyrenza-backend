@@ -2,17 +2,10 @@
 """
 Industries Module - Agent definitions organized by industry vertical.
 
-Contains YAML definitions for all 80 agents across 8 industries.
+Contains YAML definitions for the active CRE specialists and system reviewers.
 """
 
 INDUSTRIES = [
-    "business",
-    "consulting",
-    "finance",
-    "insurance",
-    "legal",
-    "marketing",
-    "residential_real_estate",
     "commercial_real_estate",
 ]
 

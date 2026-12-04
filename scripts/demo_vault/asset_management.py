@@ -1,4 +1,4 @@
-"""Matter 13 — Aurora CRE Asset Management (Lakeside Phase I — stabilized portfolio)."""
+"""Aurora CRE asset-management demo for Lakeside Phase I."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ def gen_quarterly_asset_report(output_path: Path) -> None:
     add_page_numbers(doc)
 
     title(doc, "QUARTERLY ASSET MANAGEMENT REPORT", size=14)
-    subtitle(doc, f"{AssetManagement.matter_name}")
+    subtitle(doc, f"{AssetManagement.deal_name}")
     subtitle(doc, "Reporting Quarter: Q3 2026")
 
     memo_heading(doc, "Executive Summary")
@@ -96,12 +96,12 @@ def gen_rent_roll(output_path: Path) -> None:
     ws = wb.active
     ws.title = "Rent Roll"
 
-    HDR = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
-    HDR_FILL = PatternFill("solid", fgColor="1F4E78")
-    LBL = Font(name="Calibri", size=11, bold=True)
-    BODY = Font(name="Calibri", size=10)
-    CURRENCY = '"$"#,##0'
-    PSF = '"$"#,##0.00'
+    HDR = Font(name="Calibri", size=11, bold=True, color="FFFFFF")  # noqa: N806
+    HDR_FILL = PatternFill("solid", fgColor="1F4E78")  # noqa: N806
+    LBL = Font(name="Calibri", size=11, bold=True)  # noqa: N806
+    BODY = Font(name="Calibri", size=10)  # noqa: N806
+    CURRENCY = '"$"#,##0'  # noqa: N806
+    PSF = '"$"#,##0.00'  # noqa: N806
 
     ws.merge_cells("A1:L1")
     ws.cell(row=1, column=1, value="LAKESIDE INDUSTRIAL PARK PHASE I — RENT ROLL").font = Font(name="Calibri", size=14, bold=True, color="1F4E78")
@@ -162,11 +162,11 @@ def gen_operating_statement(output_path: Path) -> None:
     ws = wb.active
     ws.title = "T-12 Operating Statement"
 
-    HDR = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
-    HDR_FILL = PatternFill("solid", fgColor="1F4E78")
-    LBL = Font(name="Calibri", size=11, bold=True)
-    BODY = Font(name="Calibri", size=10)
-    CURRENCY = '_($* #,##0_);_($* (#,##0);_($* "—"_);_(@_)'
+    HDR = Font(name="Calibri", size=11, bold=True, color="FFFFFF")  # noqa: N806
+    HDR_FILL = PatternFill("solid", fgColor="1F4E78")  # noqa: N806
+    LBL = Font(name="Calibri", size=11, bold=True)  # noqa: N806
+    BODY = Font(name="Calibri", size=10)  # noqa: N806
+    CURRENCY = '_($* #,##0_);_($* (#,##0);_($* "—"_);_(@_)'  # noqa: N806
 
     ws.merge_cells("A1:N1")
     ws.cell(row=1, column=1, value="LAKESIDE PHASE I — TRAILING-12-MONTH OPERATING STATEMENT").font = Font(name="Calibri", size=14, bold=True, color="1F4E78")
@@ -202,7 +202,6 @@ def gen_operating_statement(output_path: Path) -> None:
 
     for i, (label, *vals) in enumerate(rows, start=4):
         ws.cell(row=i, column=1, value=label).font = LBL if any(k in label for k in ("Total", "REVENUE", "EXPENSES", "NET", "Annualized")) else BODY
-        is_subtotal = label in ("Total Revenue", "Total Operating Expenses", "NET OPERATING INCOME")
         if label == "Total Revenue":
             for col_idx in range(2, 14):
                 col = get_column_letter(col_idx)

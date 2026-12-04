@@ -25,6 +25,10 @@ from cyrenza.pipeline.events import (
     token_budget_warning,
     tool_result_event,
 )
+from cyrenza.pipeline.presentation import (
+    project_assistant_results,
+    public_assistant_result_id,
+)
 
 STREAM = "test-stream-001"
 
@@ -47,6 +51,42 @@ class TestMessageStart:
         assert msg["thinking_enabled"] is True
         assert msg["role"] == "assistant"
         assert msg["content"] == []
+
+
+def test_persisted_tool_call_yields_only_a_finished_customer_result() -> None:
+    projected = project_assistant_results([{
+        "id": "tool-1",
+        "name": "deal_workspace",
+        "input": {"query": "private model input"},
+        "result_content": '{"internal": "private"}',
+        "result_is_error": False,
+        "result_full_size_bytes": 1234,
+        "execution_time_ms": 17.26,
+        "display_label": "Finding Deals",
+        "presentation": {
+            "kind": "collection",
+            "title": "Deals",
+            "columns": [{"key": "deal", "label": "Deal"}],
+            "rows": [{
+                "href": "https://unsafe.example/deal",
+                "values": {"deal": "Northbank", "raw": {"secret": True}},
+            }],
+            "html": "<script>alert(1)</script>",
+        },
+    }])
+
+    assert projected == [{
+        "result_id": public_assistant_result_id(
+            {"id": "tool-1"}, {"kind": "collection", "title": "Deals"},
+        ),
+        "kind": "presentation",
+        "presentation": {
+            "kind": "collection",
+            "title": "Deals",
+            "columns": [{"key": "deal", "label": "Deal"}],
+            "rows": [{"values": {"deal": "Northbank"}}],
+        },
+    }]
 
 
 class TestContentBlockStart:
@@ -143,18 +183,197 @@ class TestToolResultEvent:
             "for the persisted detail endpoint."
         )
 
+    def test_only_bounded_explicit_presentation_reaches_the_wire(self):
+        evt = tool_result_event(
+            STREAM, "tu-3", "deal_state", {}, "private raw output",
+            is_error=False, execution_time_ms=10,
+            presentation={
+                "kind": "collection",
+                "title": "Deals",
+                "columns": [{"key": "deal", "label": "Deal"}],
+                "rows": [{
+                    "href": "https://unsafe.example/deal",
+                    "values": {"deal": "Northbank", "raw": {"secret": True}},
+                }],
+                "html": "<script>alert(1)</script>",
+            },
+        )
+
+        assert evt.data["presentation"] == {
+            "kind": "collection",
+            "title": "Deals",
+            "columns": [{"key": "deal", "label": "Deal"}],
+            "rows": [{"values": {"deal": "Northbank"}}],
+        }
+        assert "output" not in evt.data
+
+    def test_professional_result_is_identical_live_and_after_reload(self):
+        presentation = {
+            "kind": "analysis",
+            "title": "Acquisition economics",
+            "summary": "Base case using reviewed evidence.",
+            "metrics": [{
+                "key": "going_in_cap_rate",
+                "label": "Going-in cap rate",
+                "value": 0.082,
+                "unit": "%",
+                "value_kind": "calculation",
+                "reference": {
+                    "kind": "deal",
+                    "id": "deal-1",
+                    "title": "Northbank acquisition",
+                    "href": "/deals/deal-1",
+                    "private": {"must_not": "leak"},
+                },
+            }],
+            "html": "<script>unsafe</script>",
+        }
+        live = tool_result_event(
+            STREAM, "tu-analysis", "deal_workspace", {}, "private raw output",
+            is_error=False, execution_time_ms=5, presentation=presentation,
+        )
+        reloaded = project_assistant_results([{
+            "id": "tu-analysis",
+            "name": "deal_workspace",
+            "presentation": presentation,
+        }])[0]
+
+        assert live.data["presentation"] == reloaded["presentation"]
+        assert live.data["presentation"] == {
+            "kind": "analysis",
+            "title": "Acquisition economics",
+            "summary": "Base case using reviewed evidence.",
+            "metrics": [{
+                "key": "going_in_cap_rate",
+                "label": "Going-in cap rate",
+                "value": 0.082,
+                "unit": "%",
+                "value_kind": "calculation",
+                "reference": {
+                    "kind": "deal",
+                    "id": "deal-1",
+                    "title": "Northbank acquisition",
+                    "href": "/deals/deal-1",
+                },
+            }],
+        }
+
+    def test_internal_professional_work_reference_is_rejected(self):
+        presentation = {
+            "kind": "resource",
+            "title": "Acquisition screening",
+            "summary": "Advance subject to property-tax verification.",
+            "reference": {
+                "kind": "professional_work",
+                "id": "work-brief-1",
+                "title": "Acquisition screening",
+                "href": "/work/work-brief-1",
+            },
+        }
+        live = tool_result_event(
+            STREAM, "tu-brief", "professional_work", {}, "private raw output",
+            is_error=False, execution_time_ms=5, presentation=presentation,
+        )
+        reloaded = project_assistant_results([{
+            "id": "tu-brief",
+            "name": "professional_work",
+            "presentation": presentation,
+        }])
+
+        assert "presentation" not in live.data
+        assert reloaded == []
+
+    def test_tabular_schedule_is_identical_live_and_after_reload(self):
+        presentation = {
+            "kind": "schedule",
+            "title": "Lender proposal comparison",
+            "summary": "Source-connected CRE work",
+            "columns": [
+                {"key": "lender", "label": "Lender"},
+                {"key": "rate", "label": "Rate", "private": "remove"},
+            ],
+            "rows": [{
+                "id": "row-1",
+                "values": {"lender": "Alpha Bank", "rate": 0.0525, "secret": "remove"},
+            }],
+            "reference": {
+                "kind": "tabular",
+                "id": "review-1",
+                "title": "Lender proposal comparison",
+                "href": "/home?tabular=review-1",
+            },
+            "presentation_id": "tabular:review-1:v4",
+        }
+        live = tool_result_event(
+            STREAM, "tu-tabular", "deal_review", {}, "private grid output",
+            is_error=False, execution_time_ms=5, presentation=presentation,
+        )
+        reloaded = project_assistant_results([{
+            "id": "tu-tabular", "name": "deal_review", "presentation": presentation,
+        }])[0]
+
+        assert live.data["presentation"] == reloaded["presentation"]
+        assert live.data["presentation"]["rows"][0]["values"] == {
+            "lender": "Alpha Bank", "rate": 0.0525,
+        }
+
     def test_input_not_in_payload(self):
         """Same wire change — `input` is also not on the SSE payload.
         The FE renders `display_label` instead, which already carries
         the human-readable form of the input args."""
         evt = tool_result_event(
-            STREAM, "tu-4", "vault_search",
-            {"query": "indemnity caps", "top_k": 8},
+            STREAM, "tu-4", "vault_evidence",
+            {"action": "search", "query": "indemnity caps", "top_k": 8},
             "small output",
             is_error=False, execution_time_ms=1.0,
         )
         assert "input" not in evt.data
-        assert evt.data["display_label"] == 'Searching vault for “indemnity caps”'
+        assert evt.data["display_label"] == "Searching Vault for ‘indemnity caps’"
+
+    def test_professional_production_exposes_only_bounded_artifact(self):
+        evt = tool_result_event(
+            STREAM, "tu-5", "professional_production", {}, "private output",
+            is_error=False, execution_time_ms=10,
+            output_data={
+                "artifact_id": "artifact-1",
+                "title": "Northbank screening note",
+                "format": "docx",
+                "filename": "northbank-screening-note.docx",
+                "download_url": "/v1/artifacts/artifact-1/download",
+                "size_bytes": 1024,
+                "artifact_type": "cre_investment_memo",
+                "material_state": "conversation_working_material",
+                "secret_renderer_state": {"must_not": "leak"},
+            },
+        )
+        assert evt.data["artifact"] == {
+            "artifact_id": "artifact-1",
+            "title": "Northbank screening note",
+            "format": "docx",
+            "filename": "northbank-screening-note.docx",
+            "download_url": "/v1/artifacts/artifact-1/download",
+            "size_bytes": 1024,
+            "artifact_type": "cre_investment_memo",
+            "actions": [],
+        }
+        assert "output" not in evt.data
+
+    def test_professional_production_is_not_gated_by_internal_material_state(self):
+        evt = tool_result_event(
+            STREAM, "tu-6", "professional_production", {}, "private output",
+            is_error=False, execution_time_ms=10,
+            output_data={
+                "artifact_id": "artifact-1",
+                "title": "Northbank screening note",
+                "format": "docx",
+                "filename": "northbank-screening-note.docx",
+                "download_url": "/v1/artifacts/artifact-1/download",
+                "size_bytes": 1024,
+            },
+        )
+        assert evt.data["artifact"]["artifact_id"] == "artifact-1"
+        assert evt.data["artifact"]["actions"] == []
+        assert "material_state" not in evt.data["artifact"]
 
 
 class TestTokenBudgetWarning:
@@ -213,7 +432,7 @@ class TestSSEFormat:
     def test_to_sse_data_is_valid_json(self):
         evt = message_start(STREAM, "msg-1", "cy-analyst", "claude-sonnet-4.6")
         text = evt.to_sse().decode()
-        data_line = [l for l in text.split("\n") if l.startswith("data: ")][0]
+        data_line = [line for line in text.split("\n") if line.startswith("data: ")][0]
         payload = json.loads(data_line.removeprefix("data: "))
         assert "stream_id" in payload
         assert payload["stream_id"] == STREAM
@@ -221,13 +440,6 @@ class TestSSEFormat:
     def test_event_id_is_uuid(self):
         evt = ping(STREAM)
         uuid.UUID(evt.event_id)  # raises ValueError if not valid UUID
-
-
-# TestArtifactEvents class removed 2026-05-10.
-# The artifact_block_start / artifact_block_stop factories it pinned
-# were deleted (redundant with create_artifact's tool_result event).
-# See `cyrenza/pipeline/events.py` _DELETED_artifact_block_factories
-# marker docstring for the rationale.
 
 
 class TestChoiceEvent:
@@ -293,7 +505,29 @@ class TestChoiceEvent:
         )
         text = evt.to_sse().decode()
         assert text.startswith("event: choice\n")
-        data_line = [l for l in text.split("\n") if l.startswith("data: ")][0]
+        data_line = [line for line in text.split("\n") if line.startswith("data: ")][0]
         payload = json.loads(data_line.removeprefix("data: "))
         assert payload["choice_id"] == "export_format"
         assert len(payload["options"]) == 2
+
+    def test_choice_event_preserves_user_action_contract(self):
+        from cyrenza.pipeline.events import choice_event
+
+        evt = choice_event(
+            stream_id=STREAM,
+            choice_id="action-1",
+            prompt_text="Attach the current rent roll.",
+            options=[{"id": "evidence_attached", "label": "Evidence attached"}],
+            action_kind="upload",
+            reason="missing_evidence",
+            required_document_kinds=["rent_roll"],
+            accepted_extensions=["xlsx", "csv"],
+            multiple=False,
+            target={"object_type": "deal", "object_id": "deal-1"},
+        )
+        assert evt.data["action_kind"] == "upload"
+        assert evt.data["reason"] == "missing_evidence"
+        assert evt.data["required_document_kinds"] == ["rent_roll"]
+        assert evt.data["accepted_extensions"] == ["xlsx", "csv"]
+        assert evt.data["multiple"] is False
+        assert evt.data["target"]["object_id"] == "deal-1"

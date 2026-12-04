@@ -41,7 +41,7 @@ async def _search_federal_register(
     start = perf_counter()
     access_date = _today_iso()
 
-    params = {
+    params: dict[str, str | int | list[str]] = {
         "conditions[term]": query,
         "per_page": max(1, min(num_results, 20)),
         # Return the fields the result row actually needs; drops a

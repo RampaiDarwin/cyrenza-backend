@@ -15,13 +15,146 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from cyrenza.vault.ingestion_task import (
+    _merge_page_recoveries,
+    _needs_high_fidelity_retry,
+    _unsafe_page_spec,
+)
 from cyrenza.vault.reader import (
     VaultReadError,
     _extract_pdf,
     _ocr_pdf_pages,
+    _parse_page_range,
+    _recover_capped_pdf_pages,
     _vision_ocr_pdf_pages,
     read_file_content,
 )
+
+
+@pytest.mark.asyncio
+async def test_capped_pdf_pages_are_drained_in_independent_batches():
+    primary = {
+        "text": "page one",
+        "tables": [],
+        "quality": {"method": "ocr_tesseract", "complete": False},
+        "pages": [
+            {
+                "page_number": 1, "state": "ocr_complete",
+                "method": "ocr_tesseract_rotation", "confidence": 0.94,
+                "text": "page one", "truncated": False,
+            },
+            {
+                "page_number": 2, "state": "ocr_required",
+                "method": "ocr_page_cap", "confidence": 0.0,
+                "text": "", "truncated": True,
+            },
+            {
+                "page_number": 3, "state": "ocr_required",
+                "method": "ocr_page_cap", "confidence": 0.0,
+                "text": "", "truncated": True,
+            },
+        ],
+    }
+    isolated = AsyncMock(return_value={
+        "pages": [
+            {
+                "page_number": 2, "state": "ocr_complete",
+                "method": "ocr_tesseract_rotation", "confidence": 0.93,
+                "text": "page two", "truncated": False,
+            },
+            {
+                "page_number": 3, "state": "ocr_complete",
+                "method": "ocr_tesseract_rotation", "confidence": 0.92,
+                "text": "page three", "truncated": False,
+            },
+        ],
+    })
+
+    recovered = await _recover_capped_pdf_pages(
+        primary,
+        storage_path="vault/source.pdf",
+        storage_backend="local",
+        strategy=None,
+        isolated_reader=isolated,
+    )
+
+    assert recovered["text"] == "page one\n\npage two\n\npage three"
+    assert recovered["quality"]["complete"] is True
+    assert recovered["quality"]["chunk_recovery_recovered_count"] == 2
+    isolated.assert_awaited_once()
+
+
+def test_page_selection_supports_non_contiguous_retry_pages():
+    assert _parse_page_range("2,4-5,9", 10) == [1, 3, 4, 8]
+    assert _parse_page_range("invalid", 3) == [0, 1, 2]
+
+
+def test_ingestion_retries_only_unreadable_pdf_pages():
+    assert _needs_high_fidelity_retry(
+        "pdf", ({"state": "native_text"}, {"state": "ocr_required"}),
+    )
+    assert not _needs_high_fidelity_retry(
+        "pdf", ({"state": "native_text"}, {"state": "ocr_complete"}),
+    )
+    assert not _needs_high_fidelity_retry(
+        "docx", ({"state": "ocr_required"},),
+    )
+    assert _needs_high_fidelity_retry(
+        "pdf", ({"state": "ocr_low_confidence", "confidence": 0.73},),
+    )
+    assert _needs_high_fidelity_retry(
+        "image", ({"state": "ocr_required"},),
+    )
+    assert _needs_high_fidelity_retry(
+        "pdf", ({"state": "ocr_complete", "truncated": True},),
+    )
+    assert _unsafe_page_spec((
+        {"page_number": 1, "state": "native_text"},
+        {"page_number": 2, "state": "ocr_required"},
+        {"page_number": 4, "state": "ocr_complete", "truncated": True},
+    )) == "2,4"
+
+
+def test_high_fidelity_retry_merges_pages_without_degrading_native_text():
+    from cyrenza.vault.parser_boundary import IsolatedTextResult
+
+    primary = IsolatedTextResult(
+        text="exact native page\n\nweak page",
+        extraction_method="mixed_page_recovery",
+        ocr_used=True,
+        pages=(
+            {
+                "page_number": 1, "state": "native_text", "confidence": 0.98,
+                "text": "exact native page", "method": "digital",
+            },
+            {
+                "page_number": 2, "state": "ocr_low_confidence",
+                "confidence": 0.71, "text": "weak page", "method": "ocr_vision",
+            },
+        ),
+    )
+    retry = IsolatedTextResult(
+        text="inferior OCR page\n\nrecovered schedule",
+        extraction_method="ocr_tesseract_ensemble_hi_fi",
+        ocr_used=True,
+        pages=(
+            {
+                "page_number": 1, "state": "ocr_complete", "confidence": 0.93,
+                "text": "inferior OCR page", "method": "ocr_tesseract_rotation",
+            },
+            {
+                "page_number": 2, "state": "ocr_complete", "confidence": 0.95,
+                "text": "recovered schedule", "method": "ocr_tesseract_rotation",
+            },
+        ),
+    )
+
+    merged = _merge_page_recoveries(primary, retry)
+
+    assert merged.extraction_method == "pagewise_high_fidelity_merge"
+    assert merged.text == "exact native page\n\nrecovered schedule"
+    assert merged.pages[0]["method"] == "digital"
+    assert merged.pages[1]["text"] == "recovered schedule"
 
 # =============================================================================
 # Unknown strategy rejection
@@ -68,8 +201,12 @@ class TestOcrPdfPagesDpi:
             captured_kwargs.append(kwargs)
             return MagicMock()
 
-        def _fake_get_text(**_kwargs):
-            return "high resolution text"
+        expected = "high resolution lease extraction with complete material terms " * 2
+
+        def _fake_get_text(*args, **_kwargs):
+            if args and args[0] == "words":
+                return [(10, 10, 100, 30, "lease", 0, 0, 0)]
+            return expected
 
         page = MagicMock()
         page.get_textpage_ocr = _fake_textpage_ocr
@@ -85,7 +222,7 @@ class TestOcrPdfPagesDpi:
                 doc, range(1), strategy="hi_fi",
             )
 
-        assert result == ["high resolution text"]
+        assert result == [expected]
         assert captured_kwargs[0]["dpi"] == 600
 
     @pytest.mark.asyncio
@@ -177,6 +314,7 @@ class TestExtractPdfHiFi:
         """hi_fi means 'the digital pass was already bad on the
         first read' — don't re-run the same digital extraction. Go
         straight to OCR."""
+        import os
         import sys
 
         fake_fitz = MagicMock()
@@ -185,7 +323,8 @@ class TestExtractPdfHiFi:
         fake_fitz.open = MagicMock(return_value=doc)
 
         with (
-            patch.dict(sys.modules, {"fitz": fake_fitz}),
+            patch.dict(os.environ, {"CYRENZA_PARSER_MODE": "text"}),
+            patch.dict(sys.modules, {"pymupdf": fake_fitz}),
             patch(
                 "cyrenza.vault.reader._ocr_pdf_pages",
                 new_callable=AsyncMock,
@@ -202,24 +341,3 @@ class TestExtractPdfHiFi:
         ocr_mock.assert_awaited_once()
         # Digital extraction was NOT called in hi_fi mode.
         digital_mock.assert_not_called()
-
-
-# =============================================================================
-# Extractor hi-fi retry metric
-# =============================================================================
-
-class TestHiFiRetryMetric:
-
-    def test_record_batch_hi_fi_ocr_retry_fires(self):
-        from cyrenza.observability import metrics as metrics_mod
-
-        with patch.object(
-            metrics_mod, "BATCH_HI_FI_OCR_RETRY_TOTAL",
-        ) as counter_mock:
-            labels_mock = MagicMock()
-            counter_mock.labels = MagicMock(return_value=labels_mock)
-            metrics_mod.record_batch_hi_fi_ocr_retry(
-                agent_industry="legal",
-            )
-        counter_mock.labels.assert_called_once()
-        labels_mock.inc.assert_called_once()

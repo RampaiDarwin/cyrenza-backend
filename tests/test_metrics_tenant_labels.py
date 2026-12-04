@@ -26,11 +26,12 @@ def _reset_singleton_before_each_test():
 
 
 class TestTenantLabelCap:
-    def test_tracks_first_n_tenants_verbatim(self):
+    def test_tracks_first_n_tenants_as_stable_pseudonyms(self):
         cap = TenantLabelCap(max_tenants=3)
-        assert cap.label("a") == "a"
-        assert cap.label("b") == "b"
-        assert cap.label("c") == "c"
+        labels = [cap.label(value) for value in ("a", "b", "c")]
+        assert all(label.startswith("tenant_") for label in labels)
+        assert len(set(labels)) == 3
+        assert not {"a", "b", "c"}.intersection(labels)
         assert cap.tracked_count() == 3
 
     def test_buckets_extras_into_other(self):
@@ -45,8 +46,8 @@ class TestTenantLabelCap:
         cap.label("a")
         cap.label("b")
         # Even though the cap is full, the already-tracked tenant returns its own label
-        assert cap.label("a") == "a"
-        assert cap.label("b") == "b"
+        assert cap.label("a").startswith("tenant_")
+        assert cap.label("b").startswith("tenant_")
 
     def test_empty_tenant_id_buckets_to_other(self):
         cap = TenantLabelCap(max_tenants=10)
@@ -58,7 +59,7 @@ class TestTenantLabelCap:
         cap.label("b")
         cap.label("c")  # bucketed
         cap.reset()
-        assert cap.label("c") == "c"  # now gets its own slot
+        assert cap.label("c").startswith("tenant_")  # now gets its own slot
 
     def test_constructor_rejects_zero_max(self):
         with pytest.raises(ValueError):
@@ -68,8 +69,9 @@ class TestTenantLabelCap:
         first = tenant_label("singleton-test")
         # Second call to the same ID should return the same label.
         second = tenant_label("singleton-test")
-        assert first == "singleton-test"
-        assert second == "singleton-test"
+        assert first.startswith("tenant_")
+        assert first != "singleton-test"
+        assert second == first
 
 
 class TestRecordHelpersApplyCap:
@@ -118,10 +120,11 @@ class TestRecordHelpersApplyCap:
 
         record_tool_duration_by_tenant(
             tenant_id="tenant-visible",
-            tool_name="calculator",
+            tool_name="deal_analysis",
             success=True,
             duration_seconds=0.42,
         )
+        expected_tenant_label = tenant_label("tenant-visible")
 
         # Histograms expose `_bucket`, `_count`, `_sum` — check `_count`.
         sample_found = False
@@ -129,8 +132,8 @@ class TestRecordHelpersApplyCap:
             for sample in metric.samples:
                 if (
                     sample.name.endswith("_count")
-                    and sample.labels.get("tenant_id") == "tenant-visible"
-                    and sample.labels.get("tool_name") == "calculator"
+                    and sample.labels.get("tenant_id") == expected_tenant_label
+                    and sample.labels.get("tool_name") == "deal_analysis"
                     and sample.value >= 1
                 ):
                     sample_found = True
@@ -154,6 +157,7 @@ class TestRecordHelpersApplyCap:
             input_tokens=100,
             output_tokens=50,
         )
+        expected_tenant_label = tenant_label("tenant-tokens")
 
         found_input = found_output = 0.0
         for metric in LLM_TOKENS_BY_TENANT_TOTAL.collect():
@@ -165,7 +169,7 @@ class TestRecordHelpersApplyCap:
                 ):
                     continue
                 if (
-                    sample.labels.get("tenant_id") == "tenant-tokens"
+                    sample.labels.get("tenant_id") == expected_tenant_label
                     and sample.labels.get("model_id") == "claude-opus-4-6"
                 ):
                     if sample.labels.get("token_type") == "input":

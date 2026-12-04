@@ -1,4 +1,4 @@
-"""Phase H.2 (2026-05-16) — auto-classifier for firm-knowledge ingest.
+"""CRE document classifier for Firm Intelligence ingestion.
 
 Every ingest that lands with ``firm_knowledge_class='unclassified'``
 gets a single Haiku-tier classification pass that reads the first
@@ -58,31 +58,31 @@ class ClassificationResult:
 
 
 _SYSTEM = (
-    "You classify documents for an enterprise legal/finance/insurance/"
-    "real-estate intelligence platform. You decide ONE of:\n"
+    "You classify documents for an enterprise commercial-real-estate "
+    "intelligence platform. You decide ONE of:\n"
     "\n"
     "* firm_generated — The firm USED THIS PLATFORM (or an AI tool) "
     "to produce the document. Polished work product authored by the "
     "platform on behalf of the firm. Examples: a memo with a "
-    "consistent template, an LBO model formatted by the system, a "
-    "comparable-deals analysis.\n"
+    "consistent template, an underwriting model formatted by the system, a "
+    "comparable-property analysis.\n"
     "* firm_authored_legacy — The firm's own people authored the "
     "document BEFORE the platform existed. Pre-Cyrenza work product "
     "that the tenant uploaded at onboarding to seed the knowledge "
-    "corpus. Examples: a partner's hand-drafted M&A memo from 2023, "
-    "a working CFO deck from a prior quarter, internal training "
+    "corpus. Examples: a partner's hand-drafted acquisition memo from 2023, "
+    "an asset-management review from a prior quarter, internal CRE training "
     "materials. Looks 'firm-authored' (consistent style, references "
-    "the firm's clients / matters / deals) but doesn't have the "
+    "the firm's properties / deals) but doesn't have the "
     "platform's typical formatting fingerprints.\n"
     "* firm_received — The firm RECEIVED the document from a "
-    "counterparty, regulator, auditor, or vendor. Examples: opposing "
-    "counsel's redline of a draft contract, an audit letter, an RFP "
-    "response from a vendor, a regulatory information request. "
+    "counterparty, regulator, auditor, lender, or advisor. Examples: a "
+    "seller's offering memorandum, a lender term sheet, an audit letter, "
+    "an appraisal, or a property-condition report. "
     "Visible to the firm but NOT authored by them.\n"
     "* external_reference — Third-party reference material the firm "
-    "indexes for retrieval but never authored. Examples: a Westlaw "
-    "opinion, an SEC filing of a counterparty, a news article, a "
-    "white paper, a published statute. Externally produced and "
+    "indexes for retrieval but never authored. Examples: a market report, "
+    "zoning guidance, a public property record, a news article, or a CRE "
+    "research paper. Externally produced and "
     "publicly available.\n"
     "* unclassified — None of the above fit with confidence ≥ 0.7. "
     "When in doubt, return unclassified. The next pass can re-try.\n"
@@ -138,32 +138,22 @@ async def classify_document(
 
 
 async def _call_classifier(*, snippet: str, source_name: str) -> str:
-    from cyrenza.llm.providers import BlockDelta, get_provider
-    from cyrenza.llm.registry import (
-        BACKGROUND_MODEL,
-        get_model,
-        live_equivalent_model,
-    )
+    from cyrenza.llm.providers import BlockDelta, stream_with_fallback
+    from cyrenza.llm.registry import BACKGROUND_MODEL, get_model
 
-    # Resolve the billing-dead -> live equivalent (e.g. the all-Bedrock
-    # config maps the OpenAI BACKGROUND_MODEL to claude-sonnet-4-6 on
-    # Bedrock). Without this the classifier calls a dead provider and
-    # fails open on EVERY ingest, silently killing firm-knowledge
-    # classification. stream_with_fallback does this for the main loop;
-    # direct provider.stream() call sites must do it themselves.
-    model = live_equivalent_model(get_model(BACKGROUND_MODEL))
-    provider = get_provider(model.provider)
+    model = get_model(BACKGROUND_MODEL)
     user = (
         f"Filename: {source_name[:200]}\n\n"
         f"First {len(snippet)} characters of the document:\n---\n"
         f"{snippet}\n---"
     )
     parts: list[str] = []
-    async for event in provider.stream(
+    events, _, _ = await stream_with_fallback(
         model=model, system_prompt=_SYSTEM,
         messages=[{"role": "user", "content": user}],
         tools=None, temperature=0.0, max_tokens=400,
-    ):
+    )
+    async for event in events:
         if isinstance(event, BlockDelta) and event.delta_type == "text_delta":
             parts.append(event.text)
     return "".join(parts).strip()

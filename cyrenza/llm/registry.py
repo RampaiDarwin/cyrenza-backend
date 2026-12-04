@@ -225,8 +225,8 @@ MODELS: dict[str, ModelInfo] = {
 # live_equivalent_model maps each to the matching Bedrock inference profile
 # (Sonnet / Opus). basic + standard stay gpt-5.4 nano/mini stand-ins —
 # live_equivalent_model maps BOTH to Haiku on Bedrock (the cheap classify /
-# background lane). FULLY REVERSIBLE: on a non-Bedrock/non-Gemini config the
-# _DEAD_PROVIDER_REDIRECT below carries the claude ids back to a live OpenAI model.
+# background lane). Without an explicit deployment override, preserve the
+# requested model; the authorized fallback chain handles provider failure.
 TIER_DEFAULTS: dict[str, str] = {
     "basic":    "gpt-5.4-nano",
     "standard": "gpt-5.4-mini",
@@ -264,41 +264,11 @@ def resolve_model(capability_tier: str) -> ModelInfo:
     """Resolve a capability tier to a concrete model."""
     model_id = TIER_DEFAULTS.get(capability_tier, TIER_DEFAULTS["advanced"])
     return get_model(model_id)
-
-
-# 2026-06-07 — Anthropic + Google are billing-dead (no credits / quota
-# exhausted) and won't return soon. Many specs hardcode concrete model ids
-# rather than capability tiers — notably ALL 35 reviewer YAMLs pin
-# ``claude-opus-4-6`` — so every such call tried a dead provider as
-# "primary", burned a failed request + retry-backoff, and occasionally
-# exhausted the whole chain into a degraded "all providers unavailable".
-# Until credits return, transparently route dead-provider model ids to
-# their live OpenAI equivalent. Empty this map when Anthropic/Google
-# billing is restored (one edit, fully reversible).
-_DEAD_PROVIDER_REDIRECT: dict[str, str] = {
-    "claude-opus-4-6": "gpt-5.4",
-    "claude-opus-4-20250514": "gpt-5.4",
-    "claude-sonnet-4-6": "gpt-5.4",
-    "claude-sonnet-4-20250514": "gpt-5.4",
-    "claude-haiku-4-5-20251001": "gpt-5.4-mini",
-    # 2026-06-10: Gemini is ALIVE again (working free-tier key + CHAT_PROVIDER=gemini).
-    # Do NOT redirect Gemini ids to OpenAI — that capped synthesis max_tokens at
-    # gpt-5.4-mini's 4096 (truncating memos at ~6/10 sections) while the call ran on
-    # real Gemini. Claude/OpenAI remain credit-dead; restore these lines only if the
-    # Gemini quota lapses again.
-    # "gemini-2.5-pro": "gpt-5.4",
-    # "gemini-2.5-flash": "gpt-5.4-mini",
-    # "gemini-2.5-flash-lite": "gpt-5.4-nano",
-}
-
-
 def get_model(model_id: str) -> ModelInfo:
     """Get model info by ID. Falls back to default if unknown.
 
-    Pure lookup — does NOT redirect dead providers, so pricing, tokenizer,
-    eval baselines, and display labels keep the real model's identity. The
-    billing-dead → live redirect happens at CALL time via
-    :func:`live_equivalent_model` (applied inside stream_with_fallback).
+    Lookup does not choose provider availability. Explicit deployment settings
+    are resolved at call time; release authorization checks the actual model.
     """
     if model_id in MODELS:
         return MODELS[model_id]
@@ -313,24 +283,24 @@ def get_model(model_id: str) -> ModelInfo:
 def live_equivalent_model(model: ModelInfo) -> ModelInfo:
     """Map a requested model to the one a live provider will actually serve.
 
-    Applied at CALL time (stream_with_fallback) so an actual LLM call never
-    tries a dead provider as primary — while get_model stays a pure lookup
-    that preserves real identities for pricing / tokenizer / eval.
+    Applied at call time using explicit deployment settings. Provider outages
+    use the normal fallback chain, not a hard-coded historical redirect map.
 
     Order:
       1. If ``chat_provider == "gemini"``, EVERY call routes to Gemini via its
-         OpenAI-compatible endpoint (keyed by GOOGLE_API_KEY) — the free-tier
-         path. Prices are 0 (free tier).
+         OpenAI-compatible endpoint (keyed by GOOGLE_API_KEY). Provider costs
+         require an explicit rate card; zero legacy prices are not cost proof.
       2. Else if ``local_model`` is configured (Ollama / local OpenAI-compatible
          endpoint), EVERY call routes to it via the OpenAI provider.
-      3. Else apply ``_DEAD_PROVIDER_REDIRECT`` (empty when credits return).
-      4. Else return the model unchanged.
+      3. Else apply the explicitly configured Bedrock deployment mapping.
+      4. Else return the requested model unchanged.
     """
     try:
         from cyrenza.config import get_settings
 
         s = get_settings()
-    # rationale: settings access is best-effort; fall through to the redirect map on any error
+    # rationale: settings access is best-effort; preserve the requested model
+    # when no explicit deployment override can be resolved.
     except Exception:
         s = None
 
@@ -401,8 +371,7 @@ def live_equivalent_model(model: ModelInfo) -> ModelInfo:
             else:
                 fam = "claude-sonnet-4-6"  # sonnet / gpt-5.4 / gemini / unknown
             return MODELS.get(fam, model)
-    target = _DEAD_PROVIDER_REDIRECT.get(model.model_id)
-    return MODELS.get(target, model) if target else model
+    return model
 
 
 def chat_provider_configured(settings) -> bool:

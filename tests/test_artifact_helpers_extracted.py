@@ -42,7 +42,7 @@ class _Ctx(SimpleNamespace):
 def _make_ctx(**kwargs):
     base = dict(
         tenant_id="t-1",
-        workflow_template_id=None,
+        artifact_template_id=None,
         agent_name="a-1",
         agent_industry="finance",
         db=AsyncMock(),
@@ -90,8 +90,8 @@ class TestLoadBrandingAndTemplate:
             "footer_text": "Confidential",
         }
         ctx = _make_ctx()
-        # db.get called twice: tenant then (if workflow_template_id)
-        # template. Here workflow_template_id is None so only tenant.
+        # db.get called twice: tenant then (if artifact_template_id)
+        # template. Here artifact_template_id is None so only tenant.
         ctx.db.get = AsyncMock(return_value=tenant)
         ctx.db.execute = AsyncMock(
             return_value=MagicMock(scalar_one_or_none=lambda: template),
@@ -111,7 +111,7 @@ class TestLoadBrandingAndTemplate:
         # First db.get returns the tenant (for branding); second
         # db.get returns the cross-tenant template (workflow-bound
         # lookup).
-        ctx = _make_ctx(workflow_template_id="tpl-1")
+        ctx = _make_ctx(artifact_template_id="tpl-1")
         ctx.db.get = AsyncMock(
             side_effect=[tenant, other_tenant_template],
         )
@@ -133,6 +133,63 @@ class TestLoadBrandingAndTemplate:
         out = await load_branding_and_template(ctx, fmt="docx")
         assert out.branding == {}
         assert out.template_row is None
+
+    async def test_vault_logo_is_resolved_to_bytes_with_tenant_boundary(self):
+        from cyrenza.models import VaultFileRow
+
+        tenant = MagicMock()
+        tenant.settings = {"branding": {"logo_url": "vault://logo-file"}}
+        logo = MagicMock(spec=VaultFileRow)
+        logo.tenant_id = "t-1"
+        logo.status = "ready"
+        logo.security_status = "clean"
+        logo.storage_path = "trusted/t-1/logo.png"
+        logo.storage_backend = "local"
+        ctx = _make_ctx()
+
+        async def get_row(_model, key):
+            return tenant if key == "t-1" else logo
+
+        ctx.db.get = AsyncMock(side_effect=get_row)
+        ctx.db.execute = AsyncMock(
+            return_value=MagicMock(scalar_one_or_none=lambda: None),
+        )
+        with patch(
+            "cyrenza.vault.storage.read_file_bytes",
+            new=AsyncMock(return_value=b"png-bytes"),
+        ) as read:
+            out = await load_branding_and_template(ctx, fmt="pptx")
+        assert out.branding["_logo_bytes"] == b"png-bytes"
+        read.assert_awaited_once_with(
+            "trusted/t-1/logo.png", backend="local",
+        )
+
+    async def test_cross_tenant_vault_logo_is_not_read(self):
+        from cyrenza.models import VaultFileRow
+
+        tenant = MagicMock()
+        tenant.settings = {"branding": {"logo_url": "vault://other-logo"}}
+        logo = MagicMock(spec=VaultFileRow)
+        logo.tenant_id = "t-other"
+        logo.status = "ready"
+        logo.security_status = "clean"
+        ctx = _make_ctx()
+
+        async def get_row(_model, key):
+            return tenant if key == "t-1" else logo
+
+        ctx.db.get = AsyncMock(side_effect=get_row)
+        ctx.db.execute = AsyncMock(
+            return_value=MagicMock(scalar_one_or_none=lambda: None),
+        )
+        with patch(
+            "cyrenza.vault.storage.read_file_bytes",
+            new=AsyncMock(),
+        ) as read:
+            out = await load_branding_and_template(ctx, fmt="pptx")
+        assert "logo_url" not in out.branding
+        assert "_logo_bytes" not in out.branding
+        read.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------

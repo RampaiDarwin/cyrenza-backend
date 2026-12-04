@@ -49,7 +49,7 @@ def _make_fake_request(workspace_id="w1"):
     req = MagicMock()
     req.workspace_id = workspace_id
     req.conversation_id = None
-    req.matter_id = None
+    req.deal_id = None
     req.entity_type = None
     req.entity_id = None
     req.preferred_audience = None
@@ -71,7 +71,7 @@ async def _seed_minimal(db, tenant_id="t1", user_id="u1", workspace_id="w1"):
     db.add(UserRow(
         id=user_id, tenant_id=tenant_id,
         email=f"{user_id}@x.test", username=user_id,
-        password_hash="x", role="owner",
+        password_hash="x", role="owner", status="active",
     ))
     db.add(WorkspaceRow(
         id=workspace_id, tenant_id=tenant_id, name="ws", slug="ws",

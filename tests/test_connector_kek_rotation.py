@@ -69,7 +69,7 @@ async def isolated_db(tmp_path):
 
 
 def _seed_legacy_row(
-    legacy_kek: str, creds: dict, *, connector_type: str = "hubspot",
+    legacy_kek: str, creds: dict, *, connector_type: str = "google_drive",
 ) -> ConnectorConfigRow:
     """Build a legacy single-KEK encrypted row (key_version=NULL)."""
     legacy_ct = Fernet(legacy_kek).encrypt(
@@ -97,8 +97,8 @@ async def test_backfill_converts_legacy_rows_to_envelope(isolated_db):
     legacy_kek = _kek()
     creds_a = {"access_token": "a-tok"}
     creds_b = {"access_token": "b-tok", "refresh_token": "b-rtk"}
-    isolated_db.add(_seed_legacy_row(legacy_kek, creds_a, connector_type="hubspot"))
-    isolated_db.add(_seed_legacy_row(legacy_kek, creds_b, connector_type="quickbooks"))
+    isolated_db.add(_seed_legacy_row(legacy_kek, creds_a, connector_type="google_drive"))
+    isolated_db.add(_seed_legacy_row(legacy_kek, creds_b, connector_type="gmail"))
     await isolated_db.commit()
 
     registry = KEKRegistry(keys={1: legacy_kek}, active_version=1)
@@ -191,7 +191,7 @@ def _seed_envelope_row(registry: KEKRegistry, creds: dict) -> tuple[ConnectorCon
         id=str(uuid.uuid4()),
         tenant_id="t1",
         workspace_id="w1",
-        connector_type="hubspot",
+        connector_type="google_drive",
         credentials_encrypted=ct,
         dek_wrapped=dek_wrapped,
         key_version=version,

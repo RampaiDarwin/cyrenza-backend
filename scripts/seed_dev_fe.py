@@ -38,7 +38,9 @@ if str(ROOT) not in sys.path:
 
 DEV_EMAIL = "dev@cyrenza.com"
 DEV_WORKSPACE_ID = "dev-workspace"
-SEED_AGENT = "cre-investment-memo"
+# Persist only Cyrenza's public Assistant identity. Capability packs are an
+# internal runtime concern and must not leak into seeded customer history.
+SEED_AGENT = "cyrenza"
 LONG_THREAD_MESSAGES = 220
 
 # Deterministic, varied CRE deal-desk turns. Cycled with an index so the
@@ -170,7 +172,7 @@ def _provenance_rows_for(artifact_id, tenant_id, prov_row, st):
             quoted_text="Comparable to our last two industrial underwritings.",
             provenance_detail={
                 "artifact_id": "seed-prior-industrial-2025",
-                "matter": "Lakeside Industrial Park — Phase II",
+                "deal": "Lakeside Industrial Park - Phase II",
                 "title": "Lakeside II Investment Memo",
             }, created_at=now,
         ),
@@ -181,8 +183,6 @@ async def _resolve_dev(session, text):
     from sqlalchemy import select
 
     from cyrenza.models import UserRow
-    if "postgresql" in str(session.bind.url):
-        await session.execute(text("SET LOCAL app.is_admin = 'true'"))
     res = await session.execute(select(UserRow).where(UserRow.email == DEV_EMAIL))
     user = res.scalar_one_or_none()
     if not user:

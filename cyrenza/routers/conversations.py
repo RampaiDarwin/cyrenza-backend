@@ -3,21 +3,120 @@
 import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, StrictBool
 
 from cyrenza.app_deps import AuthContext, get_current_user, get_session
 from cyrenza.app_utils import require_workspace_member
 from cyrenza.models import (
+    AssistantCitationOut,
+    AssistantMessageMetadataOut,
+    AssistantResultOut,
     ConversationDetail,
     ConversationStatus,
     ConversationSummary,
     MessageOut,
     MessageRole,
 )
+from cyrenza.pipeline.presentation import (
+    project_assistant_results,
+    project_assistant_row_metadata,
+)
 from cyrenza.security.citation_handle import (
     to_wire_citation as _to_wire_citation,
 )
+from cyrenza.security.derived_access import require_conversation_evidence_access
 
 router = APIRouter(tags=["conversations"])
+
+
+class ConversationPinUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    is_pinned: StrictBool
+
+
+class ConversationPinState(BaseModel):
+    conversation_id: str
+    is_pinned: bool
+
+
+async def _visible_table_ids(conversations, auth, session) -> dict[str, str | None]:
+    """Project only authorized table identity, never selection or raw metadata."""
+    from cyrenza.security.tabular_access import require_tabular_access
+
+    checked: dict[tuple[str, str], str | None] = {}
+    identities: dict[str, str | None] = {}
+    for conversation in conversations:
+        raw = (conversation.metadata_ or {}).get("active_tabular_context")
+        table_id = raw.get("tabular_id") if isinstance(raw, dict) else None
+        if not isinstance(table_id, str) or not 1 <= len(table_id) <= 36:
+            identities[conversation.id] = None
+            continue
+        key = (conversation.workspace_id, table_id)
+        if key not in checked:
+            checked[key] = None
+            try:
+                access = await require_tabular_access(tabular_id=table_id, auth=auth, session=session)
+                if access.review.workspace_id == conversation.workspace_id:
+                    checked[key] = table_id
+            except HTTPException as exc:
+                if exc.status_code not in {403, 404, 409}:
+                    raise
+        identities[conversation.id] = checked[key]
+    return identities
+
+
+def _project_citations(
+    values: list[dict] | None,
+    *,
+    tenant_id: str,
+) -> list[AssistantCitationOut]:
+    """Admit only citations that satisfy the bounded public source contract."""
+
+    projected: list[AssistantCitationOut] = []
+    for value in values or []:
+        if not isinstance(value, dict):
+            continue
+        try:
+            projected.append(
+                AssistantCitationOut.model_validate(
+                    _to_wire_citation(value, tenant_id=tenant_id),
+                )
+            )
+        except ValueError:
+            continue
+    return projected
+
+
+async def _owned_conversation_or_404(
+    conversation_id: str,
+    auth: AuthContext,
+    session,
+):
+    """Return only a conversation owned by the authenticated person.
+
+    Shared workspace membership grants access to authoritative workspace work;
+    it does not make another professional's private Assistant conversation a
+    shared record. Deliberately saved Vault material, Deal work, and governed
+    outputs remain discoverable through their own contracts.
+    """
+    from cyrenza.models import ConversationRow
+
+    conversation = await session.get(ConversationRow, conversation_id)
+    if conversation is None or conversation.tenant_id != auth.tenant_id or conversation.user_id != auth.user_id:
+        raise HTTPException(404, "Conversation not found")
+    await require_workspace_member(
+        conversation.workspace_id,
+        auth,
+        session,
+        min_role="viewer",
+    )
+    await require_conversation_evidence_access(conversation=conversation, auth=auth, session=session)
+    if conversation.collection_id:
+        from cyrenza.collections import require_collection
+
+        await require_collection(conversation.collection_id, auth=auth, session=session,
+                                 workspace_id=conversation.workspace_id)
+    return conversation
 
 
 @router.get("/conversations", response_model=list[ConversationSummary])
@@ -26,14 +125,29 @@ async def list_conversations(
     workspace_id: str = Query(...),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    include_archived: bool = Query(False),
+    tabular_id: str | None = Query(None, min_length=1, max_length=36),
+    deal_id: str | None = Query(None, min_length=1, max_length=36),
+    collection_id: str | None = Query(None, min_length=1, max_length=36),
     session=Depends(get_session),
 ):
-    from sqlalchemy import select
+    from sqlalchemy import func, select
 
-    from cyrenza.models import ConversationRow
+    from cyrenza.models import ConversationRow, MessageRow
 
     # Workspace membership enforcement (read-only).
     await require_workspace_member(workspace_id, auth, session, min_role="viewer")
+    if collection_id:
+        from cyrenza.collections import require_collection
+
+        await require_collection(collection_id, auth=auth, session=session, workspace_id=workspace_id)
+
+    if tabular_id is not None:
+        from cyrenza.security.tabular_access import require_tabular_access
+
+        access = await require_tabular_access(tabular_id=tabular_id, auth=auth, session=session)
+        if access.review.workspace_id != workspace_id:
+            raise HTTPException(404, "Tabular result not found")
 
     stmt = (
         select(ConversationRow)
@@ -41,20 +155,70 @@ async def list_conversations(
             ConversationRow.tenant_id == auth.tenant_id,
             ConversationRow.workspace_id == workspace_id,
             ConversationRow.user_id == auth.user_id,
-            ConversationRow.status == ConversationStatus.ACTIVE.value,
+            ConversationRow.status.in_([ConversationStatus.ACTIVE.value, ConversationStatus.ARCHIVED.value]),
         )
-        .order_by(ConversationRow.updated_at.desc())
-        .offset(offset)
-        .limit(limit)
+        .order_by(
+            func.coalesce(ConversationRow.metadata_["is_pinned"].as_boolean(), False).desc(),
+            ConversationRow.updated_at.desc(),
+        )
     )
-    result = await session.execute(stmt)
-    rows = result.scalars().all()
+    if not include_archived:
+        stmt = stmt.where(ConversationRow.status == ConversationStatus.ACTIVE.value)
+    if tabular_id is not None:
+        stmt = stmt.where(ConversationRow.metadata_["active_tabular_context"]["tabular_id"].as_string() == tabular_id)
+    if deal_id is not None:
+        stmt = stmt.where(ConversationRow.deal_id == deal_id)
+    if collection_id is not None:
+        stmt = stmt.where(ConversationRow.collection_id == collection_id)
+    rows: list[ConversationRow] = []
+    checked: set[tuple[str, str]] = set()
+    scanned = 0
+    visible = 0
+    while len(rows) < limit:
+        candidates = (await session.scalars(stmt.offset(scanned).limit(200))).all()
+        for candidate in candidates:
+            try:
+                await require_conversation_evidence_access(conversation=candidate, auth=auth, session=session, checked=checked)
+            except HTTPException as exc:
+                if exc.status_code != 404:
+                    raise
+                continue
+            if visible >= offset:
+                rows.append(candidate)
+            visible += 1
+            if len(rows) == limit:
+                break
+        if len(candidates) < 200:
+            break
+        scanned += len(candidates)
+    visible_tables = await _visible_table_ids(rows, auth, session)
+    public_message_counts: dict[str, int] = {}
+    if rows:
+        count_result = await session.execute(
+            select(MessageRow.conversation_id, func.count(MessageRow.id))
+            .where(
+                MessageRow.tenant_id == auth.tenant_id,
+                MessageRow.conversation_id.in_([row.id for row in rows]),
+                MessageRow.role.in_(
+                    [
+                        MessageRole.USER.value,
+                        MessageRole.ASSISTANT.value,
+                    ]
+                ),
+            )
+            .group_by(MessageRow.conversation_id)
+        )
+        public_message_counts = {conversation_id: int(count) for conversation_id, count in count_result.all()}
     return [
         ConversationSummary(
             conversation_id=r.id,
             title=r.title,
-            agent_id=r.agent_id,
-            message_count=r.message_count,
+            deal_id=r.deal_id,
+            collection_id=r.collection_id,
+            tabular_id=visible_tables.get(r.id),
+            is_pinned=(r.metadata_ or {}).get("is_pinned") is True,
+            is_archived=r.status == ConversationStatus.ARCHIVED.value,
+            message_count=public_message_counts.get(r.id, 0),
             created_at=r.created_at,
             updated_at=r.updated_at,
         )
@@ -62,7 +226,12 @@ async def list_conversations(
     ]
 
 
-@router.get("/conversations/{conversation_id}", response_model=ConversationDetail)
+@router.get(
+    "/conversations/{conversation_id}",
+    response_model=ConversationDetail,
+    response_model_exclude_none=True,
+    response_model_exclude_unset=True,
+)
 async def get_conversation(
     conversation_id: str,
     offset: int = Query(0, ge=0),
@@ -70,17 +239,27 @@ async def get_conversation(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    from sqlalchemy import select
+    from sqlalchemy import func, select
 
-    from cyrenza.models import ArtifactOut, ArtifactRow, ConversationRow, MessageRow
+    from cyrenza.assistant.user_actions import get_latest_pending_user_action
+    from cyrenza.models import (
+        MessageRow,
+        PendingUserActionOut,
+    )
 
-    conv = await session.get(ConversationRow, conversation_id)
-    if not conv or conv.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Conversation not found")
-
-    # Workspace membership enforcement.
+    conv = await _owned_conversation_or_404(
+        conversation_id,
+        auth,
+        session,
+    )
+    # Keep membership enforcement explicit at every public read boundary.
+    # The ownership loader also checks this defensively, but the endpoint-level
+    # call makes the security contract independently auditable.
     await require_workspace_member(
-        conv.workspace_id, auth, session, min_role="viewer",
+        conv.workspace_id,
+        auth,
+        session,
+        min_role="viewer",
     )
 
     msg_stmt = (
@@ -88,181 +267,125 @@ async def get_conversation(
         .where(
             MessageRow.conversation_id == conversation_id,
             MessageRow.tenant_id == auth.tenant_id,
+            MessageRow.role.in_(
+                [
+                    MessageRole.USER.value,
+                    MessageRole.ASSISTANT.value,
+                ]
+            ),
         )
         .order_by(MessageRow.sequence)
         .offset(offset)
         .limit(limit)
     )
-    art_stmt = (
-        select(ArtifactRow)
-        .where(
-            ArtifactRow.conversation_id == conversation_id,
-            ArtifactRow.tenant_id == auth.tenant_id,
-        )
-        .order_by(ArtifactRow.created_at)
+    count_stmt = select(func.count(MessageRow.id)).where(
+        MessageRow.conversation_id == conversation_id,
+        MessageRow.tenant_id == auth.tenant_id,
+        MessageRow.role.in_(
+            [
+                MessageRole.USER.value,
+                MessageRole.ASSISTANT.value,
+            ]
+        ),
     )
-    # Phase H — surface the linked matter on the conversation payload
-    # so FE doesn't have to do client-side resolveMatterIdByEntity.
-    # The link row is the join; the matter row is read for the entity
-    # pair. Most conversations have one linked matter (matter-anchored
-    # chats); legacy non-matter chats have none.
-    from cyrenza.models import MatterConversationLinkRow, MatterRow
-    matter_link_stmt = (
-        select(MatterRow.id, MatterRow.entity_type, MatterRow.entity_id)
-        .join(
-            MatterConversationLinkRow,
-            MatterConversationLinkRow.matter_id == MatterRow.id,
-        )
-        .where(
-            MatterConversationLinkRow.conversation_id == conversation_id,
-            MatterConversationLinkRow.tenant_id == auth.tenant_id,
-        )
-        .order_by(MatterConversationLinkRow.last_touched_at.desc())
-        .limit(1)
-    )
-
-    msg_result, art_result, matter_link_result = await asyncio.gather(
+    msg_result, count_result, pending_action = await asyncio.gather(
         session.execute(msg_stmt),
-        session.execute(art_stmt),
-        session.execute(matter_link_stmt),
+        session.execute(count_stmt),
+        get_latest_pending_user_action(
+            session,
+            tenant_id=auth.tenant_id,
+            workspace_id=conv.workspace_id,
+            conversation_id=conversation_id,
+        ),
     )
-    matter_link_row = matter_link_result.first()
 
     messages = [
         MessageOut(
             message_id=m.id,
-            role=MessageRole(m.role),
+            role=m.role,
             content=m.content,
-            agent_id=m.agent_id,
-            model=m.model,
-            tool_calls=m.tool_calls or [],
-            thinking_content=m.thinking_content,
-            thinking_tokens=m.thinking_tokens or 0,
+            results=[AssistantResultOut.model_validate(result) for result in project_assistant_results(m.tool_calls)],
             attachments=m.attachments,
             # 2026-05-20 — persist-time raw citations are converted
             # to the opaque-handle wire shape at read time so file_ids
             # never leave the backend, even on conversation reload.
-            citations=[
-                _to_wire_citation(c, tenant_id=m.tenant_id)
-                for c in (m.citations or [])
-            ],
-            # M3.4 — memory-spine manifest (carries no file_ids; safe to
-            # surface verbatim). Pulled from metadata where _persist wrote it.
-            context_manifest=(m.metadata_ or {}).get("context_manifest"),
-            metadata=m.metadata_ or {},
+            citations=_project_citations(m.citations, tenant_id=m.tenant_id),
+            metadata=(
+                AssistantMessageMetadataOut.model_validate(projected_metadata)
+                if (projected_metadata := project_assistant_row_metadata(m))
+                else None
+            ),
             created_at=m.created_at,
         )
         for m in msg_result.scalars().all()
     ]
 
-    artifacts = [
-        ArtifactOut(
-            artifact_id=a.id,
-            message_id=a.message_id,
-            title=a.title,
-            format=a.format,
-            size_bytes=a.size_bytes,
-            download_url=a.download_url,
-            created_at=a.created_at,
+    pending_action_out = None
+    if pending_action is not None:
+        request_payload = pending_action.request_payload or {}
+        pending_action_out = PendingUserActionOut(
+            choice_id=pending_action.id,
+            prompt_text=pending_action.prompt_text,
+            options=pending_action.options or [],
+            default_option_id=pending_action.default_option_id,
+            allow_freeform=pending_action.allow_freeform,
+            action_kind=pending_action.action_kind,
+            reason=pending_action.reason,
+            required_document_kinds=request_payload.get("required_document_kinds", []),
+            accepted_extensions=request_payload.get("accepted_extensions", []),
+            multiple=bool(request_payload.get("multiple", True)),
+            target=pending_action.target or {},
+            message_id=pending_action.message_id,
+            requested_at=pending_action.created_at,
         )
-        for a in art_result.scalars().all()
-    ]
-
-    conv_model = (conv.metadata_ or {}).get("last_model")
 
     return ConversationDetail(
         conversation_id=conv.id,
         title=conv.title,
-        agent_id=conv.agent_id,
-        model=conv_model,
         messages=messages,
-        artifacts=artifacts,
-        total_messages=conv.message_count,
+        pending_user_action=pending_action_out,
+        total_messages=int(count_result.scalar_one()),
         created_at=conv.created_at,
         updated_at=conv.updated_at,
-        matter_id=matter_link_row[0] if matter_link_row else None,
-        matter_entity_type=matter_link_row[1] if matter_link_row else None,
-        matter_entity_id=matter_link_row[2] if matter_link_row else None,
+        deal_id=conv.deal_id,
+        collection_id=conv.collection_id,
+        tabular_id=(await _visible_table_ids([conv], auth, session)).get(conv.id),
+        is_pinned=(conv.metadata_ or {}).get("is_pinned") is True,
+        is_archived=conv.status == ConversationStatus.ARCHIVED.value,
     )
 
 
-@router.get(
-    "/conversations/{conversation_id}/messages/{message_id}/tool-results/{tool_use_id}"
-)
-async def get_tool_result(
+@router.put("/conversations/{conversation_id}/pin", response_model=ConversationPinState)
+async def pin_conversation(
     conversation_id: str,
-    message_id: str,
-    tool_use_id: str,
+    body: ConversationPinUpdate,
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    """
-    Fetch the un-truncated content for a single tool call on a persisted
-    assistant message.
+    """Persist an owner's navigation preference without exposing raw metadata."""
+    from cyrenza.workspaces.queries import persist_conversation_pin
 
-    The SSE `tool_result` event truncates `output` to 4KB to keep stream
-    payloads small and reports the real size in `full_size_bytes`. When the
-    frontend wants to show the full output (the "Show full" disclosure on the
-    tool-call card), it calls this endpoint with the IDs from the SSE event.
+    conv = await _owned_conversation_or_404(conversation_id, auth, session)
+    await require_workspace_member(conv.workspace_id, auth, session, min_role="editor")
+    await session.refresh(conv, with_for_update=True)
+    # Pinning is navigation, not a new professional-work update. Preserve the
+    # activity timestamp and other authorized conversation context.
+    await persist_conversation_pin(session, conv, is_pinned=body.is_pinned)
+    await session.commit()
+    return ConversationPinState(conversation_id=conv.id, is_pinned=body.is_pinned)
 
-    Tool results are persisted on `message.tool_calls[i].result_content`,
-    capped at 256KB per tool call. If a tool produced more than 256KB the
-    response will set `truncated: true` and the content will be the first
-    256KB. Outputs that big should be served as artifacts; this endpoint is
-    for "I want to see the full vault_search dump", not "I want to download
-    a multi-megabyte CSV".
 
-    Returns 404 if the conversation, message, or tool_use_id can't be found
-    (or belongs to another tenant). Returns 410 Gone if the message exists
-    but the tool call has no persisted result_content (legacy data from
-    before this column was added).
-    """
-    from cyrenza.models import ConversationRow, MessageRow
-
-    # Tenant isolation: load the conversation first
-    conv = await session.get(ConversationRow, conversation_id)
-    if not conv or conv.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Conversation not found")
-
-    # Workspace membership enforcement.
-    await require_workspace_member(
-        conv.workspace_id, auth, session, min_role="viewer",
-    )
-
-    msg = await session.get(MessageRow, message_id)
-    if (
-        not msg
-        or msg.conversation_id != conversation_id
-        or msg.tenant_id != auth.tenant_id
-    ):
-        raise HTTPException(404, "Message not found")
-
-    tool_calls = msg.tool_calls or []
-    matched = next(
-        (tc for tc in tool_calls if tc.get("id") == tool_use_id),
-        None,
-    )
-    if not matched:
-        raise HTTPException(404, "Tool call not found on this message")
-
-    # Legacy messages persisted before result_content was added
-    if "result_content" not in matched:
-        raise HTTPException(
-            410,
-            "This tool result is from before full output persistence shipped "
-            "and is no longer available. Re-run the request to capture it.",
-        )
-
-    return {
-        "tool_use_id": tool_use_id,
-        "tool_name": matched.get("name"),
-        "input": matched.get("input", {}),
-        "output": matched.get("result_content", ""),
-        "is_error": matched.get("result_is_error", False),
-        "full_size_bytes": matched.get("result_full_size_bytes", 0),
-        "truncated": matched.get("result_truncated", False),
-        "execution_time_ms": matched.get("execution_time_ms", 0),
-    }
+@router.post("/conversations/{conversation_id}/restore", status_code=204)
+async def restore_conversation(
+    conversation_id: str,
+    auth: AuthContext = Depends(get_current_user),
+    session=Depends(get_session),
+):
+    """Undo a retained archive; never grant access to another person's work."""
+    conv = await _owned_conversation_or_404(conversation_id, auth, session)
+    await require_workspace_member(conv.workspace_id, auth, session, min_role="editor")
+    conv.status = ConversationStatus.ACTIVE.value
+    await session.commit()
 
 
 @router.delete("/conversations/{conversation_id}", status_code=204)
@@ -271,15 +394,17 @@ async def delete_conversation(
     auth: AuthContext = Depends(get_current_user),
     session=Depends(get_session),
 ):
-    from cyrenza.models import ConversationRow
+    conv = await _owned_conversation_or_404(
+        conversation_id,
+        auth,
+        session,
+    )
 
-    conv = await session.get(ConversationRow, conversation_id)
-    if not conv or conv.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Conversation not found")
-
-    # Workspace membership enforcement.
     await require_workspace_member(
-        conv.workspace_id, auth, session, min_role="editor",
+        conv.workspace_id,
+        auth,
+        session,
+        min_role="editor",
     )
 
     conv.status = ConversationStatus.ARCHIVED.value
@@ -294,15 +419,17 @@ async def update_conversation_title(
     session=Depends(get_session),
 ):
     """Update a conversation's title. Used for user-initiated renames."""
-    from cyrenza.models import ConversationRow
+    conv = await _owned_conversation_or_404(
+        conversation_id,
+        auth,
+        session,
+    )
 
-    conv = await session.get(ConversationRow, conversation_id)
-    if not conv or conv.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Conversation not found")
-
-    # Workspace membership enforcement.
     await require_workspace_member(
-        conv.workspace_id, auth, session, min_role="editor",
+        conv.workspace_id,
+        auth,
+        session,
+        min_role="editor",
     )
 
     new_title = (body.get("title") or "").strip()
@@ -319,281 +446,4 @@ async def update_conversation_title(
         "conversation_id": conversation_id,
         "title": new_title,
         "previous_title": previous_title,
-    }
-
-
-@router.get("/conversations/{conversation_id}/tool-calls")
-async def get_tool_calls(
-    conversation_id: str,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    """Chronological list of all tool invocations across the conversation.
-
-    Flattens tool_calls from all assistant messages into one timeline.
-    Output content is truncated to 4KB preview (use the existing
-    /tool-results/{id} endpoint for full content).
-    """
-    from sqlalchemy import select
-
-    from cyrenza.models import ConversationRow, MessageRow
-
-    conv = await session.get(ConversationRow, conversation_id)
-    if not conv or conv.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Conversation not found")
-
-    # Workspace membership enforcement.
-    await require_workspace_member(
-        conv.workspace_id, auth, session, min_role="viewer",
-    )
-
-    msg_stmt = (
-        select(MessageRow)
-        .where(
-            MessageRow.conversation_id == conversation_id,
-            MessageRow.tenant_id == auth.tenant_id,
-            MessageRow.role == "assistant",
-            MessageRow.tool_calls.isnot(None),
-        )
-        .order_by(MessageRow.sequence)
-    )
-    messages = (await session.execute(msg_stmt)).scalars().all()
-
-    flat: list[dict] = []
-    for msg in messages:
-        for tc in (msg.tool_calls or []):
-            result_content = tc.get("result_content", "")
-            flat.append({
-                "tool_use_id": tc.get("id"),
-                "message_id": msg.id,
-                "tool_name": tc.get("name"),
-                # Phase H.8 — agent-specific bullet label baked in at
-                # tool execution time. The FE renders this verbatim so
-                # the post-completion working log shows "Searching the
-                # vault for 'X'" instead of "Tool".
-                "display_label": tc.get("display_label") or tc.get("name", ""),
-                "input": tc.get("input", {}),
-                "output_preview": result_content[:4096] if result_content else "",
-                "is_error": tc.get("result_is_error", False),
-                "execution_time_ms": tc.get("execution_time_ms", 0),
-                "full_size_bytes": tc.get("result_full_size_bytes", 0),
-                "truncated": len(result_content) > 4096 if result_content else False,
-            })
-
-    return {"tool_calls": flat, "total_count": len(flat)}
-
-
-@router.get("/conversations/{conversation_id}/citations")
-async def get_citations(
-    conversation_id: str,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    """Source provenance — which vault files, RAG chunks, and memories
-    contributed to responses in this conversation.
-
-    Reads from metadata_.citations on assistant messages. Returns empty
-    list for conversations created before provenance persistence was added.
-    """
-    from sqlalchemy import select
-
-    from cyrenza.models import ConversationRow, MessageRow
-
-    conv = await session.get(ConversationRow, conversation_id)
-    if not conv or conv.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Conversation not found")
-
-    # Workspace membership enforcement.
-    await require_workspace_member(
-        conv.workspace_id, auth, session, min_role="viewer",
-    )
-
-    msg_stmt = (
-        select(MessageRow)
-        .where(
-            MessageRow.conversation_id == conversation_id,
-            MessageRow.tenant_id == auth.tenant_id,
-            MessageRow.role == "assistant",
-        )
-        .order_by(MessageRow.sequence)
-    )
-    messages = (await session.execute(msg_stmt)).scalars().all()
-
-    all_citations: list[dict] = []
-    seen_source_ids: set[str] = set()
-    for msg in messages:
-        metadata = msg.metadata_ or {}
-        for c in metadata.get("citations", []):
-            source_id = c.get("source_id", "")
-            if source_id and source_id not in seen_source_ids:
-                seen_source_ids.add(source_id)
-                all_citations.append({
-                    "source_type": c.get("source_type", ""),
-                    "source_id": source_id,
-                    "source_name": c.get("source_name", ""),
-                    "document_id": c.get("document_id", ""),
-                    "chunk_id": c.get("chunk_id", ""),
-                    "confidence": c.get("confidence", 1.0),
-                })
-
-    return {"citations": all_citations, "total_sources": len(all_citations)}
-
-
-# =============================================================================
-# Phase H.6 — message staleness + re-evaluate
-# =============================================================================
-
-
-@router.get("/conversations/{conversation_id}/messages/{message_id}/staleness")
-async def get_message_staleness(
-    conversation_id: str,
-    message_id: str,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    """Phase H.6 — return a structured stale-check for one assistant
-    message, comparing the matter state at write time to the matter's
-    current state.
-
-    Returns ``is_stale: false`` (with empty reasons) for messages that
-    aren't matter-anchored or haven't moved past the staleness rules.
-    """
-    from cyrenza.matters import check_message_staleness
-    from cyrenza.models import ConversationRow, MessageRow
-
-    conv = await session.get(ConversationRow, conversation_id)
-    if not conv or conv.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Conversation not found")
-    await require_workspace_member(
-        conv.workspace_id, auth, session, min_role="viewer",
-    )
-
-    msg = await session.get(MessageRow, message_id)
-    if (
-        msg is None
-        or msg.conversation_id != conversation_id
-        or msg.tenant_id != auth.tenant_id
-    ):
-        raise HTTPException(404, "Message not found")
-    if msg.role != "assistant":
-        # Staleness only meaningful on agent responses.
-        raise HTTPException(
-            400, "Staleness check only applies to assistant messages",
-        )
-
-    report = await check_message_staleness(message=msg, db=session)
-    return report.to_dict()
-
-
-@router.post(
-    "/conversations/{conversation_id}/messages/{message_id}/re-evaluate"
-)
-async def re_evaluate_message(
-    conversation_id: str,
-    message_id: str,
-    auth: AuthContext = Depends(get_current_user),
-    session=Depends(get_session),
-):
-    """Phase H.6 — re-run the matter-pinned agent against the user turn
-    that produced ``message_id``, with the matter's *current* state in
-    the system prompt. Produces a follow-on assistant message threaded
-    under the original (``parent_message_id`` set).
-
-    Best-effort: if the matter context can't be resolved, the conversation
-    isn't matter-anchored, or the agent isn't loadable, returns 400.
-
-    The follow-on inherits the same audience as the original. The
-    re-evaluation is queued onto the async-work queue with
-    ``trigger_kind="re_evaluate"`` so the work happens off the request
-    thread; the endpoint returns immediately with the queued job id.
-    """
-    from sqlalchemy import select
-
-    from cyrenza.models import (
-        AsyncWorkQueueRow,
-        ConversationRow,
-        MatterConversationLinkRow,
-        MessageRow,
-    )
-
-    conv = await session.get(ConversationRow, conversation_id)
-    if not conv or conv.tenant_id != auth.tenant_id:
-        raise HTTPException(404, "Conversation not found")
-    await require_workspace_member(
-        conv.workspace_id, auth, session, min_role="member",
-    )
-
-    msg = await session.get(MessageRow, message_id)
-    if (
-        msg is None
-        or msg.conversation_id != conversation_id
-        or msg.tenant_id != auth.tenant_id
-        or msg.role != "assistant"
-    ):
-        raise HTTPException(
-            404,
-            "Assistant message not found in this conversation",
-        )
-
-    # Matter must be linked.
-    link_stmt = (
-        select(MatterConversationLinkRow.matter_id)
-        .where(
-            MatterConversationLinkRow.conversation_id == conversation_id
-        )
-        .where(MatterConversationLinkRow.tenant_id == auth.tenant_id)
-        .limit(1)
-    )
-    matter_id = (await session.execute(link_stmt)).scalar_one_or_none()
-    if matter_id is None:
-        raise HTTPException(
-            400,
-            "Re-evaluate requires a matter-anchored conversation",
-        )
-
-    # Find the user turn that produced this assistant message — same
-    # conversation, role='user', sequence = msg.sequence - 1.
-    user_turn_stmt = (
-        select(MessageRow)
-        .where(MessageRow.conversation_id == conversation_id)
-        .where(MessageRow.role == "user")
-        .where(MessageRow.sequence == max(0, msg.sequence - 1))
-        .limit(1)
-    )
-    user_turn = (await session.execute(user_turn_stmt)).scalar_one_or_none()
-    if user_turn is None:
-        raise HTTPException(
-            400,
-            "Cannot find the user turn that produced this response",
-        )
-
-    # Queue the re-evaluation on the async-work queue. The sub-task
-    # runner's followup branch (Phase H.6) consumes this and produces
-    # the threaded follow-on message.
-    job = AsyncWorkQueueRow(
-        tenant_id=auth.tenant_id,
-        matter_id=matter_id,
-        agent_id=conv.agent_id,
-        trigger_kind="re_evaluate",
-        trigger_payload={
-            "parent_message_id": message_id,
-            "conversation_id": conversation_id,
-            "user_turn_message_id": user_turn.id,
-            "user_turn_content": user_turn.content,
-            "audience": msg.audience,
-            "requested_by_user_id": auth.user_id,
-        },
-        status="queued",
-    )
-    session.add(job)
-    # Mark parent as having a pending follow-on so the FE can show the
-    # right status badge until the follow-on lands.
-    msg.followup_status = "pending"
-    await session.commit()
-
-    return {
-        "queued_job_id": job.id,
-        "parent_message_id": message_id,
-        "matter_id": matter_id,
-        "status": "queued",
     }

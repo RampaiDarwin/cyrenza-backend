@@ -296,14 +296,14 @@ class DocxChrome:
         """
         para = self.doc.add_paragraph()
         p_pr = para._p.get_or_add_pPr()
-        pBdr = OxmlElement("w:pBdr")
+        paragraph_border = OxmlElement("w:pBdr")
         bottom = OxmlElement("w:bottom")
         bottom.set(qn("w:val"), "single")
         bottom.set(qn("w:sz"), str(thickness_eighths))
         bottom.set(qn("w:space"), "1")
         bottom.set(qn("w:color"), color_hex.lstrip("#"))
-        pBdr.append(bottom)
-        p_pr.append(pBdr)
+        paragraph_border.append(bottom)
+        p_pr.append(paragraph_border)
 
     # ------------------------------------------------------------------
     # Heading bookmarks.

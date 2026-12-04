@@ -30,7 +30,7 @@ def _capture_stream_kwargs() -> dict:
     """Async-generator factory that records the arguments it was called with.
 
     MOCK-ROT FIX (2026-07-02): the provider stream is invoked by
-    ``_validated_stream`` (llm/providers.py) with SIX POSITIONAL args —
+    ``stream_model`` (llm/providers.py) with keyword arguments —
     ``stream(model, system_prompt, messages, tools, temperature, max_tokens,
     **kwargs)`` — then its first event is consumed to validate connectivity.
     The old mock (``def stream(**kwargs)`` returning an empty async gen)
@@ -66,22 +66,12 @@ async def test_cacheable_system_prompt_used_when_model_supports_cache():
     fake_model.model_id = "claude-opus-4-6"
     fake_model.supports_prompt_cache = True
 
-    fake_agent = MagicMock()
-    fake_agent.spec = {"model": {}}
-
-    fake_registry = MagicMock()
-    fake_registry.get = MagicMock(return_value=fake_agent)
-
     fake_provider = MagicMock()
     fake_provider.stream = stream_fn
 
     long_prompt = "x" * 8_000  # well above the 4096 cache threshold
 
     with (
-        patch(
-            "cyrenza.agents.registry.get_registry",
-            return_value=fake_registry,
-        ),
         patch(
             "cyrenza.llm.registry.get_model",
             return_value=fake_model,
@@ -95,7 +85,8 @@ async def test_cacheable_system_prompt_used_when_model_supports_cache():
             return_value=fake_provider,
         ),
         patch(
-            "cyrenza.pipeline.prompt.build_system_prompt",
+            "cyrenza.tools.artifact_synthesis.reviewer."
+            "build_professional_review_prompt",
             return_value=long_prompt,
         ),
     ):
@@ -126,22 +117,12 @@ async def test_plain_string_when_model_does_not_support_cache():
     fake_model.model_id = "gpt-5.4"
     fake_model.supports_prompt_cache = False
 
-    fake_agent = MagicMock()
-    fake_agent.spec = {"model": {}}
-
-    fake_registry = MagicMock()
-    fake_registry.get = MagicMock(return_value=fake_agent)
-
     fake_provider = MagicMock()
     fake_provider.stream = stream_fn
 
     long_prompt = "x" * 8_000
 
     with (
-        patch(
-            "cyrenza.agents.registry.get_registry",
-            return_value=fake_registry,
-        ),
         patch(
             "cyrenza.llm.registry.get_model",
             return_value=fake_model,
@@ -155,7 +136,8 @@ async def test_plain_string_when_model_does_not_support_cache():
             return_value=fake_provider,
         ),
         patch(
-            "cyrenza.pipeline.prompt.build_system_prompt",
+            "cyrenza.tools.artifact_synthesis.reviewer."
+            "build_professional_review_prompt",
             return_value=long_prompt,
         ),
     ):
@@ -181,12 +163,6 @@ async def test_sub_threshold_prompt_falls_through_to_string():
     fake_model.model_id = "claude-opus-4-6"
     fake_model.supports_prompt_cache = True
 
-    fake_agent = MagicMock()
-    fake_agent.spec = {"model": {}}
-
-    fake_registry = MagicMock()
-    fake_registry.get = MagicMock(return_value=fake_agent)
-
     fake_provider = MagicMock()
     fake_provider.stream = stream_fn
 
@@ -194,10 +170,6 @@ async def test_sub_threshold_prompt_falls_through_to_string():
     short_prompt = "y" * 500
 
     with (
-        patch(
-            "cyrenza.agents.registry.get_registry",
-            return_value=fake_registry,
-        ),
         patch(
             "cyrenza.llm.registry.get_model",
             return_value=fake_model,
@@ -211,7 +183,8 @@ async def test_sub_threshold_prompt_falls_through_to_string():
             return_value=fake_provider,
         ),
         patch(
-            "cyrenza.pipeline.prompt.build_system_prompt",
+            "cyrenza.tools.artifact_synthesis.reviewer."
+            "build_professional_review_prompt",
             return_value=short_prompt,
         ),
     ):

@@ -1,5 +1,10 @@
 # Data residency, Zero Data Retention, and the "your data never leaves" path
 
+> **Authority notice (2026-07-28):** Historical research and target options,
+> not a current customer claim. Provider settings, deployment regions, key
+> custody, retention terms, and isolation must be verified against the active
+> environment before use. See [`README.md`](./README.md).
+
 > Status (2026-06-16): a roadmap + honest-current-state note, written after
 > Harvey's "Why we built our own cloud agent infrastructure" post made the
 > point that **Zero Data Retention (ZDR) is architectural, not a feature**:

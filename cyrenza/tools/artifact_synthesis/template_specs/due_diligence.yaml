@@ -1,76 +1,69 @@
 id: due_diligence
-name: Due Diligence Report
+name: CRE Due Diligence Report
 guidance: >-
-  This is a diligence report. Each finding must have severity (high/med/low),
-  deal-impact implication, and remediation path. Findings Matrix must be a
-  single consolidated table cross-referencing issues to remediation.
-vertical: finance
-sub_domain: Transactions / Due Diligence
+  Property and transaction diligence report. Every issue must carry severity,
+  evidence, financial or transaction impact, owner, required action, and status.
+  The report must reconcile to the live Deal diligence register.
+vertical: commercial_real_estate
+sub_domain: Acquisitions / Due Diligence
 region: global
 aliases:
-  - "due diligence report"
-  - "DD report"
-  - "diligence report"
-  - "commercial due diligence"
-  - "CDD report"
-  - "vendor due diligence"
+  - "cre due diligence report"
+  - "property diligence report"
   - "red flag report"
+  - "acquisition diligence report"
 document_dna: >-
-  Voice and conventions of a transaction due-diligence report:
-  (1) Every finding carries a SEVERITY (high / medium / low), a concrete
-  DEAL IMPACT, and a REMEDIATION path — no vague "needs review".
-  (2) A single consolidated Findings Matrix cross-references each issue to
-  its severity, impact, and remediation.
-  (3) Deal-breakers are distinguished from confirmatories; the recommendation
-  follows directly from the findings.
-  (4) Findings are evidence-based — each cites the data-room document or data
-  point it rests on; exposures are quantified where the data allows.
-  (5) Third-person advisory register; no hedging where the evidence is clear.
+  Test the investment or credit thesis against the actual property, leases,
+  cash flow, title, zoning, physical condition, environmental condition,
+  insurance, tax, financing, and transaction documents. Distinguish blocking
+  issues from closing conditions and post-closing work. Quantify adjustments
+  to NOI, value, capex, purchase price, loan proceeds, or closing timing.
 required_inputs:
-  - Data-room index / list of documents reviewed
-  - The deal thesis + structure being tested
-  - Diligence scope + workstreams (commercial / financial / legal / ops)
-  - Target financials and material contracts
-  - Legal / litigation / regulatory status
-  - Management interviews or reference inputs
+  - Deal thesis and proposed transaction terms
+  - Data-room index and document completeness
+  - Rent roll, leases, and lease abstracts
+  - Historical operating statements and reconciliations
+  - Property condition and environmental reports
+  - Title, survey, zoning, tax, and insurance materials
+  - Purchase agreement and financing documents
 sections:
-  - heading: Executive Summary
-    min_words: 200
+  - heading: Executive Summary and Recommendation
+    min_words: 220
     required: true
-    guidance: Diligence scope, top findings, deal-breakers or confirmatories, recommendation.
-  - heading: Scope & Methodology
-    min_words: 250
+    guidance: Proceed, proceed with conditions, pause, or stop; identify blocking issues and quantified adjustments.
+  - heading: Scope and Document Completeness
+    min_words: 240
     required: true
-    guidance: What was diligenced, what was excluded, tools and advisors used, limitations.
-  - heading: Commercial Diligence
-    min_words: 500
+    guidance: Documents reviewed, missing items, reliance limits, workstreams, and completion status.
+  - heading: Rent Roll and Lease Diligence
+    min_words: 360
     required: true
-    guidance: Market, customers, contracts, pipeline. Evidence-heavy.
-  - heading: Financial Diligence
-    min_words: 600
+    guidance: Tie rent roll to leases; report occupancy, rollover, tenant concentration, options, arrears, concessions, and exceptions.
+  - heading: Operating Statement Reconciliation
+    min_words: 380
     required: true
-    guidance: Quality of earnings, revenue recognition, working capital, debt-like items, forecasts.
-  - heading: Legal & Regulatory
-    min_words: 400
+    guidance: Tie source statements to normalized revenue, expenses, recoveries, NOI, and every material variance.
+  - heading: Physical and Environmental
+    min_words: 320
     required: true
-    guidance: Corporate structure, litigation, IP, regulatory posture, material contracts.
-  - heading: Operational & Technology
-    min_words: 400
+    guidance: Condition, deferred maintenance, capex, code, accessibility, environmental findings, cost, timing, and responsibility.
+  - heading: Title, Survey, Zoning, Tax, and Insurance
+    min_words: 340
     required: true
-    guidance: Operations maturity, tech stack, key dependencies, cyber posture.
-  - heading: Management & Organization
+    guidance: Ownership, exceptions, easements, encroachments, permitted use, compliance, assessments, coverage, and open requirements.
+  - heading: Transaction and Financing
     min_words: 300
     required: true
-    guidance: Team assessment, retention risk, succession, culture read.
-  - heading: Findings Matrix
-    min_words: 300
+    guidance: Purchase agreement, closing conditions, representations, prorations, loan terms, covenants, and execution dependencies.
+  - heading: Diligence Issue Register
+    min_words: 260
     required: true
-    guidance: "Consolidated issues table: finding / severity / impact / remediation / accept-or-reopen."
-  - heading: Recommendation
-    min_words: 200
+    guidance: Table with issue, category, severity, evidence, impact, owner, required action, status, and resolution.
+  - heading: Underwriting Adjustments
+    min_words: 280
     required: true
-    guidance: Proceed / Proceed with adjustments / Pause / Walk — with conditions.
-  - heading: Appendix
-    min_words: 300
+    guidance: Adjustments to rent, vacancy, expenses, capex, reserves, value, debt sizing, returns, price, or structure.
+  - heading: Closing Conditions and Next Actions
+    min_words: 240
     required: true
-    guidance: Evidence log, comparable benchmarks, data room index mapping.
+    guidance: Blocking conditions, responsible party, deadline, required evidence, and post-closing obligations.

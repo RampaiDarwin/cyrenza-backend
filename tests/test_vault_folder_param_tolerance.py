@@ -21,6 +21,7 @@ import io
 import pytest
 
 from tests.conftest import auth_headers
+from tests.vault_security_helpers import mark_vault_file_clean
 
 
 def _pdf_bytes(tag: str = "test") -> bytes:
@@ -135,10 +136,11 @@ class TestFolderListAfterUpload:
         # query param; the ``folder=`` alias was removed when the
         # underlying text column went away.
         folder_id = await _create_folder(test_client, "Pipeline")
-        await _upload(
+        body = await _upload(
             test_client, folder_field="folder_id", folder_value=folder_id,
             filename="deal.pdf",
         )
+        await mark_vault_file_clean(test_client, body["file_id"])
         resp = await test_client.get(
             f"/v1/vault/files?workspace_id=test-ws-001&folder_id={folder_id}",
             headers=auth_headers(),
@@ -160,6 +162,7 @@ class TestPatchFileMove:
         )
         file_id = body["file_id"]
         assert body["folder"] is None
+        await mark_vault_file_clean(test_client, file_id)
 
         resp = await test_client.patch(
             f"/v1/vault/files/{file_id}",

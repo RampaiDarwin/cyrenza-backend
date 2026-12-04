@@ -1,3 +1,5 @@
+> **QUARANTINED — NOT CUSTOMER-READY OR ASSURANCE EVIDENCE.**
+
 # CRE — Security Questionnaire Response Bundle
 
 **Status:** DRAFT — awaiting outside counsel review

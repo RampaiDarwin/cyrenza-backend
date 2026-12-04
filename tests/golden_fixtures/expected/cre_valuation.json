@@ -1,0 +1,54 @@
+{
+  "sheet_name": "Transactions",
+  "headers": [
+    "Property",
+    "GLA sqm",
+    "Occupancy",
+    "Sale Price",
+    "R/sqm"
+  ],
+  "rows": [
+    [
+      "Harbour House",
+      8800,
+      "94%",
+      "R176,000,000",
+      "R20,000"
+    ],
+    [
+      "Dockside Centre",
+      10200,
+      "89%",
+      "R183,600,000",
+      "R18,000"
+    ],
+    [
+      "Foundry Works",
+      7900,
+      "96%",
+      "R165,900,000",
+      "R21,000"
+    ],
+    [
+      "Green Point Place",
+      11000,
+      "92%",
+      "R214,500,000",
+      "R19,500"
+    ],
+    [
+      "The Exchange",
+      9400,
+      "90%",
+      "R169,200,000",
+      "R18,000"
+    ],
+    [
+      "Portside Annex",
+      9700,
+      "95%",
+      "R203,700,000",
+      "R21,000"
+    ]
+  ]
+}

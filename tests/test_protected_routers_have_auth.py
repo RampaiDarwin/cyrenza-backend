@@ -30,17 +30,22 @@ PUBLIC_ROUTES: set[str] = {
     # (The endpoint shipped in 183dce7 without this allowlist entry.)
     "/v1/auth/logout",
     "/v1/auth/accept-invite",
+    # Capability-bearing invitation inspection is rate-limited and returns
+    # only the onboarding context represented by the invitation token.
+    "/v1/auth/invitations/{token}",
     # Dev-only auto-login for admin + workspace dev preview routes.
     # Returns 404 outside environment=development.
     "/v1/auth/dev-token",
     # OAuth callback uses CSRF state token, not a session JWT.
     "/v1/connectors/oauth/callback",
-    # Phase I (2026-05-16) — MCP server discovery endpoint.
-    # Unauthenticated by design (returns server identity +
-    # capabilities + tool surface for service-discovery tools +
-    # marketplace listings + health checks). The authenticated
-    # surface is /v1/mcp/messages.
-    "/v1/mcp/manifest",
+}
+
+# Not public/user-authenticated: exact POST callbacks use provider credentials,
+# checked by the live route matrix in test_mail_notifications.py. Management
+# and instruction endpoints MUST remain in the ordinary user-auth matrix.
+PROVIDER_AUTH_ROUTES = {
+    ("POST", "/v1/email/notifications/gmail"),
+    ("POST", "/v1/email/notifications/outlook"),
 }
 
 
@@ -78,6 +83,9 @@ def test_every_protected_v1_route_depends_on_get_current_user():
             continue
         if path in PUBLIC_ROUTES:
             continue
+        methods = getattr(route, "methods", set())
+        if methods and all((method, path) in PROVIDER_AUTH_ROUTES for method in methods):
+            continue
         if not _route_uses_auth(route, get_current_user):
             methods = ",".join(sorted(getattr(route, "methods", []) or ["?"]))
             unprotected.append(f"{methods} {path}")
@@ -112,3 +120,12 @@ def test_public_allowlist_routes_actually_exist():
         f"PUBLIC_ROUTES contains entries that no longer exist: {stale}. "
         "Either remove them or fix the path."
     )
+
+
+def test_provider_auth_exceptions_are_exact_post_routes_not_a_prefix():
+    from cyrenza.app import create_app
+
+    actual = {(method, route.path) for route in create_app().routes if hasattr(route, "methods") for method in route.methods}
+    assert PROVIDER_AUTH_ROUTES <= actual
+    assert all(method == "POST" for method, _ in PROVIDER_AUTH_ROUTES)
+    assert ("POST", "/v1/email/notifications/manage") not in PROVIDER_AUTH_ROUTES

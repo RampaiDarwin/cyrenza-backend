@@ -135,7 +135,7 @@ def _content_type(path: Path) -> str:
 
 
 # Cache a single token across multiple calls to avoid hitting the auth
-# rate-limit when uploading several matters in rapid succession.
+# rate-limit when uploading several deals in rapid succession.
 _CACHED_TOKEN: str | None = None
 
 
@@ -146,11 +146,11 @@ def _get_token() -> str:
     return _CACHED_TOKEN
 
 
-def upload_matter_flat(
+def upload_deal_flat(
     folder_name: str,
     file_paths: list[Path],
 ) -> dict[str, Any]:
-    """Upload a matter into a single top-level folder under dev-workspace.
+    """Upload a deal into a single top-level folder under dev-workspace.
 
     Folder shape: {workspace} / {folder_name}
     e.g.            dev-workspace / Project Triton — Polaris Materials Acquisition
@@ -161,11 +161,11 @@ def upload_matter_flat(
     """
     token = _get_token()
 
-    # Top-level matter folder (no parent)
-    matter_id = ensure_folder(token, folder_name)
+    # Top-level deal folder (no parent)
+    deal_folder_id = ensure_folder(token, folder_name)
 
     # Cleanup any existing files with the same names so the re-upload is idempotent
-    existing = list_files_in_folder(token, matter_id)
+    existing = list_files_in_folder(token, deal_folder_id)
     by_name = {
         f.get("name") or f.get("filename"): (f.get("id") or f.get("file_id"))
         for f in existing
@@ -178,7 +178,7 @@ def upload_matter_flat(
     # Upload
     uploaded = []
     for p in file_paths:
-        result = upload_file(token, p, matter_id)
+        result = upload_file(token, p, deal_folder_id)
         uploaded.append({
             "file_id": result.get("file_id") or result.get("id"),
             "filename": p.name,
@@ -188,7 +188,7 @@ def upload_matter_flat(
 
     return {
         "folder_name": folder_name,
-        "folder_id": matter_id,
+        "folder_id": deal_folder_id,
         "files": uploaded,
     }
 

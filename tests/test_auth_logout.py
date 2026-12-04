@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 
 import jwt as _jwt
+import pytest
 
 from cyrenza.auth import middleware
 from cyrenza.config import get_settings
@@ -73,6 +74,11 @@ class _FakeRedisKV:
     async def setex(self, k, ttl, v):
         self.store[k] = v
 
+    async def eval(self, script, count, key, value, ttl):
+        if float(self.store.get(key, 0)) < float(value):
+            self.store[key] = value
+        return 1
+
 
 def test_session_revoked_rejects_token_issued_before_revocation(monkeypatch):
     monkeypatch.setattr(
@@ -87,14 +93,17 @@ def test_session_not_revoked_without_marker(monkeypatch):
     assert asyncio.run(middleware._session_revoked("u1", 100)) is False
 
 
-def test_session_revoked_fails_open_on_redis_error(monkeypatch):
+def test_session_revoked_fails_closed_on_redis_error(monkeypatch):
     class _Boom:
         async def get(self, k):
             raise RuntimeError("redis down")
 
     monkeypatch.setattr("cyrenza.db.get_redis", lambda: _Boom())
-    # Fail-open: a Redis error must never block auth.
-    assert asyncio.run(middleware._session_revoked("u1", 100)) is False
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(middleware._session_revoked("u1", 100))
+    assert error.value.status_code == 503
 
 
 def test_revoke_all_sessions_sets_marker():

@@ -1,6 +1,7 @@
-"""
-URL validation — prevent SSRF in webhook registration and other user-supplied URLs.
-Blocks private IPs, link-local, loopback, and metadata service endpoints.
+"""SSRF validation for user-controlled outbound HTTP destinations.
+
+This is an application-side defense. Production also requires a controlled
+egress proxy because DNS can change between validation and connection.
 """
 
 from __future__ import annotations
@@ -14,65 +15,93 @@ from fastapi import HTTPException
 
 logger = structlog.get_logger(__name__)
 
-# IP ranges that must never be targeted by webhooks or external calls
-_BLOCKED_NETWORKS = [
-    ipaddress.ip_network("10.0.0.0/8"),       # Private
-    ipaddress.ip_network("172.16.0.0/12"),     # Private
-    ipaddress.ip_network("192.168.0.0/16"),    # Private
-    ipaddress.ip_network("127.0.0.0/8"),       # Loopback
-    ipaddress.ip_network("169.254.0.0/16"),    # Link-local (GCP metadata)
-    ipaddress.ip_network("0.0.0.0/8"),         # Unspecified
-    ipaddress.ip_network("::1/128"),           # IPv6 loopback
-    ipaddress.ip_network("fc00::/7"),          # IPv6 private
-    ipaddress.ip_network("fe80::/10"),         # IPv6 link-local
-]
+_ALLOWED_SCHEMES = frozenset({"http", "https"})
+_ALLOWED_PORTS = frozenset({80, 443})
+_BLOCKED_HOSTNAMES = frozenset({
+    "localhost",
+    "localhost.localdomain",
+    "metadata.google.internal",
+    "metadata.aws.internal",
+})
 
 
-def validate_webhook_url(url: str) -> None:
+def _is_public_address(value: str) -> bool:
+    """Return True only for globally routable unicast addresses."""
+    try:
+        return ipaddress.ip_address(value.split("%", 1)[0]).is_global
+    except ValueError:
+        return False
+
+
+def _resolved_addresses(hostname: str, port: int) -> set[str]:
+    """Resolve every IPv4 and IPv6 address returned for a hostname."""
+    addresses: set[str] = set()
+    for result in socket.getaddrinfo(
+        hostname,
+        port,
+        family=socket.AF_UNSPEC,
+        type=socket.SOCK_STREAM,
+    ):
+        sockaddr = result[4]
+        if sockaddr:
+            addresses.add(str(sockaddr[0]))
+    return addresses
+
+
+def validate_external_url(url: str) -> None:
     """
-    Validate a webhook URL is safe to deliver to.
+    Validate a user-supplied external URL is safe to call.
     Raises HTTPException(400) if the URL targets internal resources.
     """
     if not url:
         raise HTTPException(400, "URL is required")
 
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+        port = parsed.port
+    except ValueError as exc:
+        raise HTTPException(400, "URL contains an invalid port") from exc
 
-    # Scheme check
-    if parsed.scheme not in ("http", "https"):
-        raise HTTPException(400, "Webhook URL must use http or https")
+    if parsed.scheme.lower() not in _ALLOWED_SCHEMES:
+        raise HTTPException(400, "URL must use http or https")
 
-    # Hostname check
     hostname = parsed.hostname
     if not hostname:
-        raise HTTPException(400, "Webhook URL must include a hostname")
+        raise HTTPException(400, "URL must include a hostname")
+    hostname = hostname.rstrip(".").lower()
 
-    # Block obvious localhost aliases
-    if hostname in ("localhost", "0.0.0.0", "127.0.0.1", "::1", "[::1]"):
-        raise HTTPException(400, "Webhook URL cannot target localhost")
+    if parsed.username is not None or parsed.password is not None:
+        raise HTTPException(400, "URL credentials are not allowed")
 
-    # Resolve hostname to IP and check against blocked ranges
+    effective_port = port or (443 if parsed.scheme.lower() == "https" else 80)
+    if effective_port not in _ALLOWED_PORTS:
+        raise HTTPException(400, "URL port is not allowed")
+
+    if hostname in _BLOCKED_HOSTNAMES or hostname.endswith(".localhost"):
+        raise HTTPException(400, "URL cannot target localhost")
+
     try:
-        resolved_ip = socket.gethostbyname(hostname)
-        ip = ipaddress.ip_address(resolved_ip)
-
-        for network in _BLOCKED_NETWORKS:
-            if ip in network:
-                logger.warning(
-                    "webhook_ssrf_blocked",
-                    url=url,
-                    resolved_ip=resolved_ip,
-                    blocked_network=str(network),
-                )
-                raise HTTPException(
-                    400, "Webhook URL cannot target private or internal networks"
-                )
-
-    except socket.gaierror:
-        raise HTTPException(400, f"Cannot resolve hostname: {hostname}")
+        addresses = _resolved_addresses(hostname, effective_port)
+        if not addresses:
+            raise socket.gaierror("hostname returned no addresses")
+        blocked = sorted(address for address in addresses if not _is_public_address(address))
+        if blocked:
+            logger.warning(
+                "external_url_ssrf_blocked",
+                hostname=hostname,
+                resolved_addresses=sorted(addresses),
+            )
+            raise HTTPException(400, "URL cannot target private or internal networks")
+    except socket.gaierror as exc:
+        raise HTTPException(400, f"Cannot resolve hostname: {hostname}") from exc
     except HTTPException:
         raise
-    # rationale: input validator guard; rejects input on any validation error
+    # rationale: DNS resolvers may raise platform-specific exceptions; any
+    # unresolved validation outcome must fail closed at this boundary.
     except Exception as e:
-        logger.warning("webhook_url_validation_error", url=url, error=str(e))
-        raise HTTPException(400, f"Invalid webhook URL: {str(e)[:100]}")
+        logger.warning(
+            "external_url_validation_error",
+            hostname=hostname,
+            error=type(e).__name__,
+        )
+        raise HTTPException(400, "URL could not be safely validated") from e

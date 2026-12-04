@@ -32,6 +32,7 @@ async def read_tabular(
     document_type: str,
     storage_backend: str | None = None,
     max_rows: int = DEFAULT_MAX_ROWS,
+    sheet_name: str | None = None,
 ) -> dict[str, Any]:
     """Read a csv/xlsx file and return structured rows.
 
@@ -43,48 +44,24 @@ async def read_tabular(
     Callers can re-fetch with a sheet_name arg if needed (follow-up
     feature — not wired into the first cut).
     """
-    from cyrenza.vault.storage import read_file_bytes
+    from cyrenza.vault.parser_boundary import (
+        ParserBoundaryError,
+        extract_tabular_isolated,
+    )
 
     try:
-        data = await read_file_bytes(storage_path, backend=storage_backend)
-    # rationale: defensive guard; failure is logged at this site, user path unaffected
-    except Exception as e:
+        return await extract_tabular_isolated(
+            storage_path,
+            document_type,
+            backend=storage_backend,
+            max_rows=max_rows,
+            sheet_name=sheet_name,
+        )
+    except (OSError, ParserBoundaryError) as e:
         logger.warning(
             "tabular_read_failed", storage_path=storage_path, error=str(e),
         )
         return {"error": f"Failed to read file: {e}", "headers": [], "rows": []}
-
-    doc = (document_type or "").lower()
-    if doc == "csv":
-        result = _parse_csv(data, max_rows)
-    elif doc in ("xlsx", "xls"):
-        result = _parse_xlsx(data, max_rows)
-    else:
-        return {
-            "error": f"Unsupported tabular type: {document_type!r}",
-            "headers": [], "rows": [],
-        }
-
-    # 2026-07-02 (capability-diagnosis fix) — additive normalization for messy
-    # CRE spreadsheets: real header detection under title rows, stacked-header
-    # merge, merged-cell forward-fill, TOTAL-row separation, and the
-    # "totals must tie" recomputation. Raw headers/rows stay untouched; the
-    # `normalized` key only appears when normalization actually learned
-    # something, so clean files keep their exact payload.
-    try:
-        if result.get("headers") or result.get("rows"):
-            from cyrenza.tools.vault.table_normalizer import (
-                normalization_applies,
-                normalize_table,
-            )
-            norm = normalize_table([result["headers"], *result["rows"]])
-            if normalization_applies(norm):
-                result["normalized"] = norm
-    # rationale: normalization is best-effort enrichment; the raw parse result is the contract
-    except Exception as e:
-        logger.warning("table_normalization_failed", error=str(e)[:200])
-
-    return result
 
 
 def _parse_csv(data: bytes, max_rows: int) -> dict[str, Any]:
@@ -106,15 +83,17 @@ def _parse_csv(data: bytes, max_rows: int) -> dict[str, Any]:
 
     rows: list[list[str]] = []
     total = 0
+    width = len(headers)
     for r in rows_iter:
         total += 1
+        width = max(width, len(r))
         if len(rows) < max_rows:
-            # Pad / trim to header width so callers can zip reliably.
-            if len(r) < len(headers):
-                r = r + [""] * (len(headers) - len(r))
-            elif len(r) > len(headers):
-                r = r[:len(headers)]
-            rows.append(r)
+            rows.append(list(r))
+
+    # Broker exports often put a one-cell title above a much wider table. Do
+    # not let that title truncate the actual header and every data row.
+    headers += [""] * max(0, width - len(headers))
+    rows = [row + [""] * max(0, width - len(row)) for row in rows]
 
     return {
         "headers": headers,
@@ -126,7 +105,12 @@ def _parse_csv(data: bytes, max_rows: int) -> dict[str, Any]:
     }
 
 
-def _parse_xlsx(data: bytes, max_rows: int) -> dict[str, Any]:
+def _parse_xlsx(
+    data: bytes,
+    max_rows: int,
+    *,
+    sheet_name: str | None = None,
+) -> dict[str, Any]:
     """Parse XLSX bytes via openpyxl. Reads the first sheet by default
     and lists the other sheet names in the response."""
     try:
@@ -150,8 +134,14 @@ def _parse_xlsx(data: bytes, max_rows: int) -> dict[str, Any]:
             "truncated_rows": 0, "sheet": None, "other_sheets": [],
         }
 
-    primary = sheet_names[0]
-    other_sheets = sheet_names[1:]
+    if sheet_name is not None and sheet_name not in sheet_names:
+        return {
+            "error": f"XLSX sheet not found: {sheet_name!r}",
+            "headers": [], "rows": [], "sheet": None,
+            "other_sheets": sheet_names,
+        }
+    primary = sheet_name or sheet_names[0]
+    other_sheets = [name for name in sheet_names if name != primary]
     ws = wb[primary]
 
     iterator = ws.iter_rows(values_only=True)

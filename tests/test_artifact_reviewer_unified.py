@@ -360,16 +360,15 @@ class TestReviewerChaosMatrix:
 
     @pytest.mark.asyncio
     async def test_reviewer_setup_error_fail_open(self):
-        """Sub-kind: yaml_missing. ReviewerSetupError MUST NOT block
-        delivery. Separate code path from generic outage."""
+        """Review setup failure must not block artifact delivery."""
         import cyrenza.tools.artifact_synthesis.reviewer as rev_mod
         from cyrenza.tools.artifact_synthesis.reviewer import (
-            ReviewerSetupError,
+            ProfessionalReviewSetupError,
             review_artifact,
         )
 
         async def _setup_err(**kw):
-            raise ReviewerSetupError("registry missing")
+            raise ProfessionalReviewSetupError("model unavailable")
 
         original = rev_mod._call_reviewer
         rev_mod._call_reviewer = _setup_err  # type: ignore[assignment]

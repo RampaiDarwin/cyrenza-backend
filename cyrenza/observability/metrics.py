@@ -11,6 +11,8 @@ from dataclasses import dataclass
 
 import structlog
 
+from cyrenza.observability.cardinality import tenant_label
+
 logger = structlog.get_logger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -18,7 +20,7 @@ logger = structlog.get_logger(__name__)
 # ---------------------------------------------------------------------------
 
 try:
-    from prometheus_client import REGISTRY, CollectorRegistry, Counter, Gauge, Histogram
+    from prometheus_client import REGISTRY, Counter, Gauge, Histogram
 
     _REGISTRY = REGISTRY
 
@@ -40,7 +42,7 @@ try:
     )
 
     # R8 — rounds-per-turn histogram. The agentic loop caps at
-    # MAX_TOOL_ROUNDS=25, but real traffic rarely needs more than
+    # MAX_TOOL_ROUNDS=8, but real traffic should rarely need more than
     # a handful. Observing the natural exit point (no more tools
     # called) gives the p99 we need before lowering the cap.
     PIPELINE_ROUNDS = Histogram(
@@ -65,23 +67,6 @@ try:
     EVENT_LOOP_LAG = Gauge(
         "cyrenza_event_loop_lag_seconds",
         "Observed deviation between scheduled and actual asyncio sleep wake-up",
-        registry=_REGISTRY,
-    )
-
-    # Phase 5 — memory consolidation telemetry. Incremented each time the
-    # nightly job merges an entity cluster into a single consolidated
-    # profile. Failures are tracked separately so ops can alert on a
-    # spike without the raw count triggering.
-    MEMORY_CONSOLIDATIONS_TOTAL = Counter(
-        "cyrenza_memory_consolidations_total",
-        "Memory-consolidation successes per tenant",
-        ["tenant_id"],
-        registry=_REGISTRY,
-    )
-    MEMORY_CONSOLIDATION_FAILURES_TOTAL = Counter(
-        "cyrenza_memory_consolidation_failures_total",
-        "Memory-consolidation failures per tenant",
-        ["tenant_id"],
         registry=_REGISTRY,
     )
 
@@ -136,29 +121,6 @@ try:
         registry=_REGISTRY,
     )
 
-    # Product Rethink (reviewer demotion) — SHADOW rehearsal. The editorial
-    # reviewer still runs on every artifact; this records what the
-    # exception-trigger gate WOULD have decided alongside the reviewer's actual
-    # verdict. The cell to watch is would_skip=true & reviewer_flagged=true:
-    # artifacts the gate would have skipped but the reviewer actually caught —
-    # the false-skip rate that decides whether the demotion is safe. Bounded
-    # cardinality: 2 x 2 x 3 series.
-    REVIEWER_GATING_SHADOW_TOTAL = Counter(
-        "cyrenza_reviewer_gating_shadow_total",
-        "Shadow rehearsal of the reviewer demotion: would the exception-trigger "
-        "gate have skipped this reviewer call, and did the reviewer actually "
-        "flag a blocking/major issue",
-        ["would_skip", "reviewer_flagged", "reason"],
-        registry=_REGISTRY,
-    )
-
-    LEARNING_EDITS_CLUSTERED_TOTAL = Counter(
-        "learning_edits_clustered_total",
-        "Workflow edits that fell into a cluster large enough to trigger refinement",
-        ["tenant_id", "edit_type"],
-        registry=_REGISTRY,
-    )
-
     # --- Tool-level ---
     TOOL_DURATION = Histogram(
         "cyrenza_tool_duration_seconds",
@@ -205,128 +167,10 @@ try:
         registry=_REGISTRY,
     )
 
-    # --- Agent routing ---
-    # Main decision telemetry
-    ROUTING_DECISIONS_TOTAL = Counter(
-        "cyrenza_routing_decisions_total",
-        "Routing decisions by source, confidence tier, and industry",
-        ["source", "confidence_tier", "industry"],
-        registry=_REGISTRY,
-    )
-
-    ROUTING_LATENCY = Histogram(
-        "cyrenza_routing_latency_seconds",
-        "Time to resolve an agent",
-        ["source"],
-        buckets=[0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5],
-        registry=_REGISTRY,
-    )
-
-    ROUTING_CONFIDENCE = Histogram(
-        "cyrenza_routing_confidence",
-        "Raw cosine similarity distribution (for calibration)",
-        ["source"],
-        buckets=[0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0],
-        registry=_REGISTRY,
-    )
-
-    # Health / degradation signals
-    ROUTING_EMBEDDINGS_READY = Gauge(
-        "cyrenza_routing_embeddings_ready",
-        "1 if agent embedding matrix is loaded and ready, 0 otherwise",
-        registry=_REGISTRY,
-    )
-
-    ROUTING_FALLBACKS_TOTAL = Counter(
-        "cyrenza_routing_fallbacks_total",
-        "Routing fallbacks by reason",
-        # embedding_down | llm_down | llm_timeout | llm_rate_limited |
-        # llm_membership_reject | llm_parse_error | low_confidence |
-        # no_candidates | empty_message
-        ["reason"],
-        registry=_REGISTRY,
-    )
-
-    ROUTING_MISCONFIG_TOTAL = Counter(
-        "cyrenza_routing_misconfig_total",
-        "Tenant has no enabled agents -- misconfiguration",
-        ["tenant_id"],
-        registry=_REGISTRY,
-    )
-
-    # Cache + cost signals
-    ROUTING_EMBEDDING_CACHE_TOTAL = Counter(
-        "cyrenza_routing_embedding_cache_total",
-        "Query embedding cache hits/misses",
-        ["result"],  # hit | miss
-        registry=_REGISTRY,
-    )
-
-    ROUTING_LLM_CALLS_TOTAL = Counter(
-        "cyrenza_routing_llm_calls_total",
-        "LLM tiebreak invocations by outcome",
-        ["outcome"],  # accepted | rejected_membership | rejected_parse | timeout | rate_limited | circuit_open
-        registry=_REGISTRY,
-    )
-
-    ROUTING_AMBIGUOUS_TOTAL = Counter(
-        "cyrenza_routing_ambiguous_total",
-        "Queries whose top candidates were within the tight margin",
-        registry=_REGISTRY,
-    )
-
-    # --- Workflow engine (orchestration) ---
-    # Phase wall-clock timeouts (B3)
-    WORKFLOW_PHASE_TIMEOUTS_TOTAL = Counter(
-        "cyrenza_workflow_phase_timeouts_total",
-        "Phase executions that hit the wall-clock timeout",
-        ["phase_type"],
-        registry=_REGISTRY,
-    )
-
-    # DAG validation failures (B2)
-    WORKFLOW_VALIDATION_FAILURES_TOTAL = Counter(
-        "cyrenza_workflow_validation_failures_total",
-        "Plans rejected by validate_dag() before execution",
-        ["reason"],  # dag_invalid | cycle | dangling_dep
-        registry=_REGISTRY,
-    )
-
-    # Sub-workflow recursion depth blocks (I1)
-    WORKFLOW_RECURSION_BLOCKS_TOTAL = Counter(
-        "cyrenza_workflow_recursion_blocks_total",
-        "Sub-workflow invocations blocked by depth limit",
-        ["reason"],  # max_depth
-        registry=_REGISTRY,
-    )
-
-    # Global loop expansion blocks (I2)
-    WORKFLOW_LOOP_EXPANSION_BLOCKS_TOTAL = Counter(
-        "cyrenza_workflow_loop_expansion_blocks_total",
-        "Plans rejected for exceeding the global expanded-phases cap",
-        ["reason"],  # max_phases
-        registry=_REGISTRY,
-    )
-
-    # Context compaction events (I3)
-    WORKFLOW_CONTEXT_COMPACTIONS_TOTAL = Counter(
-        "cyrenza_workflow_context_compactions_total",
-        "Phase context compaction events (older phases truncated for budget)",
-        registry=_REGISTRY,
-    )
-
-    # Verifier cache hits/misses (I4)
-    WORKFLOW_VERIFIER_CACHE_TOTAL = Counter(
-        "cyrenza_workflow_verifier_cache_total",
-        "Verifier cache hits and misses",
-        ["result"],  # hit | miss
-        registry=_REGISTRY,
-    )
-
     # --- Tranche 6 — tool observability + routing + artifact integrity ---
     TOOL_INVOCATIONS_TOTAL = Counter(
         "cyrenza_tool_invocations_total",
-        "Total tool invocations (create_artifact / vault_* / batch_process / vault_analyze_folder)",
+        "Total internal tool invocations behind Assistant domain actions",
         ["tool_name", "tenant_id", "outcome"],
         registry=_REGISTRY,
     )
@@ -344,54 +188,6 @@ try:
         ["reason"],
         registry=_REGISTRY,
     )
-    BATCH_ROUTING_REDIRECTED_TOTAL = Counter(
-        "cyrenza_batch_routing_redirected_total",
-        "Times the Phase C routing guardrails redirected a call "
-        "(fan-out overflow, loop ceiling, soft nudge, meta-tool dispatch)",
-        ["from_tool", "to_tool", "agent_id"],
-        registry=_REGISTRY,
-    )
-    BATCH_PHASE_DURATION_SECONDS = Histogram(
-        "cyrenza_batch_phase_duration_seconds",
-        "Per-phase latency of batch_process tool execution",
-        ["phase", "agent_industry"],
-        buckets=[0.1, 0.5, 1, 2, 5, 10, 30, 60, 120, 300],
-        registry=_REGISTRY,
-    )
-    BATCH_PHASE_OUTCOME_TOTAL = Counter(
-        "cyrenza_batch_phase_outcome_total",
-        "Batch phase execution outcome (success | error) per phase",
-        ["phase", "status"],
-        registry=_REGISTRY,
-    )
-    BATCH_EXTRACT_SUCCESS_RATIO = Histogram(
-        "cyrenza_batch_extract_success_ratio",
-        "Fraction of target documents successfully extracted per batch run",
-        ["agent_industry"],
-        buckets=[0.0, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99, 1.0],
-        registry=_REGISTRY,
-    )
-    BATCH_ADMISSION_REJECTED_TOTAL = Counter(
-        "cyrenza_batch_admission_rejected_total",
-        "Batch admission rejections by reason "
-        "(quota | spend | concurrency | invalid | timeout)",
-        ["reason"],
-        registry=_REGISTRY,
-    )
-
-    # R7 — per-request cost preflight refusals. Distinct from the
-    # post-hoc 402 gate so alerting can track "caught by preflight"
-    # vs "caught after the fact". ``site`` ∈ {batch, delegate};
-    # ``tenant_id`` is passed through TENANT_LABEL_CAP so cardinality
-    # stays bounded.
-    PREFLIGHT_BLOCKED_TOTAL = Counter(
-        "cyrenza_preflight_blocked_total",
-        "Projected-spend preflight refusals. ``site`` identifies "
-        "the call-site (``batch`` or ``delegate``).",
-        ["tenant_id", "site"],
-        registry=_REGISTRY,
-    )
-
     # R4 — escalate_tier ceiling hit counter. escalate_tier() returns
     # the same tier when already at the top of the ladder, which
     # makes the "unconditional escalation" contract (CLAUDE.md
@@ -419,134 +215,18 @@ try:
         "cyrenza_reviewer_tier_used_total",
         "Reviewer invocations by resolved tier + artifact_type. The "
         "``tier`` label is the tier that actually ran (``advanced`` "
-        "/ ``expert``); shadow-sample runs don't tick this.",
+        "/ ``expert``).",
         ["artifact_type", "tier"],
         registry=_REGISTRY,
     )
-    # R2 — shadow-diff between the new cheap tier and the old expert
-    # tier. Sampled at reviewer_shadow_sample_rate in prod (bellwether
-    # at 100%). ``outcome`` ∈ {agree, new_missed_blocking,
-    # new_missed_major, new_caught_extra, parse_differ}.
-    # new_missed_* is the alarm — it says Sonnet missed something
-    # Opus caught. new_caught_extra is information-only (primary
-    # found something shadow didn't). agree is the desired path.
-    REVIEWER_SHADOW_DIFF_TOTAL = Counter(
-        "cyrenza_reviewer_shadow_diff_total",
-        "Per-sample shadow-diff outcomes between the primary "
-        "reviewer tier and the ``expert`` shadow. ``outcome`` ∈ "
-        "{agree, new_missed_blocking, new_missed_major, "
-        "new_caught_extra, parse_differ}.",
-        ["artifact_type", "outcome"],
-        registry=_REGISTRY,
-    )
-    # R2 — cumulative shadow-sample cost. An alert at 2% of reviewer
-    # total spend trips if sample rate is misconfigured; the counter
-    # gives the ops-side signal instead of relying on the percentage
-    # math staying correct.
-    REVIEWER_SHADOW_SAMPLE_COST_USD = Counter(
-        "cyrenza_reviewer_shadow_sample_cost_usd",
-        "Estimated USD spent on the shadow-diff sample pass at the "
-        "expert tier. Used to bound the shadow-diff overhead.",
-        ["artifact_type"],
-        registry=_REGISTRY,
-    )
-
-    # R3 — per-artifact-type synthesis tier override. Parallels the
-    # R2 reviewer surface. Tracks which tier actually ran per
-    # artifact type.
+    # Per-artifact-type synthesis tier selection.
     SYNTHESIS_TIER_USED_TOTAL = Counter(
         "cyrenza_synthesis_tier_used_total",
         "Synthesis invocations by resolved tier + artifact_type. "
-        "The ``tier`` label is the tier that actually ran; shadow "
-        "sample runs don't tick this.",
+        "The ``tier`` label is the tier that actually ran.",
         ["artifact_type", "tier"],
         registry=_REGISTRY,
     )
-    # R3 — shadow-diff between the new cheap tier and the old expert
-    # tier on synthesis. Sampled at synthesis_shadow_sample_rate in
-    # prod (bellwether at 100%). ``outcome`` ∈ {agree,
-    # section_count_differ, heading_set_differ,
-    # prov_marker_count_diverges_gt_10pct, quality_score_diff_gt_0_1}.
-    # ``quality_score_diff_gt_0_1`` is the alarm — shadow scored
-    # notably higher than primary. Structural diffs
-    # (heading/section) are the secondary signal.
-    SYNTHESIS_SHADOW_DIFF_TOTAL = Counter(
-        "cyrenza_synthesis_shadow_diff_total",
-        "Per-sample synthesis shadow-diff outcomes between the "
-        "primary tier and the ``expert`` shadow. ``outcome`` ∈ "
-        "{agree, section_count_differ, heading_set_differ, "
-        "prov_marker_count_diverges_gt_10pct, "
-        "quality_score_diff_gt_0_1}.",
-        ["artifact_type", "outcome"],
-        registry=_REGISTRY,
-    )
-    # R3 — cumulative shadow-sample cost on synthesis.
-    SYNTHESIS_SHADOW_SAMPLE_COST_USD = Counter(
-        "cyrenza_synthesis_shadow_sample_cost_usd",
-        "Estimated USD spent on the synthesis shadow-diff sample "
-        "pass at the expert tier. Used to bound shadow-diff "
-        "overhead.",
-        ["artifact_type"],
-        registry=_REGISTRY,
-    )
-    BATCH_TIMEOUT_TOTAL = Counter(
-        "cyrenza_batch_timeout_total",
-        "Batches that hit the overall batch_total_timeout_seconds ceiling",
-        ["agent_industry"],
-        registry=_REGISTRY,
-    )
-    TOOL_LOOP_WEIGHTED_COUNT = Histogram(
-        "cyrenza_tool_loop_weighted_count",
-        "Weighted tool-call count per turn (batch_process weighted by "
-        "len(file_ids) / 10; all other tools count as 1)",
-        ["tool"],
-        buckets=[0.5, 1, 2, 3, 5, 8, 12, 20, 50],
-        registry=_REGISTRY,
-    )
-
-    # Tier B1 — corpus-scale analysis (hierarchical.py).
-    CORPUS_CLUSTER_COUNT = Histogram(
-        "cyrenza_corpus_cluster_count",
-        "Number of clusters produced by the corpus clustering step",
-        ["agent_industry"],
-        buckets=[1, 2, 5, 10, 25, 50, 100, 250, 500],
-        registry=_REGISTRY,
-    )
-    CORPUS_RECURSION_DEPTH = Histogram(
-        "cyrenza_corpus_recursion_depth",
-        "Number of map-reduce levels a corpus analysis went through "
-        "(1 = single pass over clusters; 2 = pyramid-synthesis of "
-        "cluster summaries)",
-        ["agent_industry"],
-        buckets=[1, 2, 3, 4, 5],
-        registry=_REGISTRY,
-    )
-    CORPUS_TOTAL_DOCUMENTS = Histogram(
-        "cyrenza_corpus_total_documents",
-        "Size of the file_ids input to a vault_analyze_corpus run",
-        ["agent_industry"],
-        buckets=[10, 100, 500, 1_000, 5_000, 10_000, 25_000, 100_000],
-        registry=_REGISTRY,
-    )
-
-    # Tier D1 — depth polish.
-    BATCH_PRIOR_PATTERNS_INJECTED_TOTAL = Counter(
-        "cyrenza_batch_prior_patterns_injected_total",
-        "Batch runs where the planner retrieved prior-batch "
-        "patterns from firm-knowledge RAG and injected them into "
-        "the extraction prompt",
-        ["agent_industry"],
-        registry=_REGISTRY,
-    )
-    BATCH_LOW_CONFIDENCE_RETRY_TOTAL = Counter(
-        "cyrenza_batch_low_confidence_retry_total",
-        "Document extractions re-queued for a tier-escalated retry "
-        "because mean confidence fell below the low-confidence "
-        "threshold",
-        ["agent_industry"],
-        registry=_REGISTRY,
-    )
-
     # Tier C1 — document-entity graph.
     DOCUMENT_ENTITIES_EXTRACTED_TOTAL = Counter(
         "cyrenza_document_entities_extracted_total",
@@ -562,41 +242,6 @@ try:
         registry=_REGISTRY,
     )
 
-    # Tier E5 — corpus-budget approval override.
-    CORPUS_BUDGET_APPROVAL_CONSUMED_TOTAL = Counter(
-        "cyrenza_corpus_budget_approval_consumed_total",
-        "Corpus-budget approvals consumed at admission time "
-        "(tenant_id-labeled for per-tenant spend forensics)",
-        ["tenant_id"],
-        registry=_REGISTRY,
-    )
-
-    # Tier E1 — per-cluster narrative pass.
-    CORPUS_CLUSTER_NARRATIVE_TOTAL = Counter(
-        "cyrenza_corpus_cluster_narrative_total",
-        "Per-cluster narrative LLM calls by outcome "
-        "(success | empty | error)",
-        ["agent_industry", "outcome"],
-        registry=_REGISTRY,
-    )
-
-    # Tier E2 — pyramid synthesis + corpus-level DOCX deliverable.
-    CORPUS_ARTIFACT_RENDERED_TOTAL = Counter(
-        "cyrenza_corpus_artifact_rendered_total",
-        "Corpus-level DOCX deliverables successfully rendered + "
-        "persisted",
-        ["agent_industry"],
-        registry=_REGISTRY,
-    )
-
-    # Tier E3 — cluster drill-down tool invocations.
-    CORPUS_CLUSTER_DRILL_DOWN_TOTAL = Counter(
-        "cyrenza_corpus_cluster_drill_down_total",
-        "vault_corpus_cluster_details tool invocations — agent "
-        "navigation from corpus aggregate into per-cluster detail",
-        registry=_REGISTRY,
-    )
-
     # Tier F1 — Anthropic prompt-prefix cache usage.
     LLM_PROMPT_CACHE_TOKENS_TOTAL = Counter(
         "cyrenza_llm_prompt_cache_tokens_total",
@@ -607,15 +252,6 @@ try:
         registry=_REGISTRY,
     )
 
-    # Tier F2 — hi-fi OCR retry for low-confidence rows.
-    BATCH_HI_FI_OCR_RETRY_TOTAL = Counter(
-        "cyrenza_batch_hi_fi_ocr_retry_total",
-        "Low-confidence batch rows re-read with hi-fi OCR before "
-        "escalating the LLM tier (DPI 600 + vision-LLM fallback "
-        "forced on)",
-        ["agent_industry"],
-        registry=_REGISTRY,
-    )
     VAULT_SEARCH_MATCH_TYPE_TOTAL = Counter(
         "cyrenza_vault_search_match_type_total",
         "vault_search result match-type distribution",
@@ -623,55 +259,12 @@ try:
         registry=_REGISTRY,
     )
 
-    # Compliance with the "visible > thinking" contract. Distribution
-    # of (visible_tokens / thinking_tokens) per response + a counter
-    # tallying contract violations so we can alert.
-    THINKING_VISIBLE_RATIO = Histogram(
-        "cyrenza_thinking_visible_ratio",
-        "Ratio of visible output tokens to thinking tokens per response",
-        ["agent_id"],
-        buckets=[0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 5.0, 10.0],
-        registry=_REGISTRY,
-    )
-    THINKING_VISIBLE_VIOLATIONS_TOTAL = Counter(
-        "cyrenza_thinking_visible_violations_total",
-        "Responses where visible_tokens <= thinking_tokens (contract violation)",
-        ["agent_id"],
-        registry=_REGISTRY,
-    )
-
-    # ---------------------------------------------------------------
-    # Tranche 7 metrics.
-    # ---------------------------------------------------------------
-    DELEGATION_DEPTH_EXCEEDED_TOTAL = Counter(
-        "cyrenza_delegation_depth_exceeded_total",
-        "Number of delegate_to_agent calls refused because the "
-        "delegation chain exceeded the configured max depth",
-        ["from_agent", "to_agent", "tenant_id"],
-        registry=_REGISTRY,
-    )
-    THINKING_VISIBLE_RETRIES_TOTAL = Counter(
-        "cyrenza_thinking_visible_retries_total",
-        "Number of times the stream layer re-invoked the LLM because "
-        "the first response violated the visible>thinking contract",
-        ["agent_id"],
-        registry=_REGISTRY,
-    )
     ANNOUNCE_WITHOUT_TOOL_RETRIES_TOTAL = Counter(
         "cyrenza_announce_without_tool_retries_total",
         "Number of times the stream layer re-invoked the LLM because "
         "the first response announced a tool call (\"I'll search…\") "
         "but no tool was actually called this round (discipline gate, "
         "2026-05)",
-        ["agent_id"],
-        registry=_REGISTRY,
-    )
-    PRODUCTION_GATE_RETRIES_TOTAL = Counter(
-        "cyrenza_production_gate_retries_total",
-        "Number of times the stream layer re-invoked the LLM because "
-        "the agent declared produces + intent_artifact_expected was "
-        "True but no create_artifact call succeeded this turn "
-        "(production gate, 2026-05-11)",
         ["agent_id"],
         registry=_REGISTRY,
     )
@@ -688,7 +281,7 @@ try:
         "cyrenza_denial_verification_retries_total",
         "Number of times the stream layer re-invoked the LLM because "
         "the visible text made a categorical denial of prior firm work "
-        "without a firm_knowledge_check / firm_knowledge_corpus_search "
+        "without a firm_intelligence search "
         "call this turn (Verification-Before-Denial gate, #28 2026-06-05)",
         ["agent_id"],
         registry=_REGISTRY,
@@ -739,95 +332,13 @@ try:
     )
 
     # ---------------------------------------------------------------
-    # Tranche 8 metrics — Firm Knowledge Moat.
+    # Explicit correction memory.
     # ---------------------------------------------------------------
-    FIRM_KNOWLEDGE_ARTIFACTS_INDEXED_TOTAL = Counter(
-        "cyrenza_firm_knowledge_artifacts_indexed_total",
-        "Artifacts auto-indexed into the tenant's firm-knowledge RAG "
-        "corpus. Quality label reflects user interaction (high / "
-        "medium / low).",
-        ["tenant_id", "quality"],
-        registry=_REGISTRY,
-    )
-    FIRM_KNOWLEDGE_RETRIEVAL_HITS_TOTAL = Counter(
-        "cyrenza_firm_knowledge_retrieval_hits_total",
-        "RAG queries that surfaced at least one firm-generated chunk. "
-        "``boost_applied`` is True whenever the boost multiplier was "
-        "applied to any returned hit.",
-        ["tenant_id", "boost_applied"],
-        registry=_REGISTRY,
-    )
-    EDIT_CLUSTERS_CREATED_TOTAL = Counter(
-        "cyrenza_edit_clusters_created_total",
-        "Workflow edit clusters turned into TenantPromptOverrideRow "
-        "candidates by the Tranche 8 refinement pipeline.",
-        ["tenant_id"],
-        registry=_REGISTRY,
-    )
-    PROMPT_OVERRIDES_ACTIVE = Gauge(
-        "cyrenza_prompt_overrides_active",
-        "Current count of ``status='live'`` TenantPromptOverrideRow "
-        "entries that reached this prompt build.",
-        ["tenant_id"],
-        registry=_REGISTRY,
-    )
     CORRECTION_MEMORIES_SAVED_TOTAL = Counter(
         "cyrenza_correction_memories_saved_total",
         "User correction memories persisted by the Loop C pipeline. "
         "``scope`` reflects the detection's chosen scope.",
         ["tenant_id", "scope"],
-        registry=_REGISTRY,
-    )
-
-    # ---------------------------------------------------------------
-    # Tranche 9 metrics — Proof of Quality + Proactive Agents.
-    # ---------------------------------------------------------------
-    AGENT_EVAL_SCORE = Gauge(
-        "cyrenza_agent_eval_score",
-        "Per-dimension judge score for the most recent eval run. "
-        "Gauge so dashboards can chart the latest snapshot alongside "
-        "Prometheus counters.",
-        ["agent_id", "dimension"],
-        registry=_REGISTRY,
-    )
-    AGENT_EVAL_REGRESSION_TOTAL = Counter(
-        "cyrenza_agent_eval_regression_total",
-        "Eval runs flagged as regressing ≥ N stdevs below the "
-        "rolling 8-week baseline.",
-        ["agent_id"],
-        registry=_REGISTRY,
-    )
-    # R9 — judge resolution mode per dataset run. ``mode`` is:
-    #   * ``ensemble``      — fell through to settings.eval_judge_models list
-    #   * ``single``        — fell through to settings.eval_judge_model single string
-    #   * ``override_list`` — dataset YAML declared its own ``judges:``
-    #   * ``override_single`` — caller passed an explicit ``judge_model`` kwarg
-    # Lets ops see which datasets have opted into cheaper per-agent
-    # judge configs versus which are still running the default trio.
-    EVAL_JUDGE_MODE_TOTAL = Counter(
-        "cyrenza_eval_judge_mode_total",
-        "Eval judge resolution mode, ticked once per score_response call. "
-        "``mode ∈ {ensemble, single, override_list, override_single}``.",
-        ["dataset", "mode"],
-        registry=_REGISTRY,
-    )
-    WATCHER_FIRED_TOTAL = Counter(
-        "cyrenza_watcher_fired_total",
-        "Watcher firings by type + severity.",
-        ["tenant_id", "watcher_type", "severity"],
-        registry=_REGISTRY,
-    )
-    DEADLINE_EXTRACTED_TOTAL = Counter(
-        "cyrenza_deadline_extracted_total",
-        "Deadlines extracted from ingested documents (Tranche 9 9B).",
-        ["tenant_id"],
-        registry=_REGISTRY,
-    )
-    NOTIFICATION_DISPATCHED_TOTAL = Counter(
-        "cyrenza_notification_dispatched_total",
-        "Watcher notifications dispatched. ``channel`` is "
-        "firing_row / email / slack.",
-        ["tenant_id", "severity", "channel"],
         registry=_REGISTRY,
     )
 
@@ -875,12 +386,12 @@ try:
     )
     # Denial-class counter — added 2026-04 alongside the
     # Verification-Before-Denial guardrail. Ticks when an agent runs
-    # firm_knowledge_check and gets zero hits ("absent_results") or the
+    # Firm Intelligence search gets zero hits ("absent_results") or the
     # tool itself errors ("tool_error"). Forensic counter — used to
     # spot-check whether agent denials match firm-knowledge state.
     AGENT_DENIAL_CLASS_TOTAL = Counter(
         "cyrenza_agent_denial_class_total",
-        "Denial-class outputs from agents — when firm_knowledge_check "
+        "Denial-class outputs from agents — when firm_intelligence "
         "returns no prior firm work for a topic the agent would have "
         "had to deny knowledge of, or when the verification tool itself "
         "errored.",
@@ -891,6 +402,13 @@ try:
         "cyrenza_artifact_reviewer_retries_total",
         "Times the reviewer's verdict triggered a synthesis retry "
         "(blocking-or-major issue with retry budget remaining).",
+        registry=_REGISTRY,
+    )
+    ARTIFACT_CONVICTION_PENALTY_TOTAL = Counter(
+        "cyrenza_artifact_conviction_penalty_total",
+        "Recommendation artifacts promoted to a failing review because "
+        "reviewer conviction was below the ship floor.",
+        ["score"],
         registry=_REGISTRY,
     )
     ARTIFACT_PROVENANCE_RECORDS_TOTAL = Counter(
@@ -934,29 +452,6 @@ try:
         "hit its rolling-24h LLM-spend limit (Phase A5). Every tick "
         "here is a runaway-loop defence activating.",
         ["tenant_id"],
-        registry=_REGISTRY,
-    )
-    # Phase A3 — pre-turn intent classifier + forced tool_choice.
-    INTENT_CLASSIFICATION_TOTAL = Counter(
-        "cyrenza_intent_classified_total",
-        "Pre-turn intent classifications by resolved intent and "
-        "source (regex_shortcircuit | classifier | fallback).",
-        ["intent", "source"],
-        registry=_REGISTRY,
-    )
-    INTENT_CLASSIFIER_LATENCY = Histogram(
-        "cyrenza_intent_classifier_latency_seconds",
-        "Wall-clock latency of the pre-turn intent classifier.",
-        buckets=[0.005, 0.02, 0.05, 0.1, 0.2, 0.5, 1.0, 2.0],
-        registry=_REGISTRY,
-    )
-    TOOL_CHOICE_FORCED_TOTAL = Counter(
-        "cyrenza_tool_choice_forced_total",
-        "Times the pipeline set a non-auto tool_choice. ``reason`` "
-        "is ``required_tools`` (tool_choice=any on round 1) or "
-        "``artifact_expected`` (forced create_artifact on final "
-        "round).",
-        ["reason"],
         registry=_REGISTRY,
     )
     # Phase A1 — SSE stream accumulation + reconnect.
@@ -1019,16 +514,6 @@ try:
         ["kind"],
         registry=_REGISTRY,
     )
-    STREAM_CITATION_RAW_MARKER_LEAK_TOTAL = Counter(
-        "cyrenza_stream_citation_raw_marker_leak_total",
-        "Raw [PROV:..] / [WEB:..] / [FACT:..] markers that reached "
-        "the client before substitution — shadow-diff tripwire for "
-        "the StreamCitationBuffer. Non-zero here with zero "
-        "citations-emitted means the buffer was bypassed.",
-        ["kind"],
-        registry=_REGISTRY,
-    )
-
     # ---------------------------------------------------------------
     # Phase 2 — persistence-race closure.
     #
@@ -1101,12 +586,6 @@ try:
     # ---------------------------------------------------------------
     # Phase 6 — context compilation instrumentation.
     # ---------------------------------------------------------------
-    CONTEXT_CACHE_HITS_TOTAL = Counter(
-        "cyrenza_context_cache_hits_total",
-        "Times a compile_context call short-circuited on a Redis "
-        "request-hash cache hit. 30s TTL; miss-only when disabled.",
-        registry=_REGISTRY,
-    )
     CONTEXT_DEGRADED_TOTAL = Counter(
         "cyrenza_context_degraded_total",
         "compile_context calls that returned a degraded result. "
@@ -1171,34 +650,6 @@ try:
         ["tenant_id", "model_id"],
         registry=_REGISTRY,
     )
-    WATCHER_FIRES_7D = Gauge(
-        "cyrenza_watcher_fires_7d",
-        "Watcher firings over the last 7 days, per (tenant_id, "
-        "watcher_id). Updated daily. Values > 10 indicate a hot "
-        "watcher that may be tuning-candidate.",
-        ["tenant_id", "watcher_id"],
-        registry=_REGISTRY,
-    )
-
-    # ---------------------------------------------------------------
-    # Phase B3 — agent behavioural drift.
-    # ---------------------------------------------------------------
-    AGENT_DRIFT_ALERTS_ACTIVE = Gauge(
-        "cyrenza_agent_drift_alerts_active",
-        "Active (unacknowledged) drift alerts per (agent_id, severity). "
-        "Refreshed daily by the drift-check scheduler job.",
-        ["agent_id", "severity"],
-        registry=_REGISTRY,
-    )
-    AGENT_ARTIFACT_SUCCESS_RATE_24H = Gauge(
-        "cyrenza_agent_artifact_success_rate_24h",
-        "Per-agent artifact success rate (0-100) over the trailing "
-        "24h, derived from reviewer outcomes. Refreshed by the daily "
-        "drift-check scheduler job.",
-        ["agent_id"],
-        registry=_REGISTRY,
-    )
-
     # ---------------------------------------------------------------
     # Remediation Phase 0 — counters installed to validate the silent-
     # failure fixes that land in Phases 1-6. Each SLO below is the
@@ -1216,19 +667,6 @@ try:
         "time. Rendered as '[?]' sentinel and surfaced as a major "
         "review issue (Remediation A1).",
         ["format", "marker_type"],  # format: docx|pdf|html|markdown|pptx|xlsx|csv|json|txt ; marker_type: prov|web
-        registry=_REGISTRY,
-    )
-
-    # A6. Times the reviewer fell back to the generic prompt because
-    # the industry-specialised reviewer YAML was missing from the
-    # registry. The generic reviewer is still the real reviewer — this
-    # just tracks specialist coverage. SLO: 0 in prod.
-    ARTIFACT_REVIEWER_FALLBACK_PROMPT_USED_TOTAL = Counter(
-        "cyrenza_artifact_reviewer_fallback_prompt_used_total",
-        "Reviewer invocations that used the inline fallback system "
-        "prompt (reviewer YAML missing from registry). Remediation "
-        "A6 replaces this with a load-time assertion; non-zero here "
-        "means a deploy is missing required agent definitions.",
         registry=_REGISTRY,
     )
 
@@ -1260,9 +698,8 @@ try:
 
     # A2 / Phase 2a. Classified reviewer-path failures. This is the
     # baseline the Phase 2b unified-engine contract builds on.
-    # Classes: ``outage`` (LLM/network), ``parse_failed`` (malformed
-    # JSON), ``industry_specialist_missing`` (fallback to generic
-    # reviewer), ``contradiction`` (see B8).
+    # Classes: provider outage variants, ``parse_failed`` (malformed
+    # JSON), ``setup_error`` and ``contradiction`` (see B8).
     ARTIFACT_REVIEWER_FAILURE_CLASS_TOTAL = Counter(
         "cyrenza_artifact_reviewer_failure_class_total",
         "Reviewer-path failure attributions by class (Remediation A2 "
@@ -1296,28 +733,6 @@ try:
         registry=_REGISTRY,
     )
 
-    # PR3.D3 — watcher handler exceeded per-handler timeout. Spikes
-    # indicate a handler whose underlying provider client is missing
-    # an inner timeout — chase down by ``kind`` label.
-    WATCHER_HANDLER_TIMEOUT_TOTAL = Counter(
-        "cyrenza_watcher_handler_timeout_total",
-        "Watcher handler invocations that exceeded "
-        "settings.watcher_handler_timeout_seconds.",
-        ["kind"],
-        registry=_REGISTRY,
-    )
-
-    # PR3.D4 — notification dispatch dropped because the per-(user,
-    # watcher) sliding window was already full. Spikes indicate a
-    # flapping watcher; users would otherwise be carpet-bombed.
-    NOTIFICATION_RATE_LIMITED_TOTAL = Counter(
-        "cyrenza_notification_rate_limited_total",
-        "Notification deliveries dropped by the per-(user, watcher) "
-        "sliding-window rate limit.",
-        ["channel"],
-        registry=_REGISTRY,
-    )
-
     # PR4.E1 — provider emitted tool_use blocks on the forced final
     # round of the agentic loop (tools=None). Should be 0 in steady
     # state; non-zero indicates a provider-side regression that's
@@ -1337,16 +752,6 @@ try:
         "cyrenza_quality_gate_locale_unsupported_total",
         "Synthesis quality-gate evaluations that hit non-English "
         "content the gate cannot vouch for.",
-        registry=_REGISTRY,
-    )
-
-    # PR6 — shadow-test diff recorded. Histogram captures the
-    # composite divergence score [0, 1]; admins watch the median +
-    # tail for the test they're evaluating before promoting.
-    SHADOW_DIFF_RECORDED_TOTAL = Counter(
-        "cyrenza_shadow_diff_recorded_total",
-        "Shadow-test dual-emit diffs persisted.",
-        ["test_id"],
         registry=_REGISTRY,
     )
 
@@ -1373,35 +778,11 @@ try:
         registry=_REGISTRY,
     )
 
-    # B10. Firm-knowledge auto-ingest outcome. Durable queue
-    # lifecycle. SLO: success / (success + dlq) >= 99%.
-    # ``outcome`` values: enqueued | success | retry | dlq.
-    ARTIFACT_FIRM_KNOWLEDGE_INGEST_OUTCOME_TOTAL = Counter(
-        "cyrenza_artifact_firm_knowledge_ingest_outcome_total",
-        "Firm-knowledge ingest lifecycle outcomes (Remediation B10 "
-        "durable queue). success/dlq ratio is the SLO.",
-        ["outcome"],
-        registry=_REGISTRY,
-    )
-
-    # Phase 3 / Phase 4 shadow-diff instrumentation. Ticks when the
-    # new citation render / quality gate would produce a different
-    # result than the old one. Target: 0 structural differences for
-    # artifacts without any [WEB:...] markers, by the end of the
-    # shadow-diff window. ``stage`` values: render | quality_gate.
-    ARTIFACT_CITATION_SHADOW_DIFF_TOTAL = Counter(
-        "cyrenza_artifact_citation_shadow_diff_total",
-        "Dual-emit shadow-diff counter: new vs old pipeline "
-        "output differs (Remediation D2 / Phases 3 & 4 rollout).",
-        ["stage"],
-        registry=_REGISTRY,
-    )
-
     # R10 — end-to-end cost of a single HTTP request, summed across
     # every LLM call billed under that request_id. Buckets chosen so
     # the cheap admin/auth routes land in [0.001, 0.01], the median
-    # chat turn sits around [0.05, 0.25], and a batch-driven
-    # delegation tail stretches into [1, 10]. Three labels:
+    # chat turn sits around [0.05, 0.25], and long professional-production
+    # actions stretch into [1, 10]. Three labels:
     # * ``tenant_id``: passed through TENANT_LABEL_CAP so an
     #   unbounded tenant population cannot blow up cardinality.
     # * ``agent_id``: the agent invoked (``_none_`` for non-agent
@@ -1451,9 +832,7 @@ try:
 
     # T11.P0 — near-duplicate collapse count per web_search
     # invocation. Tracks how aggressively the dedup layer rewrites
-    # provider output. SLO-free; used to size the dedup cost and
-    # to confirm the Phase T11.P1 shadow-diff window showed the
-    # expected 10-15% collapse rate before full cutover.
+    # provider output. SLO-free; used to monitor deduplication cost.
     WEB_SEARCH_DEDUP_COLLAPSED_TOTAL = Counter(
         "cyrenza_web_search_dedup_collapsed_total",
         "Near-duplicate results collapsed by the T11.P1 dedup "
@@ -1536,23 +915,6 @@ try:
         registry=_REGISTRY,
     )
 
-    # T12.P2 — per-rule shadow-diff visibility for the V2 quality gate.
-    # ``rule`` values: per_section_floor | claim_uncited | filler_density.
-    # Ticks on each individual V2 rule that would have blocked the
-    # artifact (independent of whether V1 let it through). Ops chart
-    # this alongside ARTIFACT_CITATION_SHADOW_DIFF_TOTAL to tell which
-    # tightening rule is driving the V1/V2 verdict diff.
-    ARTIFACT_QUALITY_GATE_V2_RULE_TRIGGERED_TOTAL = Counter(
-        "cyrenza_artifact_quality_gate_v2_rule_triggered_total",
-        "V2 quality-gate rule fired on an artifact (T12.P2). "
-        "``rule``: per_section_floor | claim_uncited | "
-        "filler_density. Shadow mode — rule firing here does not "
-        "block the artifact; it only signals the V1 gate would let "
-        "through what V2 considers mediocre.",
-        ["rule"],
-        registry=_REGISTRY,
-    )
-
     # --- PR-I4: tenant-sliced parallels for the highest-value metrics ---
     # The original metrics stay (backwards compat for existing dashboards);
     # these new series add a cardinality-capped `tenant_id` label so ops
@@ -1608,7 +970,7 @@ try:
 
     # --- LLM Routing v2 (Phase 0) ---
     # One emission per ``executor.execute`` call — LLM provider/model
-    # selection, not agent routing (see ROUTING_DECISIONS_TOTAL above).
+    # selection, not Assistant capability selection.
     # Metric name is scoped to the ``llm`` namespace to keep the two
     # routing surfaces disambiguated in Grafana.
     #
@@ -1618,7 +980,6 @@ try:
     # outcome. ``primary_provider`` and ``active_provider`` are bounded
     # by the provider universe (anthropic / openai / google). No tenant
     # label here — per-tenant series would blow cardinality; tenant
-    # attribution lives on the ``routing_decision`` structured log.
     LLM_ROUTING_DECISIONS = Counter(
         "cyrenza_llm_routing_decisions_total",
         "LLM-routing-v2 executor emissions: one per model-stream attempt "
@@ -1643,6 +1004,30 @@ try:
         registry=_REGISTRY,
     )
 
+    VAULT_MALWARE_SCAN_TOTAL = Counter(
+        "cyrenza_vault_malware_scan_total",
+        "Vault malware scan decisions",
+        ["engine", "outcome"],
+        registry=_REGISTRY,
+    )
+    VAULT_MALWARE_SCAN_DURATION_SECONDS = Histogram(
+        "cyrenza_vault_malware_scan_duration_seconds",
+        "Vault malware scan duration",
+        ["engine"],
+        buckets=[0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60],
+        registry=_REGISTRY,
+    )
+    CLAMAV_HEALTHY = Gauge(
+        "cyrenza_clamav_healthy",
+        "Whether the configured ClamAV daemon and signatures are healthy",
+        registry=_REGISTRY,
+    )
+    CLAMAV_SIGNATURE_AGE_SECONDS = Gauge(
+        "cyrenza_clamav_signature_age_seconds",
+        "Age of the ClamAV signature database",
+        registry=_REGISTRY,
+    )
+
     _METRICS_AVAILABLE = True
 
 except ImportError:
@@ -1657,6 +1042,24 @@ except ImportError:
 def record_request(method: str, endpoint: str, status: int) -> None:
     if _METRICS_AVAILABLE:
         REQUESTS_TOTAL.labels(method=method, endpoint=endpoint, status=str(status)).inc()
+
+
+def record_vault_malware_scan(
+    *, engine: str, outcome: str, duration_seconds: float,
+) -> None:
+    if _METRICS_AVAILABLE:
+        VAULT_MALWARE_SCAN_TOTAL.labels(
+            engine=engine[:32], outcome=outcome[:32],
+        ).inc()
+        VAULT_MALWARE_SCAN_DURATION_SECONDS.labels(
+            engine=engine[:32],
+        ).observe(duration_seconds)
+
+
+def record_clamav_health(*, healthy: bool, signature_age_seconds: float) -> None:
+    if _METRICS_AVAILABLE:
+        CLAMAV_HEALTHY.set(1 if healthy else 0)
+        CLAMAV_SIGNATURE_AGE_SECONDS.set(max(0.0, signature_age_seconds))
 
 
 def record_pipeline_duration(agent_id: str, duration_seconds: float) -> None:
@@ -1702,17 +1105,6 @@ def record_stream_citation_orphan(*, kind: str) -> None:
         ).inc()
 
 
-def record_stream_citation_raw_marker_leak(*, kind: str) -> None:
-    """Shadow-diff tripwire: a raw [PROV:..]/[WEB:..]/[FACT:..]
-    marker reached the client unsubstituted. Non-zero means the
-    StreamCitationBuffer was bypassed; pair with the emitted counter
-    to triage."""
-    if _METRICS_AVAILABLE:
-        STREAM_CITATION_RAW_MARKER_LEAK_TOTAL.labels(
-            kind=(kind or "unknown")[:16],
-        ).inc()
-
-
 def record_stream_persist_pre_stop_ms(*, agent_id: str, ms: float) -> None:
     """Phase 2 — observe the delay added by committing the assistant
     message before ``message_stop``. Non-zero histogram means the
@@ -1749,28 +1141,6 @@ def record_tool_circuit_open(*, tool_name: str) -> None:
         TOOL_CIRCUIT_OPEN_TOTAL.labels(tool_name=tool_name[:64]).inc()
 
 
-def record_reviewer_gating_shadow(
-    *, would_skip: bool, reviewer_flagged: bool, reason: str
-) -> None:
-    """Shadow signal for the reviewer demotion (Product Rethink). The reviewer
-    still runs on every artifact; this records what the exception-trigger gate
-    would have decided next to the reviewer's actual verdict. Watch the
-    would_skip=true + reviewer_flagged=true cell — the false-skip rate that
-    decides whether demoting the always-on reviewer is safe."""
-    if _METRICS_AVAILABLE:
-        REVIEWER_GATING_SHADOW_TOTAL.labels(
-            would_skip=str(bool(would_skip)).lower(),
-            reviewer_flagged=str(bool(reviewer_flagged)).lower(),
-            reason=reason,
-        ).inc()
-    logger.info(
-        "reviewer_gating_shadow",
-        would_skip=bool(would_skip),
-        reviewer_flagged=bool(reviewer_flagged),
-        reason=reason,
-    )
-
-
 def record_artifact_generic_fallback(requested_type: str) -> None:
     """DE Phase 1 — a create_artifact request resolved to no named template
     and fell back to the generic 'report' skeleton. The requested type goes
@@ -1786,12 +1156,6 @@ def record_tool_round_parallelism_ratio(ratio: float) -> None:
         TOOL_ROUND_PARALLELISM_RATIO.observe(min(ratio, 1.0))
 
 
-def record_context_cache_hit() -> None:
-    """Phase 6 — compile_context short-circuited on Redis cache hit."""
-    if _METRICS_AVAILABLE:
-        CONTEXT_CACHE_HITS_TOTAL.inc()
-
-
 def record_context_degraded(*, reason: str) -> None:
     """Phase 6 — compile_context returned a degraded-mode result."""
     if _METRICS_AVAILABLE:
@@ -1802,7 +1166,7 @@ def record_stream_rate_limited(*, tenant_id: str) -> None:
     """Phase 8 — a streaming request was rejected with 429 for
     exceeding the per-tenant concurrent-stream ceiling."""
     if _METRICS_AVAILABLE:
-        STREAM_RATE_LIMITED_TOTAL.labels(tenant_id=(tenant_id or "")[:64]).inc()
+        STREAM_RATE_LIMITED_TOTAL.labels(tenant_id=tenant_label(tenant_id)).inc()
 
 
 def record_tool_json_parse_failed(*, tool_name: str) -> None:
@@ -1940,32 +1304,6 @@ def record_artifact_synthesis_result(
         ARTIFACT_SYNTHESIS_RETRIES_TOTAL.labels(artifact_type=atype).inc()
 
 
-def record_learning_edits_clustered(tenant_id: str, edit_type: str, count: int = 1) -> None:
-    if _METRICS_AVAILABLE:
-        from cyrenza.observability.cardinality import tenant_label
-        LEARNING_EDITS_CLUSTERED_TOTAL.labels(
-            tenant_id=tenant_label(tenant_id or "unknown"),
-            edit_type=(edit_type or "unknown").lower(),
-        ).inc(max(0, count))
-
-
-# Phase 5 — memory consolidation helpers.
-def record_memory_consolidation(tenant_id: str) -> None:
-    if _METRICS_AVAILABLE:
-        from cyrenza.observability.cardinality import tenant_label
-        MEMORY_CONSOLIDATIONS_TOTAL.labels(
-            tenant_id=tenant_label(tenant_id or "unknown"),
-        ).inc()
-
-
-def record_memory_consolidation_failure(tenant_id: str) -> None:
-    if _METRICS_AVAILABLE:
-        from cyrenza.observability.cardinality import tenant_label
-        MEMORY_CONSOLIDATION_FAILURES_TOTAL.labels(
-            tenant_id=tenant_label(tenant_id or "unknown"),
-        ).inc()
-
-
 # Phase 4 — event-loop lag observability helpers.
 def observe_event_loop_lag(seconds: float) -> None:
     """Update the event-loop lag gauge."""
@@ -2056,75 +1394,6 @@ def observe_llm_routing_latency_ms(outcome: str, latency_ms: float) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Agent routing recorders
-# ---------------------------------------------------------------------------
-
-def record_routing_decision(
-    source: str,
-    confidence: float,
-    industry: str,
-    latency_seconds: float,
-) -> None:
-    """Record a routing decision.
-
-    `source` should be one of: explicit, continuation, embedding, llm,
-    workspace_default, fallback.
-
-    Confidence tier is derived from raw cosine: high >= 0.65, medium >= 0.45,
-    low otherwise. Explicit / continuation decisions always report 'high'.
-    """
-    if not _METRICS_AVAILABLE:
-        return
-    if source in ("explicit", "continuation"):
-        tier = "high"
-    elif confidence >= 0.65:
-        tier = "high"
-    elif confidence >= 0.45:
-        tier = "medium"
-    else:
-        tier = "low"
-    ROUTING_DECISIONS_TOTAL.labels(
-        source=source, confidence_tier=tier, industry=industry,
-    ).inc()
-    ROUTING_LATENCY.labels(source=source).observe(latency_seconds)
-    ROUTING_CONFIDENCE.labels(source=source).observe(confidence)
-
-
-def record_routing_fallback(reason: str) -> None:
-    if _METRICS_AVAILABLE:
-        ROUTING_FALLBACKS_TOTAL.labels(reason=reason).inc()
-
-
-def record_routing_misconfig(tenant_id: str) -> None:
-    if _METRICS_AVAILABLE:
-        from cyrenza.observability.cardinality import tenant_label
-        ROUTING_MISCONFIG_TOTAL.labels(
-            tenant_id=tenant_label(tenant_id or "unknown"),
-        ).inc()
-
-
-def record_routing_embedding_cache(hit: bool) -> None:
-    if _METRICS_AVAILABLE:
-        ROUTING_EMBEDDING_CACHE_TOTAL.labels(result="hit" if hit else "miss").inc()
-
-
-def record_routing_llm_outcome(outcome: str) -> None:
-    """outcome: accepted | rejected_membership | rejected_parse | timeout | rate_limited | circuit_open"""
-    if _METRICS_AVAILABLE:
-        ROUTING_LLM_CALLS_TOTAL.labels(outcome=outcome).inc()
-
-
-def record_routing_ambiguous() -> None:
-    if _METRICS_AVAILABLE:
-        ROUTING_AMBIGUOUS_TOTAL.inc()
-
-
-def set_routing_embeddings_ready(ready: bool) -> None:
-    if _METRICS_AVAILABLE:
-        ROUTING_EMBEDDINGS_READY.set(1 if ready else 0)
-
-
-# ---------------------------------------------------------------------------
 # Tranche 6 — tool / artifact / routing recorders
 # ---------------------------------------------------------------------------
 
@@ -2132,18 +1401,18 @@ def record_tool_invocation(
     *, tool_name: str, tenant_id: str, outcome: str, duration_seconds: float,
 ) -> None:
     """Observe a tool call. Outcome values mirror
-    :mod:`cyrenza.tools.tool_audit` (``ok`` / ``soft_fail`` / ``hard_fail``
-    / ``redirected_to_batch``). Tenant label is kept short — labels with
-    high cardinality hit Prometheus limits, so emit only the tenant slug."""
+    :mod:`cyrenza.tools.tool_audit` (``ok`` / ``soft_fail`` / ``hard_fail``).
+    Tenant labels are bounded pseudonyms; customer identifiers never enter
+    Prometheus exposition."""
     if _METRICS_AVAILABLE:
         TOOL_INVOCATIONS_TOTAL.labels(
             tool_name=tool_name or "unknown",
-            tenant_id=(tenant_id or "unknown")[:36],
+            tenant_id=tenant_label(tenant_id),
             outcome=outcome or "unknown",
         ).inc()
         TOOL_INVOCATION_DURATION.labels(
             tool_name=tool_name or "unknown",
-            tenant_id=(tenant_id or "unknown")[:36],
+            tenant_id=tenant_label(tenant_id),
         ).observe(max(0.0, float(duration_seconds)))
 
 
@@ -2153,70 +1422,6 @@ def record_artifact_integrity_gate(reason: str) -> None:
     if _METRICS_AVAILABLE:
         ARTIFACT_INTEGRITY_GATE_TRIGGERED_TOTAL.labels(
             reason=reason or "unknown",
-        ).inc()
-
-
-def record_batch_routing_redirected(
-    *, from_tool: str, to_tool: str, agent_id: str | None,
-) -> None:
-    """Fired by the Phase C guardrails: fan-out overflow, soft nudge,
-    hard ceiling, or meta-tool dispatch."""
-    if _METRICS_AVAILABLE:
-        BATCH_ROUTING_REDIRECTED_TOTAL.labels(
-            from_tool=from_tool or "unknown",
-            to_tool=to_tool or "batch_process",
-            agent_id=(agent_id or "unknown")[:100],
-        ).inc()
-
-
-def record_batch_phase_duration(
-    *, phase: str, seconds: float, agent_industry: str | None = None,
-) -> None:
-    """Observe the wall-clock duration of one phase of a batch_process run.
-    Phases: plan | extract | xlsx | cross_intel."""
-    if _METRICS_AVAILABLE:
-        BATCH_PHASE_DURATION_SECONDS.labels(
-            phase=(phase or "unknown")[:100],
-            agent_industry=(agent_industry or "unknown")[:100],
-        ).observe(max(0.0, float(seconds)))
-
-
-def record_batch_phase_outcome(*, phase: str, status: str) -> None:
-    """Tally per-phase success / error outcomes for batch_process."""
-    if _METRICS_AVAILABLE:
-        BATCH_PHASE_OUTCOME_TOTAL.labels(
-            phase=(phase or "unknown")[:100],
-            status=(status or "unknown")[:100],
-        ).inc()
-
-
-def record_batch_extract_success_ratio(
-    *, ratio: float, agent_industry: str | None = None,
-) -> None:
-    """Observe the extract-phase success ratio (successful / total targets)."""
-    if _METRICS_AVAILABLE:
-        BATCH_EXTRACT_SUCCESS_RATIO.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
-        ).observe(max(0.0, min(1.0, float(ratio))))
-
-
-def record_batch_admission_rejected(*, reason: str) -> None:
-    """Tick when the Tier-A1 admission gate refuses a batch_process
-    invocation (quota | spend | concurrency | invalid | timeout)."""
-    if _METRICS_AVAILABLE:
-        BATCH_ADMISSION_REJECTED_TOTAL.labels(
-            reason=(reason or "unknown")[:50],
-        ).inc()
-
-
-def record_preflight_blocked(*, tenant_id: str, site: str) -> None:
-    """R7 — tick on projected-spend preflight refusal. ``site`` ∈
-    {batch, delegate}. ``tenant_id`` is cardinality-capped."""
-    if _METRICS_AVAILABLE:
-        from cyrenza.observability.cardinality import tenant_label
-        PREFLIGHT_BLOCKED_TOTAL.labels(
-            tenant_id=tenant_label(tenant_id),
-            site=(site or "unknown")[:32],
         ).inc()
 
 
@@ -2230,9 +1435,7 @@ def record_escalate_tier_ceiling_hit(*, tier: str) -> None:
 
 
 def record_reviewer_tier_used(*, artifact_type: str, tier: str) -> None:
-    """R2 — tick when the reviewer resolves to a concrete tier. Emits
-    once per reviewer call with the tier that actually ran (not the
-    shadow sample)."""
+    """Tick when the reviewer resolves to a concrete model tier."""
     if _METRICS_AVAILABLE:
         REVIEWER_TIER_USED_TOTAL.labels(
             artifact_type=(artifact_type or "unknown")[:64],
@@ -2240,110 +1443,13 @@ def record_reviewer_tier_used(*, artifact_type: str, tier: str) -> None:
         ).inc()
 
 
-def record_reviewer_shadow_diff(*, artifact_type: str, outcome: str) -> None:
-    """R2 — tick on shadow-diff outcome between the primary reviewer
-    tier and the expert-tier shadow. ``outcome`` is one of:
-    ``agree`` | ``new_missed_blocking`` | ``new_missed_major`` |
-    ``new_caught_extra`` | ``parse_differ``."""
-    if _METRICS_AVAILABLE:
-        REVIEWER_SHADOW_DIFF_TOTAL.labels(
-            artifact_type=(artifact_type or "unknown")[:64],
-            outcome=(outcome or "unknown")[:32],
-        ).inc()
-
-
-def record_reviewer_shadow_sample_cost(
-    *, artifact_type: str, cost_usd: float,
-) -> None:
-    """R2 — accumulate shadow-sample cost for the bound-check alert.
-    Incremented only on shadow-sampled calls."""
-    if _METRICS_AVAILABLE:
-        REVIEWER_SHADOW_SAMPLE_COST_USD.labels(
-            artifact_type=(artifact_type or "unknown")[:64],
-        ).inc(max(0.0, float(cost_usd)))
-
-
 def record_synthesis_tier_used(*, artifact_type: str, tier: str) -> None:
-    """R3 — tick when synthesis resolves to a concrete tier. Emits
-    once per synthesis call with the tier that actually ran (shadow
-    runs don't tick this)."""
+    """Tick when synthesis resolves to a concrete model tier."""
     if _METRICS_AVAILABLE:
         SYNTHESIS_TIER_USED_TOTAL.labels(
             artifact_type=(artifact_type or "unknown")[:64],
             tier=(tier or "unknown")[:32],
         ).inc()
-
-
-def record_synthesis_shadow_diff(
-    *, artifact_type: str, outcome: str,
-) -> None:
-    """R3 — tick on shadow-diff outcome between the primary synthesis
-    tier and the expert-tier shadow. ``outcome`` ∈ {agree,
-    section_count_differ, heading_set_differ,
-    prov_marker_count_diverges_gt_10pct, quality_score_diff_gt_0_1}."""
-    if _METRICS_AVAILABLE:
-        SYNTHESIS_SHADOW_DIFF_TOTAL.labels(
-            artifact_type=(artifact_type or "unknown")[:64],
-            outcome=(outcome or "unknown")[:48],
-        ).inc()
-
-
-def record_synthesis_shadow_sample_cost(
-    *, artifact_type: str, cost_usd: float,
-) -> None:
-    """R3 — accumulate synthesis shadow-sample cost."""
-    if _METRICS_AVAILABLE:
-        SYNTHESIS_SHADOW_SAMPLE_COST_USD.labels(
-            artifact_type=(artifact_type or "unknown")[:64],
-        ).inc(max(0.0, float(cost_usd)))
-
-
-def record_batch_timeout(*, agent_industry: str | None = None) -> None:
-    """Tick when a batch hits the overall batch_total_timeout_seconds
-    ceiling and returns a partial result."""
-    if _METRICS_AVAILABLE:
-        BATCH_TIMEOUT_TOTAL.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
-        ).inc()
-
-
-def record_tool_loop_weighted_count(*, tool: str, weighted: float) -> None:
-    """Observe the weighted tool-call count for a turn, used by the
-    loop-detection guardrails."""
-    if _METRICS_AVAILABLE:
-        TOOL_LOOP_WEIGHTED_COUNT.labels(
-            tool=(tool or "unknown")[:100],
-        ).observe(max(0.0, float(weighted)))
-
-
-def record_corpus_cluster_count(
-    *, count: int, agent_industry: str | None = None,
-) -> None:
-    """Observe the number of clusters produced for one corpus run."""
-    if _METRICS_AVAILABLE:
-        CORPUS_CLUSTER_COUNT.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
-        ).observe(max(0, int(count)))
-
-
-def record_corpus_recursion_depth(
-    *, depth: int, agent_industry: str | None = None,
-) -> None:
-    """Observe the map-reduce depth of one corpus run."""
-    if _METRICS_AVAILABLE:
-        CORPUS_RECURSION_DEPTH.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
-        ).observe(max(1, int(depth)))
-
-
-def record_corpus_total_documents(
-    *, count: int, agent_industry: str | None = None,
-) -> None:
-    """Observe the input file_ids count for one corpus run."""
-    if _METRICS_AVAILABLE:
-        CORPUS_TOTAL_DOCUMENTS.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
-        ).observe(max(0, int(count)))
 
 
 def record_document_entities_extracted(
@@ -2353,29 +1459,7 @@ def record_document_entities_extracted(
     newly-ingested document."""
     if _METRICS_AVAILABLE:
         DOCUMENT_ENTITIES_EXTRACTED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
-        ).inc(max(0, int(count)))
-
-
-def record_batch_prior_patterns_injected(
-    *, agent_industry: str | None = None,
-) -> None:
-    """Tick when the Tier D1 planner retrieves + injects prior-batch
-    patterns into the extraction prompt."""
-    if _METRICS_AVAILABLE:
-        BATCH_PRIOR_PATTERNS_INJECTED_TOTAL.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
-        ).inc()
-
-
-def record_batch_low_confidence_retry(
-    *, agent_industry: str | None = None, count: int = 1,
-) -> None:
-    """Tick when the Tier D1 low-confidence retry path re-queues
-    one or more docs for an escalated-tier pass."""
-    if _METRICS_AVAILABLE:
-        BATCH_LOW_CONFIDENCE_RETRY_TOTAL.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id or "unknown"),
         ).inc(max(0, int(count)))
 
 
@@ -2385,43 +1469,6 @@ def record_vault_entity_search(*, mode: str) -> None:
         VAULT_ENTITY_SEARCH_TOTAL.labels(
             mode=(mode or "unknown")[:50],
         ).inc()
-
-
-def record_corpus_budget_approval_consumed(*, tenant_id: str) -> None:
-    """Tick when the Tier E5 admission path consumes a
-    :class:`CorpusBudgetApprovalRow` in place of the daily spend cap."""
-    if _METRICS_AVAILABLE:
-        CORPUS_BUDGET_APPROVAL_CONSUMED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
-        ).inc()
-
-
-def record_corpus_cluster_narrative(
-    *, agent_industry: str, outcome: str,
-) -> None:
-    """Tick when the Tier E1 narrative pass finishes a cluster.
-    Outcomes: ``success`` | ``empty`` | ``error``."""
-    if _METRICS_AVAILABLE:
-        CORPUS_CLUSTER_NARRATIVE_TOTAL.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
-            outcome=(outcome or "unknown")[:50],
-        ).inc()
-
-
-def record_corpus_artifact_rendered(*, agent_industry: str) -> None:
-    """Tick when the Tier E2 corpus-level DOCX successfully renders
-    and persists."""
-    if _METRICS_AVAILABLE:
-        CORPUS_ARTIFACT_RENDERED_TOTAL.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
-        ).inc()
-
-
-def record_corpus_cluster_drill_down() -> None:
-    """Tick when the Tier E3 drill-down tool is invoked against one
-    cluster's BatchRunRow."""
-    if _METRICS_AVAILABLE:
-        CORPUS_CLUSTER_DRILL_DOWN_TOTAL.inc()
 
 
 def record_llm_prompt_cache(
@@ -2443,65 +1490,11 @@ def record_llm_prompt_cache(
         ).inc(max(0, int(cache_creation)))
 
 
-def record_batch_hi_fi_ocr_retry(
-    *, agent_industry: str | None = None,
-) -> None:
-    """Tick when a Tier F2 low-confidence row re-reads its source
-    with hi-fi OCR before retrying the LLM."""
-    if _METRICS_AVAILABLE:
-        BATCH_HI_FI_OCR_RETRY_TOTAL.labels(
-            agent_industry=(agent_industry or "unknown")[:100],
-        ).inc()
-
-
 def record_vault_search_match_type(match_type: str) -> None:
     """Observe a vault_search hit's match_type (filename | semantic | hybrid)."""
     if _METRICS_AVAILABLE:
         VAULT_SEARCH_MATCH_TYPE_TOTAL.labels(
             match_type=match_type or "unknown",
-        ).inc()
-
-
-def record_thinking_visible_ratio(
-    *, agent_id: str, ratio: float, violated: bool,
-) -> None:
-    """Observe the visible/thinking ratio for a completed response.
-    ``violated`` is True when visible_tokens <= thinking_tokens, the
-    "visible > thinking" contract violation case."""
-    if _METRICS_AVAILABLE:
-        THINKING_VISIBLE_RATIO.labels(
-            agent_id=(agent_id or "unknown")[:100],
-        ).observe(max(0.0, float(ratio)))
-        if violated:
-            THINKING_VISIBLE_VIOLATIONS_TOTAL.labels(
-                agent_id=(agent_id or "unknown")[:100],
-            ).inc()
-
-
-# ---------------------------------------------------------------------------
-# Tranche 7 recorders.
-# ---------------------------------------------------------------------------
-
-def record_delegation_depth_exceeded(
-    *, from_agent: str | None, to_agent: str, tenant_id: str,
-) -> None:
-    """Called from ``delegate_to_agent`` when the chain is already at
-    the configured ceiling. Also writes a ``tool_invocation_audit``
-    row (see :mod:`cyrenza.tools.tool_audit`)."""
-    if _METRICS_AVAILABLE:
-        DELEGATION_DEPTH_EXCEEDED_TOTAL.labels(
-            from_agent=(from_agent or "unknown")[:100],
-            to_agent=(to_agent or "unknown")[:100],
-            tenant_id=(tenant_id or "unknown")[:100],
-        ).inc()
-
-
-def record_thinking_visible_retry(*, agent_id: str) -> None:
-    """Stream-layer hard gate fires a retry when the initial visible
-    block violates the contract."""
-    if _METRICS_AVAILABLE:
-        THINKING_VISIBLE_RETRIES_TOTAL.labels(
-            agent_id=(agent_id or "unknown")[:100],
         ).inc()
 
 
@@ -2511,17 +1504,6 @@ def record_announce_without_tool_retry(*, agent_id: str) -> None:
     tool. See ``cyrenza/pipeline/_announce_without_tool.py``."""
     if _METRICS_AVAILABLE:
         ANNOUNCE_WITHOUT_TOOL_RETRIES_TOTAL.labels(
-            agent_id=(agent_id or "unknown")[:100],
-        ).inc()
-
-
-def record_production_gate_retry(*, agent_id: str) -> None:
-    """Production gate fires a retry when the agent declared
-    ``produces`` and the user asked for a deliverable but no
-    ``create_artifact`` call succeeded this turn. See
-    ``cyrenza/pipeline/_production_gate.py``."""
-    if _METRICS_AVAILABLE:
-        PRODUCTION_GATE_RETRIES_TOTAL.labels(
             agent_id=(agent_id or "unknown")[:100],
         ).inc()
 
@@ -2583,7 +1565,7 @@ def record_embedding_budget_accounting_skipped(*, tenant_id: str) -> None:
     """Ledger write was skipped because the DB was unavailable."""
     if _METRICS_AVAILABLE:
         EMBEDDING_BUDGET_ACCOUNTING_SKIPPED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id),
         ).inc()
 
 
@@ -2591,57 +1573,13 @@ def record_signed_url_issued(*, tenant_id: str) -> None:
     """Signed download URL was successfully issued."""
     if _METRICS_AVAILABLE:
         SIGNED_URL_ISSUED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id),
         ).inc()
 
 
 # ---------------------------------------------------------------------------
-# Tranche 8 recorders — Firm Knowledge Moat.
+# Explicit correction memory.
 # ---------------------------------------------------------------------------
-
-def record_firm_knowledge_artifact_indexed(
-    *, tenant_id: str, quality: str,
-) -> None:
-    """Loop A — Tranche 8. Fired when an artifact is auto-indexed
-    into the tenant's firm-knowledge corpus."""
-    if _METRICS_AVAILABLE:
-        FIRM_KNOWLEDGE_ARTIFACTS_INDEXED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
-            quality=(quality or "high")[:20],
-        ).inc()
-
-
-def record_firm_knowledge_retrieval_hit(
-    *, tenant_id: str, boost_applied: bool,
-) -> None:
-    """Loop A — Tranche 8. Fired once per firm-knowledge retrieval that
-    surfaced at least one firm-generated hit."""
-    if _METRICS_AVAILABLE:
-        FIRM_KNOWLEDGE_RETRIEVAL_HITS_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
-            boost_applied="true" if boost_applied else "false",
-        ).inc()
-
-
-def record_edit_cluster_created(*, tenant_id: str) -> None:
-    """Loop B — Tranche 8. Fired when the refinement pipeline
-    persists a new TenantPromptOverrideRow candidate."""
-    if _METRICS_AVAILABLE:
-        EDIT_CLUSTERS_CREATED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
-        ).inc()
-
-
-def record_prompt_overrides_active(
-    *, tenant_id: str, count: int,
-) -> None:
-    """Loop B — Tranche 8. Gauge reflecting the live override count
-    that reached this prompt build."""
-    if _METRICS_AVAILABLE:
-        PROMPT_OVERRIDES_ACTIVE.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
-        ).set(max(0, int(count)))
-
 
 def record_correction_memory_saved(
     *, tenant_id: str, scope: str,
@@ -2650,7 +1588,7 @@ def record_correction_memory_saved(
     persists a user_correction memory."""
     if _METRICS_AVAILABLE:
         CORRECTION_MEMORIES_SAVED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id),
             scope=(scope or "workspace")[:20],
         ).inc()
 
@@ -2659,73 +1597,11 @@ def record_correction_memory_saved(
 # Tranche 9 recorders — Proof + Proactive.
 # ---------------------------------------------------------------------------
 
-def record_agent_eval_score(
-    *, agent_id: str, dimension: str, score: float,
-) -> None:
-    """Set the latest eval-dimension gauge for an agent. Overwrites
-    any prior value."""
-    if _METRICS_AVAILABLE:
-        AGENT_EVAL_SCORE.labels(
-            agent_id=(agent_id or "unknown")[:100],
-            dimension=(dimension or "unknown")[:32],
-        ).set(max(0.0, min(10.0, float(score))))
 
 
-def record_agent_eval_regression(*, agent_id: str) -> None:
-    """One tick per regression-flagged eval row."""
-    if _METRICS_AVAILABLE:
-        AGENT_EVAL_REGRESSION_TOTAL.labels(
-            agent_id=(agent_id or "unknown")[:100],
-        ).inc()
 
 
-def record_eval_judge_mode(*, dataset: str, mode: str) -> None:
-    """R9 — tick once per :func:`score_response` call, labelled by how
-    the judge list resolved. ``mode`` is one of
-    ``{ensemble, single, override_list, override_single}``."""
-    if _METRICS_AVAILABLE:
-        EVAL_JUDGE_MODE_TOTAL.labels(
-            dataset=(dataset or "unknown")[:64],
-            mode=(mode or "unknown")[:24],
-        ).inc()
 
-
-def record_watcher_fired(
-    *, tenant_id: str, watcher_type: str, severity: str,
-) -> None:
-    """One tick per :class:`WatcherFiringRow` written."""
-    if _METRICS_AVAILABLE:
-        WATCHER_FIRED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
-            watcher_type=(watcher_type or "unknown")[:32],
-            severity=(severity or "normal")[:16],
-        ).inc()
-
-
-def record_deadline_extracted(*, tenant_id: str) -> None:
-    """One tick per deadline pulled out of an ingested document."""
-    if _METRICS_AVAILABLE:
-        DEADLINE_EXTRACTED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
-        ).inc()
-
-
-def record_notification_dispatched(
-    *, tenant_id: str, severity: str, channel: str,
-) -> None:
-    """One tick per notification attempt (fire-row write, email send,
-    slack post). Used to verify amplification channels are firing."""
-    if _METRICS_AVAILABLE:
-        NOTIFICATION_DISPATCHED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
-            severity=(severity or "normal")[:16],
-            channel=(channel or "firing_row")[:20],
-        ).inc()
-
-
-# ---------------------------------------------------------------------------
-# Tranche 10 recorders — Pro-Grade Deliverables.
-# ---------------------------------------------------------------------------
 
 def record_artifact_reviewer_passed(
     *, passed: bool, parse_failed: bool = False,
@@ -2785,6 +1661,14 @@ def record_artifact_reviewer_retry() -> None:
         ARTIFACT_REVIEWER_RETRIES_TOTAL.inc()
 
 
+def record_artifact_conviction_penalty(*, score: int) -> None:
+    """Count low-conviction recommendation promotion by bounded score."""
+    if _METRICS_AVAILABLE:
+        ARTIFACT_CONVICTION_PENALTY_TOTAL.labels(
+            score=str(max(0, min(10, int(score)))),
+        ).inc()
+
+
 def record_artifact_provenance_records(
     *, tenant_id: str, count: int,
 ) -> None:
@@ -2792,7 +1676,7 @@ def record_artifact_provenance_records(
     artifact ingest."""
     if _METRICS_AVAILABLE:
         ARTIFACT_PROVENANCE_RECORDS_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id),
         ).inc(max(0, int(count)))
 
 
@@ -2810,7 +1694,7 @@ def record_artifact_prov_resolution_failure(
     or ``source_mismatch``."""
     if _METRICS_AVAILABLE:
         ARTIFACT_PROV_RESOLUTION_FAILED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id),
             reason=(reason or "unknown")[:32],
         ).inc()
 
@@ -2819,7 +1703,7 @@ def record_tenant_spend_warning(*, tenant_id: str) -> None:
     """Phase A5 — tenant crossed the 80% daily-spend warn threshold."""
     if _METRICS_AVAILABLE:
         TENANT_SPEND_WARNING_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id),
         ).inc()
 
 
@@ -2828,28 +1712,7 @@ def record_tenant_spend_blocked(*, tenant_id: str) -> None:
     rejected with HTTP 402."""
     if _METRICS_AVAILABLE:
         TENANT_SPEND_BLOCKED_TOTAL.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
-        ).inc()
-
-
-def record_intent_classification(
-    *, intent: str, source: str, latency_seconds: float,
-) -> None:
-    """Phase A3 — one tick + one latency observation per intent call."""
-    if _METRICS_AVAILABLE:
-        INTENT_CLASSIFICATION_TOTAL.labels(
-            intent=(intent or "unknown")[:32],
-            source=(source or "unknown")[:32],
-        ).inc()
-        INTENT_CLASSIFIER_LATENCY.observe(max(0.0, latency_seconds))
-
-
-def record_tool_choice_forced(*, reason: str) -> None:
-    """Phase A3 — tick the counter when the pipeline imposes a
-    non-auto tool_choice on a round."""
-    if _METRICS_AVAILABLE:
-        TOOL_CHOICE_FORCED_TOTAL.labels(
-            reason=(reason or "unknown")[:32],
+            tenant_id=tenant_label(tenant_id),
         ).inc()
 
 
@@ -2914,7 +1777,7 @@ def update_failure_rate_24h_gauge(
     outside an agent context."""
     if _METRICS_AVAILABLE:
         FAILURE_RATE_24H_PCT.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id),
             agent_id=(agent_id or "")[:100],
             tool_name=(tool_name or "unknown")[:64],
         ).set(max(0.0, float(rate_pct)))
@@ -2926,52 +1789,12 @@ def update_cost_last_24h_gauge(
     """Push last-24h USD spend for one (tenant, model) pair."""
     if _METRICS_AVAILABLE:
         COST_LAST_24H_USD.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
+            tenant_id=tenant_label(tenant_id),
             model_id=(model_id or "unknown")[:100],
         ).set(max(0.0, float(cost_usd)))
 
 
-def update_watcher_fires_7d_gauge(
-    *, tenant_id: str, watcher_id: str, count: int,
-) -> None:
-    """Push the 7d firing count for one watcher. Hot watchers
-    (count > 10) will show up at the top of Grafana sorts."""
-    if _METRICS_AVAILABLE:
-        WATCHER_FIRES_7D.labels(
-            tenant_id=(tenant_id or "unknown")[:100],
-            watcher_id=(watcher_id or "unknown")[:100],
-        ).set(max(0, int(count)))
 
-
-def update_drift_alerts_gauge(
-    *, agent_id: str, severity: str, count: int,
-) -> None:
-    """Phase B3 — push the active-alert count for one (agent, severity)
-    pair. Called by the daily drift-check job after each run."""
-    if _METRICS_AVAILABLE:
-        AGENT_DRIFT_ALERTS_ACTIVE.labels(
-            agent_id=(agent_id or "unknown")[:100],
-            severity=(severity or "unknown")[:16],
-        ).set(max(0, int(count)))
-
-
-def update_agent_artifact_success_gauge(
-    *, agent_id: str, rate_pct: float,
-) -> None:
-    """Phase B3 — push the trailing-24h artifact success rate for one
-    agent. Called by the daily drift-check job alongside the drift-
-    alert gauge refresh so Grafana sees both values in sync."""
-    if _METRICS_AVAILABLE:
-        AGENT_ARTIFACT_SUCCESS_RATE_24H.labels(
-            agent_id=(agent_id or "unknown")[:100],
-        ).set(max(0.0, min(100.0, float(rate_pct))))
-
-
-# ---------------------------------------------------------------------------
-# Remediation Phase 0 recorders. Counter definitions live in the
-# prometheus_client import block above; these are the call-site
-# one-liners that the Phase 1-6 fixes wire up.
-# ---------------------------------------------------------------------------
 
 
 def record_artifact_prov_marker_orphan(
@@ -2985,13 +1808,6 @@ def record_artifact_prov_marker_orphan(
             format=(format or "unknown")[:16],
             marker_type=(marker_type or "prov")[:16],
         ).inc()
-
-
-def record_artifact_reviewer_fallback_prompt_used() -> None:
-    """A6 — reviewer ran with the inline 2-sentence fallback prompt
-    because the expected YAML was not in the registry. SLO: 0."""
-    if _METRICS_AVAILABLE:
-        ARTIFACT_REVIEWER_FALLBACK_PROMPT_USED_TOTAL.inc()
 
 
 def record_artifact_reviewer_verdict_contradiction() -> None:
@@ -3012,9 +1828,7 @@ def record_artifact_provenance_gate_exception(*, stage: str) -> None:
 
 
 def record_artifact_reviewer_failure_class(*, failure_class: str) -> None:
-    """A2 / Phase 2a — attribute reviewer-path failures to a class.
-    ``failure_class``: outage | parse_failed | industry_specialist_missing
-    | contradiction."""
+    """Attribute professional-review failures to a stable class."""
     if _METRICS_AVAILABLE:
         ARTIFACT_REVIEWER_FAILURE_CLASS_TOTAL.labels(
             **{"class": (failure_class or "unknown")[:32]},
@@ -3045,22 +1859,6 @@ def record_synthesis_narrative_injection_detected() -> None:
         SYNTHESIS_NARRATIVE_INJECTION_DETECTED_TOTAL.inc()
 
 
-def record_watcher_handler_timeout(*, kind: str) -> None:
-    """PR3.D3 — a watcher handler exceeded the per-handler timeout.
-    Visibility-only — the tick continues with the remaining watchers."""
-    if _METRICS_AVAILABLE:
-        WATCHER_HANDLER_TIMEOUT_TOTAL.labels(
-            kind=(kind or "unknown")[:32],
-        ).inc()
-
-
-def record_notification_rate_limited(*, channel: str) -> None:
-    """PR3.D4 — a notification was dropped by the per-(user, watcher)
-    sliding-window rate limit. Visibility-only."""
-    if _METRICS_AVAILABLE:
-        NOTIFICATION_RATE_LIMITED_TOTAL.labels(
-            channel=(channel or "unknown")[:32],
-        ).inc()
 
 
 def record_max_rounds_unexpected_tool_use(*, agent_id: str, count: int) -> None:
@@ -3076,17 +1874,6 @@ def record_quality_gate_locale_unsupported() -> None:
     """PR4.E4 — quality gate detected non-English content."""
     if _METRICS_AVAILABLE:
         QUALITY_GATE_LOCALE_UNSUPPORTED_TOTAL.inc()
-
-
-def record_shadow_diff_recorded(*, test_id: str, composite: float) -> None:
-    """PR6 — a shadow-test dual-emit diff was persisted. ``composite``
-    is the [0, 1] divergence score; not labelled because Prometheus
-    label cardinality on a float would be huge."""
-    _ = composite  # composite goes to logs / DB, not the label set
-    if _METRICS_AVAILABLE:
-        SHADOW_DIFF_RECORDED_TOTAL.labels(
-            test_id=(test_id or "unknown")[:36],
-        ).inc()
 
 
 def record_web_search_provider_error(
@@ -3108,24 +1895,6 @@ def record_web_search_rate_limit_block(*, reason: str) -> None:
     if _METRICS_AVAILABLE:
         WEB_SEARCH_RATE_LIMIT_BLOCK_TOTAL.labels(
             reason=(reason or "unknown")[:32],
-        ).inc()
-
-
-def record_artifact_firm_knowledge_ingest_outcome(*, outcome: str) -> None:
-    """B10 — durable queue lifecycle tick.
-    ``outcome``: enqueued | success | retry | dlq."""
-    if _METRICS_AVAILABLE:
-        ARTIFACT_FIRM_KNOWLEDGE_INGEST_OUTCOME_TOTAL.labels(
-            outcome=(outcome or "unknown")[:16],
-        ).inc()
-
-
-def record_artifact_citation_shadow_diff(*, stage: str) -> None:
-    """Phases 3 & 4 rollout — tick when dual-emit sees a structural
-    diff between old and new behavior. ``stage``: render | quality_gate."""
-    if _METRICS_AVAILABLE:
-        ARTIFACT_CITATION_SHADOW_DIFF_TOTAL.labels(
-            stage=(stage or "unknown")[:32],
         ).inc()
 
 
@@ -3202,17 +1971,6 @@ def record_artifact_fact_marker_resolved(*, kind: str) -> None:
     if _METRICS_AVAILABLE:
         ARTIFACT_FACT_MARKER_RESOLVED_TOTAL.labels(
             kind=(kind or "unknown")[:24],
-        ).inc()
-
-
-def record_artifact_quality_gate_v2_rule_triggered(*, rule: str) -> None:
-    """T12.P2 — one of the V2 quality-gate rules fired.
-    ``rule``: per_section_floor | claim_uncited | filler_density.
-    Shadow-only — firing doesn't block the artifact, it tells ops
-    which rule would start rejecting when V2 goes canonical."""
-    if _METRICS_AVAILABLE:
-        ARTIFACT_QUALITY_GATE_V2_RULE_TRIGGERED_TOTAL.labels(
-            rule=(rule or "unknown")[:32],
         ).inc()
 
 

@@ -58,6 +58,30 @@ class _ErrorRegistry:
         return ToolResult.error("boom", code="upstream", execution_time_ms=4.5)
 
 
+class _ConversationIdRegistry:
+    def __init__(self) -> None:
+        self.conversation_id: str | None = None
+
+    async def execute(self, *, conversation_id: str | None = None, **_) -> ToolResult:
+        self.conversation_id = conversation_id
+        return ToolResult.success(data={"ok": True})
+
+
+class _VaultContextRegistry:
+    def __init__(self) -> None:
+        self.vault_file_ids: list[str] = []
+
+    async def execute(self, *, vault_file_ids=None, **_) -> ToolResult:
+        self.vault_file_ids = list(vault_file_ids or [])
+        return ToolResult.success(data={"ok": True})
+
+
+class _ExpiredConversation:
+    @property
+    def id(self):
+        raise AssertionError("expired ConversationRow must not be accessed")
+
+
 def _stub_args() -> dict:
     return {
         "round_thinking": "",
@@ -81,7 +105,6 @@ def _stub_args() -> dict:
         "message_id": "m1",
         "accumulated_text": "",
         "system_prompt": "",
-        "workflow_context": None,
         "settings": type("S", (), {"sse_heartbeat_interval": 5.0})(),
         "tracer": None,
         "truncate_max_chars": 4000,
@@ -99,7 +122,7 @@ async def test_executor_emits_exactly_one_close_per_tool_block() -> None:
     yielded: list[bytes] = []
     async for ev in execute_round_tool_calls(
         round_tool_calls=[{
-            "id": "tu1", "name": "web_search", "input": {"query": "x"},
+            "id": "tu1", "name": "market_data", "input": {"action": "search", "query": "x"},
         }],
         tool_registry=_SuccessRegistry(),
         **_stub_args(),
@@ -116,6 +139,50 @@ async def test_executor_emits_exactly_one_close_per_tool_block() -> None:
 
 
 @pytest.mark.asyncio
+async def test_executor_uses_stable_conversation_id_after_domain_commit() -> None:
+    """Tool rounds must not read an ORM Conversation row after a domain tool
+    has committed and potentially expired it."""
+    registry = _ConversationIdRegistry()
+    args = _stub_args()
+    args["conv"] = _ExpiredConversation()
+    args["conversation_id"] = "stable-conversation-id"
+
+    async for event in execute_round_tool_calls(
+        round_tool_calls=[{
+            "id": "tu-stable-conversation",
+            "name": "professional_production",
+            "input": {"action": "create"},
+        }],
+        tool_registry=registry,
+        **args,
+    ):
+        if isinstance(event, ToolExecutionOutcome):
+            break
+
+    assert registry.conversation_id == "stable-conversation-id"
+
+
+@pytest.mark.asyncio
+async def test_executor_threads_resolved_instruction_files_to_domain_tools() -> None:
+    """Folder expansion and direct attachments must survive the SSE boundary."""
+    registry = _VaultContextRegistry()
+    async for ev in execute_round_tool_calls(
+        round_tool_calls=[{
+            "id": "tu-files",
+            "name": "tabular",
+            "input": {"action": "create"},
+        }],
+        tool_registry=registry,
+        attached_vault_file_ids=["file-a", "file-b"],
+        **_stub_args(),
+    ):
+        if isinstance(ev, ToolExecutionOutcome):
+            break
+
+    assert registry.vault_file_ids == ["file-a", "file-b"]
+
+
+@pytest.mark.asyncio
 async def test_tool_close_carries_metadata() -> None:
     """The single content_block_stop must carry tool_name + success +
     execution_time_ms. The FE branches on these for the success/error
@@ -123,7 +190,7 @@ async def test_tool_close_carries_metadata() -> None:
     yielded: list[bytes] = []
     async for ev in execute_round_tool_calls(
         round_tool_calls=[{
-            "id": "tu2", "name": "vault_search", "input": {"query": "x"},
+            "id": "tu2", "name": "vault_evidence", "input": {"action": "search", "query": "x"},
         }],
         tool_registry=_SuccessRegistry(),
         **_stub_args(),
@@ -138,7 +205,7 @@ async def test_tool_close_carries_metadata() -> None:
     ]
     assert len(stops) == 1
     meta = stops[0].get("metadata", {})
-    assert meta.get("tool_name") == "vault_search"
+    assert meta.get("tool_name") == "vault_evidence"
     assert meta.get("success") is True
     assert meta.get("execution_time_ms") == 12.3
 
@@ -151,7 +218,7 @@ async def test_tool_failure_emits_close_with_success_false() -> None:
     yielded: list[bytes] = []
     async for ev in execute_round_tool_calls(
         round_tool_calls=[{
-            "id": "tu3", "name": "vault_search", "input": {"query": "x"},
+            "id": "tu3", "name": "vault_evidence", "input": {"action": "search", "query": "x"},
         }],
         tool_registry=_ErrorRegistry(),
         **_stub_args(),
@@ -176,7 +243,7 @@ async def test_tool_events_precede_block_close() -> None:
     yielded: list[bytes] = []
     async for ev in execute_round_tool_calls(
         round_tool_calls=[{
-            "id": "tu4", "name": "vault_search", "input": {"query": "x"},
+            "id": "tu4", "name": "vault_evidence", "input": {"action": "search", "query": "x"},
         }],
         tool_registry=_SuccessRegistry(),
         **_stub_args(),
@@ -205,8 +272,8 @@ async def test_two_tool_calls_each_get_one_close() -> None:
     yielded: list[bytes] = []
     async for ev in execute_round_tool_calls(
         round_tool_calls=[
-            {"id": "tu5", "name": "web_search", "input": {"query": "a"}},
-            {"id": "tu6", "name": "vault_search", "input": {"query": "b"}},
+            {"id": "tu5", "name": "market_data", "input": {"action": "search", "query": "a"}},
+            {"id": "tu6", "name": "vault_evidence", "input": {"action": "search", "query": "b"}},
         ],
         tool_registry=_SuccessRegistry(),
         **_stub_args(),
@@ -222,5 +289,5 @@ async def test_two_tool_calls_each_get_one_close() -> None:
     assert len(stops) == 2, (
         f"two tool calls must produce two content_block_stops; got {len(stops)}"
     )
-    assert stops[0]["metadata"]["tool_name"] == "web_search"
-    assert stops[1]["metadata"]["tool_name"] == "vault_search"
+    assert stops[0]["metadata"]["tool_name"] == "market_data"
+    assert stops[1]["metadata"]["tool_name"] == "vault_evidence"
